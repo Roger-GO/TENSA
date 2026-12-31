@@ -21,7 +21,7 @@
  *   flow leaves the five violations its entry names
  *   the RTS-GMLC case, a PSS/E file bundled under the NREL data use agreement: its card links the agreement and
  *   says what it asks, the server lists the whole notice with the case, Add copies the .RAW file, Open puts its 73
- *   buses on the diagram as a static case, and a power flow leaves the 22 violations its entry names
+ *   buses on the diagram as a static case, and a power flow leaves the 20 violations its entry names
  *   the Exciters and Governors tables hold every exciter and governor the catalog counts for the case: the
  *   IEEE 39 governors (TGOV1N), the exciters of Kundur (EXDC2) and the 29 exciters and 29 governors of WECC
  *   a case the list calls missing, which the server has: Add says it is there, and the card turns to Added
@@ -184,7 +184,8 @@ test('the Project tab opens the example cases, with their sources, licences and 
   ).toBeVisible();
   // The panel says it too, in a region a screen reader hears, and keeps saying it.
   await expect(dialog.getByTestId('example-copy-status-ieee14')).toHaveText('Copied as BibTeX.');
-  const bibtex = await page.evaluate(() => navigator.clipboard.readText());
+  // A clipboard of Windows ends its lines its own way.
+  const bibtex = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n');
   expect(bibtex).toContain('@article{cui2021andes');
   expect(bibtex).toContain('10.1109/TPWRS.2020.3017019');
   // Each reference says what it is: the archive the data comes from, the software it runs on.
@@ -296,7 +297,7 @@ test('a small gallery case is added, opened with its governors and the trip its 
   await expect(page.getByTestId(/^unit-chip-TG2-\d+$/)).toHaveCount(4);
   // The trip of the second line between buses 1 and 2 at 2 s is the file's, and says so.
   await openAnalysis(page, 'tds');
-  const trip = page.getByText('Toggle Line 6');
+  const trip = page.getByText('Trip of line Line 1-2 (2) (idx 6)');
   await expect(trip).toBeVisible();
   await expect(page.getByText(/^Set by the case/).first()).toBeVisible();
 });
@@ -340,8 +341,9 @@ test('the wind turbine gallery case is added and opened, with the four turbine m
   await expect(page.locator('[data-orphan="true"]')).toHaveCount(0);
   // The line trip and its reclose are the file's.
   await openAnalysis(page, 'tds');
-  await expect(page.getByText('Set by the case (Toggler_1)')).toBeVisible();
-  await expect(page.getByText('Set by the case (Toggler_2)')).toBeVisible();
+  const events = page.getByTestId('scheduled-disturbances');
+  await expect(events).toContainText('Trip of line Line_1At 1 sSet by the case');
+  await expect(events).toContainText('Reconnection of line Line_1At 1.1 sSet by the case');
 });
 
 test('the steady-state gallery case is added and opened as a static case, and a power flow leaves six generators past a reactive limit', async ({
@@ -427,7 +429,7 @@ test('a steady-state case bundled with TENSA credits its library, is added from 
   });
 });
 
-test('the RTS-GMLC case links its data use agreement, is listed with the whole notice, is added from the package and opened, and a power flow leaves 22 violations', async ({
+test('the RTS-GMLC case links its data use agreement, is listed with the whole notice, is added from the package and opened, and a power flow leaves 20 violations', async ({
   page,
 }) => {
   await openApp(page);
@@ -492,11 +494,11 @@ test('the RTS-GMLC case links its data use agreement, is listed with the whole n
   await expect(page.getByText('73 buses', { exact: true })).toBeVisible();
   await expect(page.getByText('Static-only')).toBeVisible();
 
-  // The 21 generators above their reactive maximum and the one below its minimum, which a power
-  // flow that does not enforce limits leaves: what the entry's caveats list.
+  // The 20 generators above their reactive maximum, which a power flow that does not enforce
+  // limits leaves: what the entry's caveats list.
   await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(/Violations\s*22$/, {
+  await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(/Violations\s*20$/, {
     timeout: 60_000,
   });
 });

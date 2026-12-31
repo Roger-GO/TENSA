@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useCaseStore } from '@/store/case';
+import { sortedDisturbances, useDisturbanceStore } from '@/store/disturbance';
 import {
-  disturbanceSummary,
   disturbanceTime,
-  sortedDisturbances,
-  useDisturbanceStore,
-} from '@/store/disturbance';
+  disturbanceTitle,
+  disturbanceWhen,
+  disturbedCase,
+  sameDisturbance,
+  secondsText,
+  type DisturbedCase,
+} from '@/lib/disturbances';
 import type { DisturbanceLocal } from '@/store/disturbance';
 import type { CaseEvent, DisturbanceSpec } from '@/api/types';
 import { cn } from '@/lib/cn';
@@ -36,30 +40,6 @@ const AddEventDialog = lazyNamed(() => import('./AddEventDialog'), 'AddEventDial
  * and nothing in the list or the case disturbs it.
  */
 
-/** A time in seconds without trailing zeros: 1, 1.1, 2.55. */
-function seconds(t: number): string {
-  return `${Number(t.toFixed(3))} s`;
-}
-
-/**
- * What a row says: a fault names its bus and says when it starts and ends, the
- * others use the store's summary.
- */
-function describe(
-  spec: DisturbanceSpec,
-  busNames: ReadonlyMap<string, string>,
-): { title: string; detail?: string } {
-  if (spec.kind !== 'fault') return { title: disturbanceSummary(spec) };
-  const idx = String(spec.bus_idx);
-  const name = busNames.get(idx);
-  // The diagram labels a bus with its name, the forms and the API use its idx.
-  const bus = name !== undefined && name !== idx ? `${name} (idx ${idx})` : idx;
-  return {
-    title: `Fault on bus ${bus}`,
-    detail: `Applied at ${seconds(spec.tf)}, cleared at ${seconds(spec.tc)}`,
-  };
-}
-
 /** What a read-only row says about where the event comes from. */
 function origin(event: CaseEvent): string {
   if (event.source === 'restored') return 'Replayed from a bundle or snapshot';
@@ -68,32 +48,33 @@ function origin(event: CaseEvent): string {
     : 'Set by the case';
 }
 
-/**
- * What a read-only row says, in the words of the user's own rows: the same
- * title for a fault, a toggle or an alteration of the same device.
- */
-function describeEvent(
-  event: CaseEvent,
-  busNames: ReadonlyMap<string, string>,
-): { title: string; detail?: string } {
-  const dev = event.dev_idx == null ? '' : String(event.dev_idx);
-  if (event.kind === 'fault') {
-    const name = busNames.get(dev);
-    const bus = name !== undefined && name !== dev ? `${name} (idx ${dev})` : dev;
-    return {
-      title: `Fault on bus ${bus}`,
-      detail:
-        event.tc == null
-          ? `Applied at ${seconds(event.t)}, not cleared`
-          : `Applied at ${seconds(event.t)}, cleared at ${seconds(event.tc)}`,
-    };
-  }
-  const model = event.model ?? '';
-  if (event.kind === 'toggle') {
-    return { title: `Toggle ${model} ${dev}`, detail: `At ${seconds(event.t)}` };
-  }
-  const change = `${event.src ?? ''} ${event.method ?? ''} ${event.amount ?? ''}`.trim();
-  return { title: `Alter ${model} ${dev}: ${change}`, detail: `At ${seconds(event.t)}` };
+/** What an event of the case does and when, in the words of the user's own rows. */
+function eventWords(event: CaseEvent, about: DisturbedCase): { title: string; when: string } {
+  const spec = event.disturbance as DisturbanceSpec | null | undefined;
+  // One a snapshot brought is told in full once it is on the list (``adopt``).
+  if (spec == null) return { title: 'A disturbance', when: `At ${secondsText(event.t)}` };
+  return {
+    title: disturbanceTitle(spec, about),
+    when:
+      spec.kind === 'bus_fault' && event.tc == null
+        ? `Applied at ${secondsText(event.t)}, not cleared`
+        : disturbanceWhen(spec),
+  };
+}
+
+/** The case's events, each once: a change of both powers of a load is two of them. */
+function eachOnce(events: readonly CaseEvent[]): CaseEvent[] {
+  const told = (event: CaseEvent) => event.disturbance as DisturbanceSpec | null | undefined;
+  return events.filter((event, at) => {
+    const spec = told(event);
+    return (
+      spec == null ||
+      !events.slice(0, at).some((other) => {
+        const before = told(other);
+        return other.name === event.name && before != null && sameDisturbance(before, spec);
+      })
+    );
+  });
 }
 
 /** One row of the list, in the order the run applies them. */
@@ -116,14 +97,11 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
   const topology = useCaseStore((s) => s.topology);
   const [dialog, setDialog] = useState<DialogState>({ mode: 'closed' });
 
-  const busNames = useMemo(
-    () => new Map((topology?.buses ?? []).map((b) => [String(b.idx), String(b.name)])),
-    [topology],
-  );
+  const about = useMemo(() => disturbedCase(topology), [topology]);
   // What a snapshot or a bundle brought is on the list once it was adopted.
   const adopted = useDisturbanceStore((s) => s.adopted);
   const events = useMemo(
-    () => (topology?.events ?? []).filter((e) => !(adopted && e.source === 'restored')),
+    () => eachOnce(topology?.events ?? []).filter((e) => !(adopted && e.source === 'restored')),
     [topology, adopted],
   );
   // Time order, the case's events first where one ties with the user's own.
@@ -156,16 +134,16 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
     >
       {rows.length === 0 ? (
         <p data-testid="scheduled-disturbances-empty" className="text-muted-foreground text-xs">
-          No fault is set. Neither this list nor the case schedules a fault, a trip or a parameter
-          change, so a TDS run has nothing to disturb the system. You can also right-click a bus on
-          the diagram and choose Fault here.
+          Nothing is scheduled, here or in the case, so nothing disturbs a time-domain run. Add a
+          fault, a trip or a change of a load. You can also right-click a bus or a line on the
+          diagram.
         </p>
       ) : (
         <>
           <ul data-testid="scheduled-disturbances-list" className="flex flex-col gap-1">
             {rows.map((row) => {
               if (row.kind === 'event') {
-                const { title, detail } = describeEvent(row.event, busNames);
+                const { title, when } = eventWords(row.event, about);
                 return (
                   <li
                     key={`event-${row.index}`}
@@ -173,15 +151,13 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
                     className="border-border bg-background rounded border border-dashed px-2 py-1 text-xs"
                   >
                     <span className="block">{title}</span>
-                    {detail !== undefined ? (
-                      <span className="text-muted-foreground block">{detail}</span>
-                    ) : null}
+                    <span className="text-muted-foreground block">{when}</span>
                     <span className="text-muted-foreground block">{origin(row.event)}</span>
                   </li>
                 );
               }
               const d = row.disturbance;
-              const { title, detail } = describe(d.spec, busNames);
+              const title = disturbanceTitle(d.spec, about);
               return (
                 <li
                   key={d.id}
@@ -200,14 +176,12 @@ export function ScheduledDisturbances({ className }: ScheduledDisturbancesProps)
                     )}
                   >
                     <span className="block">{title}</span>
-                    {detail !== undefined ? (
-                      <span className="text-muted-foreground block">{detail}</span>
-                    ) : null}
+                    <span className="text-muted-foreground block">{disturbanceWhen(d.spec)}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => removeDisturbance(d.id)}
-                    aria-label={`Delete ${d.spec.kind} disturbance`}
+                    aria-label={`Delete: ${title}`}
                     title="Delete this disturbance"
                     data-testid={`scheduled-disturbance-delete-${d.id}`}
                     className={cn(

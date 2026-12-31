@@ -65,9 +65,10 @@ class EigRunRequest(StartsFromAPowerFlow, RunsTheDynamics):
     load_model: Literal["impedance", "power", "as-case"] | None = Field(
         default=None,
         description=(
-            "How loads behave in the analysis: ``impedance`` (the default), "
-            "``power`` or ``as-case``, which Sienna alone has. The engine refuses "
-            "one it has none for with 422."
+            "How loads behave in the analysis. Left out, or ``as-case``: a load follows the "
+            "shares of constant impedance, current and power the case gives it, and one "
+            "with none is a constant impedance. ``impedance`` and ``power`` make that of "
+            "every load."
         ),
     )
 
@@ -191,16 +192,16 @@ class EigResultResponse(RanInAnEngine):
         default=None,
         description=(
             "The load model the analysis used (``impedance``, ``power`` or "
-            "``as-case``), where the engine says it; ``null`` otherwise."
+            "``as-case``), where the engine says it; ``null`` otherwise. The notes say what the "
+            "loads were."
         ),
     )
     notes: list[str] = Field(
         default_factory=list,
         description=(
-            "Standing notes on the result. A Sienna result carries the note "
-            "that PSID's small-signal results are work in progress in "
-            "validation, by PSID's own documentation (spec section 13). "
-            "Empty for ANDES."
+            "Standing notes on the result: what the loads are in it, and for a "
+            "Sienna result that PSID's small-signal results are work in progress in "
+            "validation, by PSID's own documentation (spec section 13)."
         ),
     )
     job_id: str | None = Field(
@@ -426,8 +427,7 @@ def eig_answer(payload: dict[str, Any], engine: str, job_id: str | None = None) 
             "model": ProblemDetails,
             "description": (
                 "No case loaded, or the power flow of the case, which is solved first, does "
-                "not converge. The power flow of each point has the settings of the "
-                "last one that was asked for."
+                "not converge. The power flow of each point has the settings of ``pflow``."
             ),
         },
         422: {

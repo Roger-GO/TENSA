@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tensa.api._run_as_job import _run_as_job
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import ProblemDetails, SidecarLayout
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.api.schemas.disturbances import GivenDisturbance, worker_form
 from tensa.core.layout import MAX_LAYOUT_BYTES, LayoutTooLargeError, check_layout_size
 from tensa.core.session import (
     SessionExpiredError,
@@ -89,7 +89,7 @@ class BundleExportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    disturbances: list[FaultSpec | ToggleSpec | AlterSpec] | None = Field(
+    disturbances: list[GivenDisturbance] | None = Field(
         default=None,
         description=(
             "The disturbances to put in the bundle. Left out, they are those of the session. "
@@ -270,7 +270,7 @@ async def export_bundle(
     args: dict[str, Any] = {
         "disturbances": None
         if body.disturbances is None
-        else [d.model_dump() for d in body.disturbances],
+        else [worker_form(one) for one in body.disturbances],
         "sim_params": body.sim_params.model_dump() if body.sim_params is not None else None,
         "results_csv": body.results_csv,
         "run_id": body.run_id,

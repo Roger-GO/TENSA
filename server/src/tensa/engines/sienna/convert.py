@@ -78,7 +78,7 @@ def pflow_result(
     topology: Mapping[str, Any],
     book: KeyBook,
     ratings: Mapping[str, float] | None = None,
-    holding: Collection[str] | None = None,
+    balance: Collection[str] | None = None,
 ) -> PflowResult:
     """The ``PflowResult`` of the Sienna ``pflow`` JSON.
 
@@ -93,8 +93,8 @@ def pflow_result(
     ANDES result has them; a branch whose key is not in ``ratings`` keeps the
     JSON's ``rate_mva``. With ``ratings`` ``None`` the JSON's value is used.
 
-    ``holding`` has the keys of the units that hold the voltage of their bus. The totals of the
-    reference are of those: another unit on its bus gives what it is set to.
+    ``balance`` has the keys of the units that meet the balance of a reference bus. The totals of
+    the reference are of those: another unit on its bus gives what it is set to.
     """
     # PowerFlows reports neither an iteration count nor a final mismatch, so
     # both are 0 here; no number is made up for them.
@@ -234,7 +234,7 @@ def pflow_result(
         name
         for name, row in topo_generators.items()
         if _text(row.get("kind")) == "Slack"
-        and (holding is None or generator_keys.get(name) in holding)
+        and (balance is None or generator_keys.get(name) in balance)
     ]
     slack_p: float | None = None
     if slack_names:

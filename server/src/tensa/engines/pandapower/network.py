@@ -65,6 +65,8 @@ class GeneratorRow:
     in_service: bool
     #: Whether it holds a voltage; any other gives the power it is set to.
     holds: bool = True
+    #: Whether it meets the balance of a reference bus; any other gives its active power.
+    balances: bool = False
 
 
 @dataclass
@@ -271,6 +273,7 @@ def _add_generator(
     *,
     first_ref: bool,
     volts: float | None,
+    balances: bool,
     short_circuit: bool,
     rated_power_factor: float | None,
 ) -> None:
@@ -354,6 +357,7 @@ def _add_generator(
         is_ref=is_ref,
         in_service=generator.in_service,
         holds=volts is not None,
+        balances=balances,
     )
     built.generators.append(row)
 
@@ -671,6 +675,7 @@ def build_network(
             generator,
             first_ref=first_ref,
             volts=held.volts.get(generator.key),
+            balances=generator.key in held.balance,
             short_circuit=short_circuit,
             rated_power_factor=rated_power_factor,
         )

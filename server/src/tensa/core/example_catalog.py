@@ -76,6 +76,9 @@ CITATION_ROLE_LABELS: dict[str, str] = {
 _Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 _Url = Annotated[str, StringConstraints(pattern=r"^https?://\S+$", max_length=500)]
 _Doi = Annotated[str, StringConstraints(pattern=r"^10\.\d{4,9}/\S+$", max_length=200)]
+_LayoutName = Annotated[
+    str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]*\.layout\.json$", max_length=60)
+]
 _Id = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]*$", max_length=40)]
 
 
@@ -311,6 +314,13 @@ class Example(_Model):
     extra_files: list[ExtraFile] = Field(
         default_factory=list, description="Files the case is loaded with, besides the primary."
     )
+    layout: _LayoutName | None = Field(
+        None,
+        description=(
+            "The diagram layout TENSA has for the case, a file of ``examples/layouts``. It is written "
+            "beside the case when that is added to a workspace, unless one is there."
+        ),
+    )
     citations: list[Citation] = Field(
         default_factory=list,
         description="The publications of the system and of the dataset the file comes from.",
@@ -336,7 +346,7 @@ class Example(_Model):
         if prov.built and prov.kind != "bundled":
             problems.append("only a bundled entry can be built by TENSA")
         if prov.kind == "external":
-            if prov.path or prov.sha256 or self.extra_files:
+            if prov.path or prov.sha256 or self.extra_files or self.layout:
                 problems.append("an external entry has no file")
             if self.default:
                 problems.append("an external entry cannot be a default")
@@ -435,6 +445,10 @@ def examples_dir() -> Path:
 
 def bundled_cases_dir() -> Path:
     return examples_dir() / "cases"
+
+
+def layouts_dir() -> Path:
+    return examples_dir() / "layouts"
 
 
 def parse_catalog(text: str) -> Catalog:

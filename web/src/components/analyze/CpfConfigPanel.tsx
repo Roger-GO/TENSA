@@ -83,12 +83,12 @@ export type CpfRunOverrides = Omit<CpfRunOptions, 'enforceQLimits'>;
 
 /** What a parent can ask of the form from outside it (`CpfConfigPanelProps.handle`). */
 export interface CpfRunHandle {
-  /** Start a run with the form as it stands, as a click on Run CPF does. */
+  /** Start a run with the form as it stands, as a click on Run continuation power flow does. */
   run: () => void;
 }
 
 export interface CpfConfigPanelProps {
-  /** Fired with the validated overrides when the user clicks Run CPF. */
+  /** Fired with the validated overrides when the user clicks Run continuation power flow. */
   onRun: (overrides: CpfRunOverrides) => void;
   /** Set while the form is mounted: how a command starts a run from it. */
   handle?: React.Ref<CpfRunHandle>;
@@ -109,7 +109,7 @@ export interface CpfConfigPanelProps {
   runStatus?: React.ReactNode;
   /**
    * Shown directly under the Run button, above the options. The
-   * parent passes the visible "why Run CPF is off" note here.
+   * parent passes the visible "why Run continuation power flow is off" note here.
    */
   runNote?: React.ReactNode;
   /**

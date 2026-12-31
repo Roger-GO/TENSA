@@ -18,8 +18,10 @@ from tensa.engines.routines import (
     SEQUENCE_CURVES,
     Answer,
     Cell,
+    Option,
     OptionKind,
     check_options,
+    check_values,
     compare_answers,
     finish,
     routine,
@@ -300,3 +302,11 @@ def test_a_comparison_of_waves_ends_where_the_shorter_one_does() -> None:
     assert part["steps"] is None
     # Asked for longer than either ran.
     assert compare_answers(waves(0.1), waves(0.1), 0.2)["covered"]["asked"] == pytest.approx(0.2)
+
+
+def test_a_list_that_is_a_day_of_steps_is_held_to_it_before_an_engine_starts() -> None:
+    options = (Option("load", "Load", "numbers", step_minutes=360),)
+    assert check_values("A study", options, {"load": [1, 2, 3, 4]})["load"] == [1.0, 2.0, 3.0, 4.0]
+    assert check_values("A study", options, {})["load"] is None
+    with pytest.raises(ElementValidationError, match="4 values, one for each 360 minutes of the day, got 3"):
+        check_values("A study", options, {"load": [1, 2, 3]})

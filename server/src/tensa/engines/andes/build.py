@@ -194,6 +194,7 @@ def build_system(
     convert_at_setup(ss)
     built = BuiltSystem(ss)
     known = dict(handles or {})
+    known |= stand_ins(document, known)
     taken = {(model, idx) for model, idx in known.values()}
 
     def handle(key: str, model: str, wanted: int | str | None = None) -> int | str:
@@ -233,8 +234,8 @@ def build_system(
 
     def add_record(record: Record) -> int | str:
         wanted = known.get(record.key, (None,))[0]
-        if isinstance(record, GeneratorRecord) and record.key not in held.volts:
-            wanted = wanted or "PV"  # a Slack would hold the angle of its bus through a run
+        if isinstance(record, GeneratorRecord):
+            wanted = "Slack" if record.key in held.balance else "PV"
         model, params = params_of(record, net, wanted)
         for own in ("bus", "bus1", "bus2", "busr"):
             if own in params:
@@ -276,7 +277,6 @@ def build_system(
 
     ratings = Ratings(document)
     here = {record.key: runs_as(record.kind) for record in document.devices}
-    known |= stand_ins(document, known)
     unknown: dict[str, list[str]] = {}
     for record in document.devices:
         if (model := here[record.key]) is not None:

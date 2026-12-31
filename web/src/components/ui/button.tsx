@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn';
  * Visual variant. Controls background + foreground + hover state.
  *
  * - `primary`: filled with `--color-primary`. Default for the destination of
- *   the active task (e.g., "Run PF").
+ *   the active task (e.g., "Run power flow").
  * - `secondary`: filled with `--color-muted`. Used for non-primary actions
  *   that share top-level prominence with the primary action.
  * - `ghost`: transparent until hover. Used for icon-only and tertiary actions.

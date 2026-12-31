@@ -239,7 +239,9 @@ test('a run and a power flow are still there after the page is reloaded', async 
   // uPlot drew the series: under the pointer its legend gives each bus a number,
   // where a series with no samples reads "--".
   await voltages.getByRole('group', { name: /chart/ }).hover();
-  await expect(voltages.locator('.u-legend .u-series').nth(1)).toHaveText(/^Bus_\d+_v[\d.]+$/);
+  await expect(voltages.locator('.u-legend .u-series').nth(1)).toHaveText(
+    /^bus:\d+ voltage[\d.]+$/,
+  );
 
   // ---- the power flow is still there to compare with ------------------------------
   // One is no comparison: a second in the new session is, with the one kept before.
@@ -247,7 +249,9 @@ test('a run and a power flow are still there after the page is reloaded', async 
   await page.getByTestId('run-pflow-button').click();
   await showResults(page, 'pf');
   await page.getByTestId('pflow-summary-compare').click({ timeout: 90_000 });
-  await expect(page.getByTestId('pflow-compare-select-a')).toContainText('PF #1 · kundur_full');
+  await expect(page.getByTestId('pflow-compare-select-a')).toContainText(
+    'PF #1 (ANDES) · kundur_full',
+  );
 
   // ---- what is deleted from the list is deleted from the browser -----------------
   await openHistory(page);

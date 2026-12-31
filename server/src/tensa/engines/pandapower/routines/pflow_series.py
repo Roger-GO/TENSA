@@ -71,7 +71,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         (row, row.p_mw)
         for row in built.generators
         if follows
-        and not row.is_ref
+        and not row.balances
         and row.in_service
         and row.p_mw > 0.0
         and row.table in ("gen", "sgen")

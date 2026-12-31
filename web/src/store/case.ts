@@ -154,7 +154,7 @@ export interface CaseState {
   layoutSidecar: SidecarLayout | null;
   /**
    * The layout of the diagram as it is drawn now: every position and every
-   * fixed route, whatever placed them (a drag, a saved or curated layout, or
+   * fixed route, whatever placed them (a drag, a saved layout, or
    * auto-layout). The canvas writes it each time it rebuilds the diagram, and
    * it stays after the canvas unmounts (the full-space results view). It is what
    * a save sends with the system: Save, Save system as, a snapshot, a bundle.

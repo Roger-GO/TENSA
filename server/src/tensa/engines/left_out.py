@@ -15,8 +15,10 @@ from tensa.engines.case_doc import (
     GeneratorOp,
     GeneratorRecord,
     LineRecord,
+    LoadRecord,
     TransformerRecord,
 )
+from tensa.engines.file_numbers import device_id
 from tensa.engines.keys import named
 from tensa.engines.language import kinds
 from tensa.engines.roles import role_of_model
@@ -53,6 +55,13 @@ def _cost(unit: GeneratorRecord) -> Any:
     return _op(unit).cost
 
 
+def _has_shares_of_zero(load: LoadRecord) -> bool:
+    if load.zip is None:
+        return False
+    parts = ((load.p_mw, load.zip.p), (load.q_mvar, load.zip.q))
+    return any(not power and any(shares[:2]) for power, shares in parts)
+
+
 def _switches_on_or_off_at_a_cost(unit: GeneratorRecord) -> bool:
     cost = _cost(unit)
     return cost is not None and bool(cost.startup_usd or cost.shutdown_usd)
@@ -68,7 +77,7 @@ def starts_from_another_state(unit: GeneratorRecord) -> bool:
 
 
 #: Each part: its name, what the sentence calls it, and the keys of the elements that have it.
-_PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] = (
+PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] = (
     (
         "frequency",
         "the frequency of the case",
@@ -108,7 +117,18 @@ _PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] 
     (
         "voltage_dependence",
         "how loads follow the voltage",
-        lambda d: _keys(d.loads, lambda r: r.zip is not None and any((*r.zip.p[:2], *r.zip.q[:2]))),
+        lambda d: _keys(d.loads, lambda r: r.zip is not None and not r.zip.constant_power()),
+    ),
+    (
+        "constant_power",
+        "the statement that loads are constant power in a simulation too (read back, the case says "
+        "nothing of it and they are a constant impedance there)",
+        lambda d: _keys(d.loads, lambda r: r.zip is not None and r.zip.constant_power()),
+    ),
+    (
+        "shares_of_zero",
+        "how loads whose power is zero follow the voltage",
+        lambda d: _keys(d.loads, _has_shares_of_zero),
     ),
     (
         "remote_buses",
@@ -240,12 +260,12 @@ def left_out(
 ) -> list[str]:
     """One sentence for each part of ``document`` that a file of the format ``form`` lacks.
 
-    ``holds`` names the parts of :data:`_PARTS` the format has, ``devices.<kind>`` for a kind of
+    ``holds`` names the parts of :data:`PARTS` the format has, ``devices.<kind>`` for a kind of
     device and ``<bucket>.<parameter>`` for a parameter of ``more``. ``but`` are keys that are in
     the file some other way.
     """
     found: list[str] = []
-    for part, what, having in _PARTS:
+    for part, what, having in PARTS:
         if part in holds:
             continue
         keys = [key for key in having(document) if key not in but]
@@ -290,8 +310,52 @@ def absent_as_zero(document: CaseDocument, *others: tuple[str, list[str]]) -> li
     return [f"The case does not give these values, which are 0 in the file: {listed}."] if listed else []
 
 
+def as_programs_read_it(
+    document: CaseDocument, base_mva: float, *, branches: Collection[str], raw: bool
+) -> list[str]:
+    """What ANDES and VeraGrid make of a RAW (``raw``) or MATPOWER file by themselves, where that
+    is another system than the one written. TENSA has readers of its own.
+
+    The readers of both make every unit hold the voltage of its bus. Those of ANDES take the
+    impedances of the branch records (``branches``, their keys) on 100 MVA and, of a RAW file, a
+    load that follows the voltage as constant power and every machine at 60 Hz, whatever the file
+    says, and take no machine whose id is not a number (contract 15 in
+    ``server/ANDES_VERSIONS.md``).
+    """
+    follows = {bus.number for bus in document.buses if bus.type == "pq"}
+    fixed = [unit.key for unit in document.generators if unit.in_service and unit.bus in follows]
+    varying = [
+        load.key
+        for load in document.loads
+        if load.in_service and load.zip is not None and (load.zip.p[2] != 1.0 or load.zip.q[2] != 1.0)
+    ]
+    units = {unit.key: unit for unit in document.generators}
+    running = [units[model.unit] for model in document.dynamics if model.unit in units]
+    lettered = {u.key for u in running if not device_id(u.key, u.bus, u.id).strip().isdigit()}
+    holds = [f"units that give a fixed reactive power hold a voltage ({named(fixed)})"] if fixed else []
+    wrong = []
+    if raw and lettered:
+        wrong.append(f"it cannot open the .dyr, since the id of these is not a number ({named(sorted(lettered))})")
+    if branches and base_mva != 100.0:
+        wrong.append(f"the impedances of lines are taken on 100 MVA and not on {base_mva:g} MVA")
+    wrong += holds
+    if raw and varying:
+        wrong.append(f"loads that follow the voltage are constant power ({named(varying)})")
+    if raw and document.dynamics and document.freq_hz not in (None, 60.0):
+        wrong.append(f"machines are taken at 60 Hz and not at {document.freq_hz:g} Hz")
+    return [
+        f"{program} reads another system from this file when it opens it without TENSA: "
+        f"{'; '.join(what)}. For work in {program} alone, export {own}."
+        for program, what, own in (
+            ("ANDES", wrong, "the ANDES workbook"), ("VeraGrid", holds, "the VeraGrid grid")
+        )
+        if what
+    ]
+
+
 __all__ = [
     "absent_as_zero",
+    "as_programs_read_it",
     "dynamic_kinds",
     "left_out",
     "left_out_of_statics",

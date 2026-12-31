@@ -66,8 +66,8 @@ describe('elementHelp', () => {
     const note = elementHelp('ESD1', { baseMva: 100 })!.note.join(' ');
     expect(note).toContain('add a generator there first');
     expect(note).toContain('pIG_y');
-    expect(note).toContain('ANDES variables to record');
-    expect(note).toContain('Alter disturbance on Pext0');
+    expect(note).toContain('Model variables to record');
+    expect(note).toContain('parameter change of its Pext0');
   });
 
   it('explains the fields whose names do not', () => {

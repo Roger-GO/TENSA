@@ -691,7 +691,7 @@ def _read_disturbances_or_raise(
                 "disturbances-malformed",
                 (
                     f"disturbances.json entry {i} has unknown kind "
-                    f"{kind!r}; expected fault/toggle/alter"
+                    f"{kind!r}; expected fault, toggle, alter or a neutral one"
                 ),
             )
         out.append(entry)

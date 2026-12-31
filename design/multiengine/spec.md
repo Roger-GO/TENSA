@@ -100,7 +100,7 @@ JSON. Quantities carry their unit in the field name or are per unit on a stated 
 Rules:
 
 - **Bases are stated, never implied.** A line's impedance is per unit on `base_mva` and the bus's `vn_kv`. A transformer's is on its own rating: the record carries `rate_mva` and its two rated voltages beside `r_pu` and `x_pu`, because PowerSystems stores transformer data on the device base and warns that the conversion needs a voltage-ratio correction when rated and bus voltages differ. A machine's parameters are on `mbase_mva`. Each adapter converts to what its engine stores and the round-trip test (below) holds the conversion.
-- `zip` gives the fractions at 1.0 pu: constant impedance, current, power, in that order.
+- `zip` gives the fractions at 1.0 pu: constant impedance, current, power, in that order. A load without one says nothing of how it follows the voltage, which `[0, 0, 1]` does. A reader leaves it out where the file has only what the format gives every load.
 - `type` of a bus is `pq`, `pv`, `ref` or `isolated`, with `"in_service"`. A PSS/E area-interchange slack is not a type: it is `"area_slack": true` on a `pv` or `ref` bus, when the reader can tell (PowerSystems marks it; ANDES's reader drops the area's `ISW`, so the identity reader supplies it). No engine is handed a bus type it may not know (spike item 3): the Sienna adapter turns `area_slack` into PowerSystems' `SLACK` only for packages that know it.
 - `angle_min_deg` and `angle_max_deg` of a line or a transformer are the limits of the angle of its `from` bus over its `to` bus, as `ANGMIN` and `ANGMAX` of a MATPOWER branch give them; null where the case has none. A result of an engine that holds no such limit says so in a note (`engines/angle_limits.py`).
 - `events` holds what a case file says happens in time: ANDES reads `Toggle` and `Fault` records from a `.dyr` (its `psse-dyr.yaml` maps them) and `Toggle`, `Fault`, `Alter` sheets from an xlsx. An adapter never passes them to a parser that cannot read them (spike item 4).
@@ -179,7 +179,7 @@ The Sienna power flow result is read back from the system after `solve_and_store
 
 ### 6.3 `load_model`
 
-`impedance`, `power` or `as-case`. It states how loads behave in `tds` and `eig`. Default `impedance`, converted at the solved voltage. That is ANDES's own default (`PQ.config.p2z = q2z = 1`), so ANDES behaves as it does by itself, and it is what the spike needed for the engines to agree at all (spike items 1, 2). The Sienna adapter represents converted loads as `FixedAdmittance`.
+`impedance`, `power` or `as-case`. It states how loads behave in `tds` and `eig`. `as-case` is the default and the same as nothing asked: a load with a `zip` follows its shares, and one with none is a constant impedance. `impedance` and `power` make that of every load. The shares are of the power each load draws at the solved voltage, so the power flow does not change and a run starts from it. The rule is one for every engine (`engines/load_shares.py`, which also words the note of the result). The Sienna adapter represents a load that is a constant impedance as a `FixedAdmittance`.
 
 ### 6.4 Disturbances
 

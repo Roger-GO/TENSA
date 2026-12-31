@@ -120,7 +120,7 @@ def _handle_network_matrix(state: VeraGridState, args: dict[str, Any]) -> Any:
 
 
 def _handle_run_eig(state: VeraGridState, args: dict[str, Any]) -> Any:
-    return state.run_eig(load_model=str(args.get("load_model") or "impedance"))
+    return state.run_eig(load_model=args.get("load_model"))
 
 
 def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any) -> Any:
@@ -133,9 +133,16 @@ def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any
         t_end=float(t_end),
         step=float(step),
         disturbances=list(disturbances or []),
-        load_model=str(args.get("load_model") or "impedance"),
+        load_model=args.get("load_model"),
         abort_event=abort_event,
     )
+
+
+#: What a file of a case with dynamic models holds of them.
+_AS_EQUATIONS = (
+    "The dynamic models are in the file as equations, which VeraGrid runs. Their names and "
+    "parameters are not, so a program that opens the file, TENSA included, cannot list or change them"
+)
 
 
 def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
@@ -152,6 +159,8 @@ def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
     path = requested if requested.suffix == ".veragrid" else requested.with_suffix(".veragrid")
     vg.save_file(grid, str(path))
     numbered = numbering_notes(given, numbered_for_files(given))
+    if given.dynamics:
+        notes.append(_AS_EQUATIONS)
     return {"path": str(path), "notes": [*notes, *numbered]}
 
 

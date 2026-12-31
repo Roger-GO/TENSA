@@ -29,7 +29,7 @@ def _case(kind: Any, *units: tuple[float | None, bool]) -> Holding:
 
 @pytest.mark.parametrize("kind", ["pv", "ref"])
 def test_the_units_of_a_held_bus_hold_what_they_are_set_to(kind: str) -> None:
-    assert _case(kind, (1.02, True), (1.02, True)) == Holding({"u1": 1.02, "u2": 1.02})
+    assert _case(kind, (1.02, True), (1.02, True)).volts == {"u1": 1.02, "u2": 1.02}
 
 
 def test_a_unit_of_a_load_bus_holds_nothing_and_says_so_only_where_it_has_a_set_point() -> None:
@@ -57,3 +57,35 @@ def test_a_bus_has_the_voltage_of_the_first_unit_that_runs() -> None:
     found = _case("pv", (1.05, False), (1.01, True), (1.03, True))
     assert found.volts == {"u1": 1.05, "u2": 1.01, "u3": 1.01}
     assert found.notes == ["u3 is set to 1.03 pu and u2 on the same bus to 1.01 pu: the bus is held at 1.01 pu"]
+
+
+def _balance(*units: tuple[float | None, float | None, bool]) -> Holding:
+    """The rule on a reference bus with units of these outputs and set points, running or not."""
+    return holding(
+        CaseDocument(
+            name="case",
+            base_mva=100.0,
+            buses=[BusRecord(key="bus:1", number=1, name=None, vn_kv=100.0, type="ref")],
+            generators=[
+                GeneratorRecord(key=f"u{n}", bus=1, id=str(n), p_mw=p, v_set_pu=volts, in_service=on)
+                for n, (p, volts, on) in enumerate(units, 1)
+            ],
+        )
+    )
+
+
+def test_the_units_without_an_output_meet_the_balance_and_all_of_them_where_each_has_one() -> None:
+    assert _balance((None, 1.0, True), (5.0, 1.0, True)).balance == {"u1"}
+    assert _balance((3.0, 1.0, True), (5.0, 1.0, True)).balance == {"u1", "u2"}
+    # One that is off leaves it to the others, and meets it again when it runs.
+    assert _balance((None, 1.0, False), (5.0, 1.0, True)).balance == {"u1", "u2"}
+    # One that holds no voltage gives what it is set to.
+    assert _balance((None, 1.0, True), (None, None, True)).balance == {"u1"}
+    assert _case("pv", (1.0, True)).balance == set()
+
+
+def test_what_runs_of_a_bus_shares_the_difference_when_a_study_took_the_others_out() -> None:
+    found = _balance((None, 1.0, True), (5.0, 1.0, True), (2.0, None, True))
+    assert found.meeting(["u1", "u2", "u3"]) == ["u1"]
+    assert found.meeting(["u2", "u3"]) == ["u2"]
+    assert found.meeting(["u3"]) == ["u3"]

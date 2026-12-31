@@ -9,7 +9,7 @@
 import { test, expect } from './fixtures';
 import type { Page } from './fixtures';
 import { openCase } from './sldDrawing';
-import { openAnalysis } from './workbench';
+import { openAnalysis, showResults } from './workbench';
 
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
 
@@ -74,7 +74,10 @@ test('every analysis of the server is listed, with what the case and the engines
   const lacking = analyses.find((entry) => entry.missing.length > 0);
   if (lacking !== undefined) {
     await openAnalysis(page, lacking.routine);
-    await expect(page.getByTestId('analysis-missing')).toContainText(lacking.missing[0]!.detail);
+    // The first words of it: which elements, and the rest of the reason, are a press away.
+    await expect(page.getByTestId('analysis-missing')).toContainText(
+      lacking.missing[0]!.detail.split(/[:.]/)[0]!,
+    );
     if (lacking.engines.some((entry) => entry.available)) {
       await expect(page.getByTestId('analysis-run')).toBeDisabled();
     }
@@ -114,14 +117,18 @@ test('one power flow on two engines is compared where its results are', async ({
     { engine: 'andes', ran: true },
     { engine: second!.engine, ran: true },
   ]);
-  await expect(page.getByTestId('results-drawer-tab-content-engines')).toBeVisible();
+  // The values go where one engine's do, with the choice of whose; the Analyses tab compares.
+  const source = page.getByTestId('result-source-pflow-pick').first();
+  await expect(source).toHaveValue('andes');
+  await source.selectOption(second!.engine);
+  await expect(source).toHaveValue(second!.engine);
+  await showResults(page, 'engines');
   await expect(page.getByTestId('analysis-differences')).toBeVisible();
 
   // On one engine there is nothing to compare.
   await page.getByTestId('analysis-engine-andes').uncheck();
   await expect(page.getByTestId('analysis-tolerances')).toHaveCount(0);
-  await run(page);
-  await expect(page.getByTestId('analysis-differences')).toHaveCount(0);
+  await expect(page.getByTestId('run-pflow-button')).toBeEnabled();
 });
 
 test('a study shows its answer in the Results bar', async ({ page }) => {

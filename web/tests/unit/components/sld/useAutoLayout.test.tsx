@@ -1,6 +1,6 @@
 /**
  * useAutoLayout — ELK runs when the graph's shape changes, not when the
- * topology object does, and not at all when a stored or curated layout
+ * topology object does, and not at all when a stored layout
  * already places every bus. With no layout at all the diagram is arranged
  * around the buses ELK placed: the devices beside their bars and the
  * branches routed.

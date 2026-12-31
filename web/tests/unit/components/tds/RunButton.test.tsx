@@ -64,7 +64,8 @@ import { useRunsStore, DEFAULT_MEMORY_BUDGET_BYTES } from '@/store/runs';
 import { useRunModeStore } from '@/store/runMode';
 import { runLabel } from '@/lib/runLabel';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
-import type { CaseEvent, FaultSpec } from '@/api/types';
+import type { CaseEvent } from '@/api/types';
+import { blankFault } from '@/lib/disturbances';
 import { arrowFrame } from '../../helpers/frames';
 import { chooseEngines, engineEntry, forgetEngines } from '../../helpers/engines';
 
@@ -167,7 +168,7 @@ function seedReady(
       : { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
     topology: {
       state: opts.topologyState ?? 'pre-setup',
-      buses: [],
+      buses: [{ idx: 4, name: '4', kind: 'Bus', key: 'bus:4', params: {} }],
       lines: [],
       transformers: [],
       generators: [],
@@ -181,14 +182,7 @@ function seedReady(
   });
   useSessionStore.setState({ sessionId: parseSessionId(SESSION_ID) });
   if (opts.withDisturbances) {
-    const spec: FaultSpec = {
-      kind: 'fault',
-      bus_idx: '4',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.0001,
-      rf: 0,
-    };
+    const spec = blankFault('bus:4');
     useDisturbanceStore.setState({
       disturbances: [{ id: 'd-1', spec }],
       dirty: true,
@@ -228,10 +222,9 @@ function topologyBody(state: 'pre-setup' | 'committed') {
 
 /**
  * Fake what the substrate keeps from one run to the next: the disturbances posted to it,
- * which a second post adds to and only ``/reload`` (or a clear) takes off, and whether the
- * last run left its state. ``calls`` records which endpoint was hit, in order, a reload
- * that keeps the edits as ``reload:keep``. The returned handle says how many disturbances
- * the session holds and moves the System in or out of the committed state.
+ * which a second post adds to until they are deleted. ``calls`` records which endpoint was
+ * hit, in order, the delete as ``disturbances:off``. The returned handle says how many
+ * disturbances the session holds and moves the System in or out of the committed state.
  *
  * ``singleFlight`` makes the reads (topology, operating point) share the
  * session's lock as the real substrate does: one that arrives while another
@@ -243,7 +236,7 @@ function fakeSubstrate(
   fetchSpy: MockInstance<typeof fetch>,
   calls: string[],
   opts: {
-    reloadFails?: boolean;
+    deleteFails?: boolean;
     committed?: boolean;
     singleFlight?: boolean;
     holdOperatingPoint?: boolean;
@@ -276,7 +269,7 @@ function fakeSubstrate(
       return jsonResponse(body());
     });
   };
-  fetchSpy.mockImplementation((input) => {
+  fetchSpy.mockImplementation((input, init) => {
     const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input));
     if (url.endsWith('/topology')) {
       return serveRead('topology', () => topologyBody(committed ? 'committed' : 'pre-setup'));
@@ -289,17 +282,16 @@ function fakeSubstrate(
         : undefined;
       return serveRead('operating-point', () => ({}), hold);
     }
-    if (url.includes('/reload')) {
-      if (opts.reloadFails) {
-        calls.push('reload:409');
+    if (url.includes('/disturbances') && init?.method === 'DELETE') {
+      if (opts.deleteFails) {
+        calls.push('disturbances:off:409');
         return Promise.resolve(
           jsonResponse({ title: 'Conflict', status: 409, detail: 'no case has been loaded' }, 409),
         );
       }
-      calls.push(url.endsWith('/reload?keep_edits=true') ? 'reload:keep' : 'reload');
-      committed = false;
+      calls.push('disturbances:off');
       held = 0;
-      return Promise.resolve(jsonResponse(topologyBody('pre-setup'), 200));
+      return Promise.resolve(new Response(null, { status: 204 }));
     }
     if (url.includes('/disturbances')) {
       held += 1;
@@ -390,7 +382,7 @@ describe('<RunButton /> v0.2 — disabled / enabled', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     useRunsStore.setState({
@@ -542,7 +534,7 @@ describe('<RunButton /> v0.2 — PF branch (legacy v0.1 flow still works)', () =
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
   });
@@ -607,9 +599,7 @@ describe('<RunButton /> v0.2 — PF branch (legacy v0.1 flow still works)', () =
   it('runs the power flow a command asked for, and goes to PF mode for it', async () => {
     // "Run power flow (PF)" in the Run menu and the palette.
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: 1, tf: 1, tc: 1.1 } as unknown as FaultSpec },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:1') }],
       dirty: true,
       committed: false,
     });
@@ -672,7 +662,7 @@ describe('<RunButton /> v0.2 — PF branch (legacy v0.1 flow still works)', () =
     await userEvent.click(screen.getByTestId('run-pflow-button'));
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(
-        'Run PF failed',
+        'The power flow failed',
         expect.objectContaining({ description: 'bad case' }),
       ),
     );
@@ -709,7 +699,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     useRunsStore.setState({
@@ -785,7 +775,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     expect(useDisturbanceStore.getState().committed).toBe(true);
     // After done, the button offers the next run at once.
     await waitFor(() => {
-      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run TDS');
+      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run time domain');
     });
     expect(screen.getByTestId('run-tds-button')).toBeEnabled();
   });
@@ -798,7 +788,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
 
@@ -1109,12 +1099,12 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
 
       expect(toastInfoMock).toHaveBeenCalledTimes(1);
       const [title, opts] = toastInfoMock.mock.calls[0] as [string, { description: string }];
-      expect(title).toBe('No fault is set');
+      expect(title).toBe('Nothing is scheduled');
       expect(opts.description).toMatch(
-        /Neither the list of disturbances nor the case schedules.*Disturbances in the time-domain setup \(Analysis tab\)/,
+        /Nothing disturbs this run, here or in the case.*Disturbances in the time-domain setup \(Analysis tab\)/,
       );
       // It claims nothing about the curves.
-      expect(opts.description).not.toMatch(/flat/);
+      expect(opts.description).not.toMatch(/flat|stays/);
     });
 
     it('says nothing of the kind when the case defines an event of its own', async () => {
@@ -1141,7 +1131,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         expect(useRunsStore.getState().runs['run-case-event']?.state).toBe('done');
       });
 
-      expect(toastInfoMock).not.toHaveBeenCalledWith('No fault is set', expect.anything());
+      expect(toastInfoMock).not.toHaveBeenCalledWith('Nothing is scheduled', expect.anything());
     });
 
     it('says nothing of the kind when a bundle or snapshot replayed a disturbance', async () => {
@@ -1158,7 +1148,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         expect(useRunsStore.getState().runs['run-restored']?.state).toBe('done');
       });
 
-      expect(toastInfoMock).not.toHaveBeenCalledWith('No fault is set', expect.anything());
+      expect(toastInfoMock).not.toHaveBeenCalledWith('Nothing is scheduled', expect.anything());
     });
 
     it('says nothing of the kind when a fault is set', async () => {
@@ -1172,7 +1162,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         expect(useRunsStore.getState().runs['run-fault']?.state).toBe('done');
       });
 
-      expect(toastInfoMock).not.toHaveBeenCalledWith('No fault is set', expect.anything());
+      expect(toastInfoMock).not.toHaveBeenCalledWith('Nothing is scheduled', expect.anything());
     });
   });
 
@@ -1301,8 +1291,9 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     expect(wsOpened).toBe(false);
   });
 
-  it('takes back what the last run left, with every edit kept, before it posts the disturbances', async () => {
+  it('takes the disturbances of the last run off before it posts the list', async () => {
     seedReady({ withDisturbances: true, topologyState: 'committed', edited: true });
+    useDisturbanceStore.setState({ held: true });
     const calls: string[] = [];
     fakeSubstrate(fetchSpy, calls);
     serveShortRun(server, 'run-after-pf');
@@ -1316,20 +1307,18 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     });
     // The operating point is read once the run is over.
     await waitFor(() => {
-      expect(calls).toEqual(['reload:keep', 'disturbances:200', 'operating-point']);
+      expect(calls).toEqual(['disturbances:off', 'disturbances:200', 'operating-point']);
     });
     // The case is the one the user sees, so there is nothing to say about it.
     expect(toastInfoMock).not.toHaveBeenCalled();
     expect(toastWarningMock).not.toHaveBeenCalled();
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(useDisturbanceStore.getState().committed).toBe(true);
-    expect(useCaseStore.getState().topology?.state).toBe('pre-setup');
   });
 
-  it('a pre-setup topology commits straight away, with no reload', async () => {
+  it('posts straight away where the session holds none', async () => {
     seedReady({ withDisturbances: true, topologyState: 'pre-setup' });
     const calls: string[] = [];
-    // The substrate really is pre-setup here, so the commit goes through.
     fetchSpy.mockImplementation((input) => {
       const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input));
       if (url.includes('/disturbances')) {
@@ -1338,7 +1327,6 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
           jsonResponse({ accepted: [{ kind: 'fault', idx: 'Fault_0' }] }, 200),
         );
       }
-      if (url.includes('/reload')) calls.push('reload');
       return Promise.resolve(jsonResponse({}, 200));
     });
     serveShortRun(server, 'run-fresh');
@@ -1354,7 +1342,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     expect(toastInfoMock).not.toHaveBeenCalled();
   });
 
-  it('starts at 0 s after an earlier run with no disturbance to post either', async () => {
+  it('asks for nothing before a run without disturbances, whatever ran before', async () => {
     seedReady({ topologyState: 'committed' });
     const calls: string[] = [];
     fakeSubstrate(fetchSpy, calls);
@@ -1368,14 +1356,13 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     await waitFor(() => {
       expect(useRunsStore.getState().runs['run-free-committed']?.state).toBe('done');
     });
-    // Without the reload the run would carry on from where the last one ended.
     await waitFor(() => {
-      expect(calls).toEqual(['reload:keep', 'operating-point']);
+      expect(calls).toEqual(['operating-point']);
     });
   });
 
   /**
-   * Run TDS with a disturbance on a pre-setup case, with the topology query
+   * Run time domain with a disturbance on a pre-setup case, with the topology query
    * mounted the way the app mounts it. The substrate commits setup() when a run
    * starts, as the worker does, and returns no topology for the stream, so only
    * the client's refresh at the end of the run can tell the topology about it.
@@ -1438,7 +1425,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         'disturbances:200',
         'operating-point',
         'topology',
-        'reload:keep',
+        'disturbances:off',
         'disturbances:200',
         'operating-point',
         'topology',
@@ -1469,7 +1456,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     });
     expect(calls).toEqual(['disturbances:200', 'operating-point', 'topology']);
 
-    // The next run takes back what this one left, and commits once.
+    // The next run takes off what this one posted, and posts it once.
     await userEvent.click(screen.getByTestId('run-tds-button'));
     await waitFor(() => {
       expect(useRunsStore.getState().runs['run-2']?.state).toBe('done');
@@ -1479,7 +1466,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         'disturbances:200',
         'operating-point',
         'topology',
-        'reload:keep',
+        'disturbances:off',
         'disturbances:200',
         'operating-point',
         'topology',
@@ -1493,10 +1480,6 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     const calls: string[] = [];
     fetchSpy.mockImplementation((input) => {
       const url = typeof input === 'string' ? input : ((input as Request).url ?? String(input));
-      if (url.includes('/reload')) {
-        calls.push('reload');
-        return Promise.resolve(jsonResponse(topologyBody('pre-setup'), 200));
-      }
       if (url.includes('/disturbances')) {
         calls.push('disturbances:409');
         return Promise.resolve(
@@ -1540,10 +1523,11 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     expect(screen.getByTestId('run-tds-button')).toBeEnabled();
   });
 
-  it('a failed reload surfaces the error and neither commits nor opens the WS', async () => {
+  it('disturbances that cannot be taken off surface the error, and nothing is posted or run', async () => {
     seedReady({ withDisturbances: true, topologyState: 'committed' });
+    useDisturbanceStore.setState({ held: true });
     const calls: string[] = [];
-    fakeSubstrate(fetchSpy, calls, { reloadFails: true });
+    fakeSubstrate(fetchSpy, calls, { deleteFails: true });
     let wsOpened = false;
     server.on('connection', () => {
       wsOpened = true;
@@ -1562,7 +1546,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       ),
     );
     await tick(20);
-    expect(calls).toEqual(['reload:409']);
+    expect(calls).toEqual(['disturbances:off:409']);
     expect(wsOpened).toBe(false);
     // The button is usable again for another try.
     expect(screen.getByTestId('run-tds-button')).toBeEnabled();
@@ -1574,7 +1558,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -1599,7 +1583,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -1674,7 +1658,7 @@ describe('<RunButton /> — tds_config_overrides wire merge (Unit 14/16)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -1734,7 +1718,7 @@ describe('<RunButton /> — tds_config_overrides wire merge (Unit 14/16)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     useRunsStore.setState({
@@ -1848,7 +1832,7 @@ describe('<RunButton /> — tds_config_overrides wire merge (Unit 14/16)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -1924,7 +1908,7 @@ describe('<RunButton /> — tds_config_overrides wire merge (Unit 14/16)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -2006,7 +1990,7 @@ describe('<RunButton /> — tds_config_overrides wire merge (Unit 14/16)', () =>
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -2057,7 +2041,7 @@ describe('<RunButton /> — integrator wire mapping (Unit 17)', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({}, 200)));
@@ -2113,7 +2097,7 @@ describe('<RunButton /> — integrator wire mapping (Unit 17)', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     useRunsStore.setState({
@@ -2331,7 +2315,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     useRunsStore.setState({
@@ -2347,7 +2331,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
 
@@ -2419,7 +2403,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     });
     // The button offers the next run.
     await waitFor(() => {
-      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run TDS');
+      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run time domain');
     });
   });
 
@@ -2427,9 +2411,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     seedReady();
     // A disturbance makes TDS the mode (the mode switch is locked during a run).
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: true,
     });
@@ -2489,7 +2471,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
       disturbances: [],
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
     useRunsStore.setState({
@@ -2531,9 +2513,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
   it('no case loaded: the check is refused with the run button’s reason', async () => {
     // A disturbance puts the button in TDS mode even with no case behind it.
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: false,
     });
@@ -2567,9 +2547,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
   it('while a TDS run streams, the check is refused and the run button still offers Stop run', async () => {
     seedReady();
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: true,
     });
@@ -2608,9 +2586,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
   it('a finished run leaves the check offered', async () => {
     seedReady();
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: true,
     });
@@ -2679,7 +2655,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
     expect(await screen.findByTestId('tds-init-dialog')).toBeInTheDocument();
   });
 
-  it('a successful check opens the dialog with the result and leaves Run TDS enabled', async () => {
+  it('a successful check opens the dialog with the result and leaves Run time domain enabled', async () => {
     seedReady();
     const { Wrapper } = makeWrapper();
     render(<RunButton />, { wrapper: Wrapper });

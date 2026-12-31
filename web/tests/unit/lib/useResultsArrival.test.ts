@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { CpfResult, EigResult, EigSweepResponse, PflowResult, SeResult } from '@/api/types';
+import { markShared } from '@/lib/sharedAnswers';
 import { useResultsArrival } from '@/lib/useResultsArrival';
 import { useAnalyzeStore } from '@/store/analyze';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
@@ -37,6 +38,17 @@ describe('where a result shows as it arrives', () => {
     act(() => useAnalyzeStore.setState(result));
     expect(useLayoutStore.getState().activeResultsTab).toBe(tab);
     expect(useLayoutStore.getState().resultsCollapsed).toBe(false);
+  });
+
+  it('brings the answer of a run on several engines forward like any other', () => {
+    useLayoutStore.setState({ resultsCollapsed: false });
+    renderHook(() => useResultsArrival());
+    act(() => usePflowStore.setState({ lastRun: markShared({ ...PF, engine: 'pandapower' }) }));
+    expect(useLayoutStore.getState().activeResultsTab).toBe('pf');
+    act(() =>
+      useAnalyzeStore.getState().setEigResult(markShared({ engine: 'veragrid' } as EigResult)),
+    );
+    expect(useLayoutStore.getState().activeResultsTab).toBe('eig');
   });
 
   it('leaves a closed bar closed for a power flow, and marks it', () => {

@@ -9,6 +9,7 @@ import {
   chartKeyOf,
   chartTitle,
   findClosestFrameIdx,
+  seriesLabel,
 } from '@/store/plot';
 import type { DeltaCursors, ParsedSeries, VarGroup } from '@/store/plot';
 import type { RunRecord } from '@/store/runs';
@@ -377,7 +378,7 @@ function buildGroupChart(
         : scaleColumn(col.subarray(0, len), factor),
     );
     series.push({
-      label: name,
+      label: seriesLabel(parsed),
       scale,
       stroke: colorFor(name, theme),
       width: 1.5,
@@ -482,7 +483,7 @@ function buildMultiRunGroupChart(
       // Series label encodes the run's label + var name so the legend
       // distinguishes the same var across runs.
       const seriesProps: uPlot.Series = {
-        label: `${runLabel(run)} · ${name}`,
+        label: `${runLabel(run)} · ${seriesLabel(parsed)}`,
         scale,
         stroke,
         width: 1.5,
@@ -1104,6 +1105,12 @@ export function TimeSeriesPlot({
         <div className="flex flex-wrap items-center gap-2">
           <Toolbar>{toolbar}</Toolbar>
           <CursorControls runId={effectiveRunId} />
+          {/* With several runs each has a chip. One alone says what it is, its engine too. */}
+          {!isMultiRun && primaryRun !== null && primaryRun !== undefined ? (
+            <span data-testid="time-series-plot-run" className="text-muted-foreground text-xs">
+              {runLabel(primaryRun)}
+            </span>
+          ) : null}
           {isMultiRun || externalTraces.length > 0 ? (
             <div
               data-testid="time-series-plot-legend"

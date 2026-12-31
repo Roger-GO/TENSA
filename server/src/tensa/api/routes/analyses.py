@@ -191,6 +191,7 @@ def _option_out(option: Option, routine: str, document: CaseDocument) -> Analysi
         help=f"{of_the_case} {option.help}".strip(),
         columns=tuple(_cell_out(column) for column in option.columns),
         elements=option.elements,
+        step_minutes=option.step_minutes,
         typical=option.typical,
         choice_labels=_choice_labels(option.choices),
         case_choices=_case_choices(option, document),
@@ -237,6 +238,7 @@ def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> Anal
         values=row.values,
         engines=[engine for engine in engines if engine in row.engines],
         when=row.when,
+        settled_by=row.settled_by,
         count=len(row.places),
         places=[_place_out(place) for place in row.places] if places else [],
     )
@@ -244,7 +246,10 @@ def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> Anal
 
 def _place_out(place: Place) -> FillPlace:
     field = FIELDS[place.kind][place.field]
-    choice = FillChoice(value=field.choices[0], label=field.act) if field.choices else None
+    choice = None
+    if field.choices:
+        value, act = field.choice_for(place.suggestion.value if place.suggestion else None)
+        choice = FillChoice(value=value, label=act)
     return FillPlace.model_validate({**asdict(place), "choice": choice})
 
 

@@ -38,7 +38,7 @@ class _Network:
                 if row.table == table
                 and follows
                 and row.in_service
-                and not row.is_ref
+                and not row.balances
                 and row.p_mw > 0.0
             ]
             if rows:

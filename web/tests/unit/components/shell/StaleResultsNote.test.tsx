@@ -137,7 +137,7 @@ describe('<StaleResultsNote />', () => {
     renderAll();
     change();
     const before = useRunModeStore.getState().runRequest;
-    await userEvent.click(screen.getByRole('button', { name: 'Run PF' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run power flow' }));
     expect(useRunModeStore.getState().activeRoutine).toBe('pflow');
     expect(useRunModeStore.getState().runRequest).not.toEqual(before);
     expect(warning).not.toHaveBeenCalled();

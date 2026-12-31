@@ -74,7 +74,7 @@ class _FakeBridge(StandInBridge):
         self.seen_returns: list[bool] = []
         self.runs = 0
 
-    def dyn_plan(self, session: Any, load_model: str = "impedance") -> dict[str, Any]:
+    def dyn_plan(self, session: Any, load_model: str = "as-case") -> dict[str, Any]:
         return self._plan
 
     def tds_run(self, session: Any, tf: float, **kwargs: Any) -> dict[str, Any]:
@@ -132,7 +132,7 @@ def test_sienna_stream_start_neutral_names() -> None:
     pipe, _result = _stream(_FakeState(_FakeBridge()), {})
     metadata = pipe.metadata()
     assert metadata["var_columns"] == _NAMES
-    assert metadata["load_model"] == "impedance"
+    assert metadata["load_model"] == "as-case"
     assert metadata["vars"] == []
     assert metadata["dae_vars"] == []
     assert metadata["decimation"]["fixed_step"] is False

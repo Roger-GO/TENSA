@@ -84,8 +84,8 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   // four generators on it.
   const omega = page.getByTestId('time-series-plot-group-dae:omega');
   await expect(omega).toBeVisible();
-  await expect(omega).toContainText('omega · ANDES variable');
-  await expect(omega).toContainText('omega GENROU 4');
+  await expect(omega).toContainText('omega · model variable');
+  await expect(omega).toContainText('gen:4-1/machine omega');
   await expect(page.getByTestId('time-series-plot-group-bus_v')).toBeVisible();
 
   // ---- zoom: a drag on one chart zooms time on all of them -------------------
@@ -141,7 +141,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   await expect(page.getByTestId('cursor-readout-a')).not.toHaveValue('');
   await over.click({ position: { x: box!.width * 0.7, y: box!.height / 2 } });
   const row = page.getByTestId('cursor-readout-row-dae:omega:1');
-  await expect(row).toContainText('omega GENROU 1');
+  await expect(row).toContainText('gen:1-1/machine omega');
   // A, B, B - A and the rate: four numbers that are not dashes.
   for (const cell of (await row.getByRole('cell').allTextContents()).slice(1)) {
     expect(cell).toMatch(/\d/);
@@ -154,9 +154,11 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   const table = page.getByTestId('response-metrics-table');
   await expect(table).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('response-metrics-window')).toContainText('A to B');
-  const nadir = page.getByTestId('response-metrics-nadir-omega GENROU 1');
+  const nadir = page.getByTestId('response-metrics-nadir-state|gen:1-1/machine#omega');
   await expect(nadir).toContainText(/\d/);
-  await expect(page.getByTestId('response-metrics-damping-omega GENROU 1')).toContainText(/ζ|–/);
+  await expect(
+    page.getByTestId('response-metrics-damping-state|gen:1-1/machine#omega'),
+  ).toContainText(/ζ|–/);
 
   // A canvas chart fed a range it cannot number throws from a microtask: nothing
   // above would notice, and this does.

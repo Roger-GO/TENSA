@@ -9,12 +9,15 @@ import { profileProblem, profileValues, type ProfileShape } from './profile';
 export function ProfileMaker({
   label,
   stepMinutes,
+  wholeDay = false,
   onMake,
 }: {
   /** The field the values are for. */
   label: string;
   /** The length of a step in the form, which says how many make a day. */
   stepMinutes: number;
+  /** The field takes a day of steps, neither more nor fewer. */
+  wholeDay?: boolean;
   onMake: (values: number[]) => void;
 }) {
   const id = useId();
@@ -83,7 +86,7 @@ export function ProfileMaker({
           {field('low', shape === 'day' ? 'Lowest (pu)' : 'First (pu)', low, setLow)}
           {field('high', shape === 'day' ? 'Highest (pu)' : 'Last (pu)', high, setHigh)}
           {shape === 'day' ? field('peak', 'Peak at (hour)', peakHour, setPeakHour) : null}
-          {field('steps', 'Steps', typedSteps, setSteps, String(day))}
+          {wholeDay ? null : field('steps', 'Steps', typedSteps, setSteps, String(day))}
         </div>
         {problem !== null ? (
           <p role="alert" className="text-danger">

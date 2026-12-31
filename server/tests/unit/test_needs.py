@@ -13,8 +13,9 @@ import openpyxl
 import pytest
 
 from tensa.api.routes.analyses import listing_of
-from tensa.engines.analyses import ANALYSES, readiness, workbook_readiness
-from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DynamicRecord
+from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS, readiness, workbook_readiness
+from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DeviceRecord
+from tensa.engines.lacking import lacking_in
 from tensa.engines.language.fill import FIELDS, field_text, fill
 from tensa.engines.language.held import open_case
 from tensa.engines.language.workbook import write_workbook
@@ -27,6 +28,7 @@ from tensa.engines.needs import (
     too_little_power,
     view_of,
 )
+from tensa.engines.ops import ENGINE_LABELS
 from tests._bare_cases import bare_case, whole_case, with_operation_of, with_values, without_machine
 
 _ENGINES = {item.routine: item.engines for item in ANALYSES}
@@ -221,12 +223,20 @@ def test_a_transfer_moves_the_output_of_a_generator_in_each_area() -> None:
     assert "area-generation" not in _needs(leading, "transfer_capacity")
 
 
-def test_a_dynamic_model_sienna_lacks_is_named() -> None:
+@pytest.mark.parametrize(("engine", "kind"), [("sienna", "ESST3A"), ("andes", "WPIDHY")])
+def test_a_dynamic_model_an_engine_lacks_is_named_with_what_lets_it_run(engine: str, kind: str) -> None:
     case = whole_case(machines=True)
-    record = DynamicRecord(key="gen:1-1/exciter", unit="gen:1-1", role="exciter", model="IEEEX1")
-    found = _needs(case.model_copy(update={"dynamics": [*case.dynamics, record]}), "tds")
-    assert found["models-lacking"].engines == ("sienna",) and "IEEEX1" in found["models-lacking"].detail
-    assert "leave" in found["models-lacking"].when or "left out" in found["models-lacking"].when
+    more = [
+        DeviceRecord(key=f"{unit}/more", kind=kind, refs={"syn": f"{unit}/machine"}, params={})
+        for unit in ("gen:1-1", "gen:2-1")
+    ]
+    case = case.model_copy(update={"devices": [*case.devices, *more]})
+    assert [row["model"] for row in lacking_in(engine, case)] == [kind, kind]
+    found = _needs(case, "tds")["models-lacking"]
+    assert found.engines == (engine,)
+    assert found.detail == f"{ENGINE_LABELS[engine]} has no model for {kind} (2 devices)."
+    # The option it names is one the engine has for the analysis.
+    assert found.settled_by in {option.name for option in ENGINE_OPTIONS[engine, "tds"]}
 
 
 def test_what_is_assumed_is_told_with_the_places_to_say_otherwise() -> None:

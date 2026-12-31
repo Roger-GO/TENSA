@@ -62,7 +62,6 @@ _FULL_TURN_RAD: Final = 6.28
 _NO_RATING_MVA: Final = 0.001
 #: Two parts of a load that cancel to less than this share of their size have no fractions.
 #: What a load of VeraGrid is that says nothing of how it varies: the case leaves it open.
-_CONSTANT_POWER = ZipFractions(p=[0.0, 0.0, 1.0], q=[0.0, 0.0, 1.0])
 _CANCELS: Final = 1e-6
 
 _IDENTITY: Final = frozenset({"idtag", "name", "code"})
@@ -998,7 +997,7 @@ class _Reader:
             self.document.loads.append(LoadRecord(
                 key=keys[-1], bus=node.number, id=ident, name=_name(elm, keys[-1]),
                 p_mw=p_mw, q_mvar=q_mvar,
-                zip=None if fractions == _CONSTANT_POWER else fractions,
+                zip=None if fractions.constant_power() else fractions,
                 in_service=bool(elm.active),
             ))
         if len(keys) > 1:

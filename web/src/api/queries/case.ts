@@ -18,7 +18,7 @@ import { useMessagesStore } from '@/store/messages';
 import { useRecentCasesStore } from '@/store/recentCases';
 import { queryKeys, snapshotsKey } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
-import { withoutRunDisturbances } from './startAfresh';
+import { takeOffDisturbances } from './heldDisturbances';
 
 export interface LoadCaseVars {
   sessionId: SessionId;
@@ -96,7 +96,7 @@ export function useReloadCase(): UseMutationResult<TopologySummary, Error, Sessi
       queryClient.setQueryData(queryKeys.topology(sessionId), data);
       useCaseStore.getState().setTopology(data);
       useDisturbanceStore.setState({ committed: false, dirty: true });
-      useDisturbanceStore.getState().setLeftovers(false);
+      useDisturbanceStore.getState().setHeld(false);
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
     onError: (err, _vars, ctx) => {
@@ -170,7 +170,7 @@ export function useSaveCase(): UseMutationResult<SaveCaseResponse, Error, SaveCa
   return useMutation({
     mutationKey: SAVE_CASE_MUTATION_KEY,
     mutationFn: async ({ sessionId, body }: SaveCaseVars) => {
-      await withoutRunDisturbances(queryClient, sessionId);
+      await takeOffDisturbances(queryClient, sessionId);
       return await andesClient.post<SaveCaseResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/save`,
         { body, timeoutMs: TIMEOUTS.caseLoad },

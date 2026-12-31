@@ -1,13 +1,14 @@
 import { useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useRunsStore } from '@/store/runs';
-import { useCaseStore } from '@/store/case';
+import { namedKey } from '@/lib/keyNames';
+import { useElementsByKey } from '@/lib/useElementsByKey';
 import {
   usePlotStore,
   parseColumnName,
   groupLabel,
-  neutralElementLabel,
   neutralQuantityUnit,
+  seriesLabel,
 } from '@/store/plot';
 import type { ParsedSeries, VarGroup } from '@/store/plot';
 import { RunLegendChip } from './RunLegendChip';
@@ -60,37 +61,6 @@ interface GroupBucket {
   elements: ElementBucket[];
   /** Total leaf series count across elements (used for the header counter). */
   totalSeries: number;
-}
-
-/**
- * The name the topology gives a neutral series' element key (``bus:7``,
- * ``gen:2-1``), or null when it has none for it; the label then falls back to
- * the bare key.
- */
-function neutralElementName(
-  topology: ReturnType<typeof useCaseStore.getState>['topology'],
-  key: string,
-): string | null {
-  if (topology === null || topology === undefined) return null;
-  const colon = key.indexOf(':');
-  if (colon <= 0) return null;
-  const bucket = key.slice(0, colon);
-  const id = key.slice(colon + 1);
-  const entries =
-    bucket === 'bus'
-      ? topology.buses
-      : bucket === 'gen'
-        ? topology.generators
-        : bucket === 'line'
-          ? [...topology.lines, ...topology.transformers]
-          : bucket === 'load'
-            ? topology.loads
-            : [];
-  // A generator key carries the unit id after a dash (``gen:2-1``); the
-  // topology names the unit by its idx, so the id is tried as a suffix.
-  const base = bucket === 'gen' ? id.split('-')[0]! : id;
-  const found = entries.find((e) => String(e.idx) === id || String(e.idx) === base);
-  return found === undefined ? null : found.name;
 }
 
 /**
@@ -155,7 +125,7 @@ function buildTree(columnNames: readonly string[], filter: string): GroupBucket[
   for (const name of columnNames) {
     const parsed = parseColumnName(name);
     if (!parsed) continue;
-    if (lc.length > 0 && !name.toLowerCase().includes(lc)) continue;
+    if (lc.length > 0 && !`${name} ${seriesLabel(parsed)}`.toLowerCase().includes(lc)) continue;
     let elementMap = groupMap.get(parsed.group);
     if (!elementMap) {
       elementMap = new Map();
@@ -249,7 +219,7 @@ export function VariableTreePicker({ runId, className }: VariableTreePickerProps
   const setSelection = usePlotStore((s) => s.setSelection);
   const setFilter = usePlotStore((s) => s.setFilter);
   const toggleExpanded = usePlotStore((s) => s.toggleExpanded);
-  const topology = useCaseStore((s) => s.topology);
+  const byKey = useElementsByKey();
 
   const { tree, availability } = useMemo(() => {
     if (pickerRunIds.length === 0) {
@@ -387,7 +357,7 @@ export function VariableTreePicker({ runId, className }: VariableTreePickerProps
         type="search"
         value={filter}
         onChange={(e) => setFilter(effectiveRunId, e.target.value)}
-        placeholder="Filter, e.g. Bus_5 or Gen_1"
+        placeholder="Filter, e.g. bus:5 or speed"
         aria-label="Filter variables"
         data-testid="variable-tree-picker-filter"
         className={cn(
@@ -457,12 +427,9 @@ export function VariableTreePicker({ runId, className }: VariableTreePickerProps
                               testId={`variable-tree-picker-element-${elKey}`}
                             />
                             <span className="text-foreground font-mono text-xs">
-                              {el.series[0]?.neutral !== undefined
-                                ? neutralElementLabel(
-                                    el.series[0].neutral.key,
-                                    neutralElementName(topology, el.series[0].neutral.key),
-                                  )
-                                : el.elementIdx}
+                              {el.series[0]?.neutral === undefined
+                                ? el.elementIdx
+                                : namedKey(el.series[0].neutral.key, byKey)}
                             </span>
                             <span className="text-muted-foreground text-[10px]">
                               ({el.series.length})

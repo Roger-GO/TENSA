@@ -26,6 +26,7 @@ describe('usePflowOptionsStore', () => {
       method: null,
       nFactorize: null,
       linesearch: null,
+      distributedSlack: null,
     });
   });
 
@@ -38,6 +39,7 @@ describe('usePflowOptionsStore', () => {
       method: null,
       nFactorize: null,
       linesearch: null,
+      distributedSlack: null,
     });
   });
 

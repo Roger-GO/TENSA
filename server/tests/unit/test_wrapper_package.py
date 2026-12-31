@@ -114,6 +114,7 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "bus_admittance_matrix",
     "check_tds_request",
     "clear_disturbances",
+    "disturbances_as_given",
     "compute_connectivity",
     "create_blank",
     "delete_element",

@@ -25,6 +25,7 @@
  *   - "Wait for the time-domain run to finish, or stop it." — any other routine meanwhile
  *   - "Sweep <id> in progress (<n>/<total>); wait or
  *      abort."                                            — any routine while sweep is running
+ *   - "Leave out the models its engine lacks, or …"      — an engine lacks models of the case
  *   - "Generate measurements first."                      — SE without measurement set
  *
  * Plan-divergence: the plan also lists a "Case is dirty; commit edits
@@ -35,6 +36,7 @@
  * topology edits" gate it can land here next to the other reasons.
  */
 import { enginesWithRoutine } from '@/lib/chosenEngines';
+import { CHOICE_FIRST, useWaitsForChoice, waitsForChoiceNow } from '@/lib/leaveOutUnsupported';
 import { midSentence } from '@/lib/midSentence';
 import { isMachine, motorsOf } from '@/lib/modelGroups';
 import type { EngineList } from '@/api/types';
@@ -139,6 +141,8 @@ interface ReadinessInputs {
   engines: EngineList | null;
   /** The engines the user chose for the routine, or undefined before any was. */
   chosen: readonly string[] | undefined;
+  /** One of its engines lacks models of the case, and nothing says yet to go without them. */
+  waitsForChoice: boolean;
   measuresFirst?: boolean;
 }
 
@@ -164,6 +168,8 @@ export function useRunReadiness(routine: RunRoutine): RunReadiness {
   // Store mirror of the engines query (kept in sync by `useEnginesSync`), so
   // the readiness hook stays a pure store reader — no query side effects.
   const engines = useSessionStore((s) => s.engines);
+  // A sweep runs its own power flows, and no power flow waits for a dynamic model.
+  const waitsForChoice = useWaitsForChoice(routine === 'sweep' ? 'pflow' : routine);
 
   return readinessFrom(routine, {
     selection,
@@ -176,6 +182,7 @@ export function useRunReadiness(routine: RunRoutine): RunReadiness {
     topology,
     engines,
     chosen,
+    waitsForChoice,
   });
 }
 
@@ -201,6 +208,7 @@ export function runReadinessNow(routine: RunRoutine, measuresFirst = false): Run
     // The store mirror of the engines list; a command must not start a fetch.
     engines: useSessionStore.getState().engines,
     chosen: routine === 'sweep' ? undefined : useAnalysesStore.getState().engines[routine],
+    waitsForChoice: waitsForChoiceNow(routine === 'sweep' ? 'pflow' : routine),
     measuresFirst,
   });
 }
@@ -217,6 +225,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     topology,
     engines,
     chosen,
+    waitsForChoice,
     measuresFirst = false,
   } = inputs;
 
@@ -269,6 +278,8 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
       `${routineLabel(routine)} requires dynamic-model data. Load a .dyr addfile (or add a synchronous machine) to enable.`,
     );
   }
+
+  if (waitsForChoice) return blocked(CHOICE_FIRST);
 
   // A time-domain run holds the session while it streams. The run button itself is
   // the way to stop it, so it stays as it is.

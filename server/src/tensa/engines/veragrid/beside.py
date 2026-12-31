@@ -10,9 +10,11 @@ one of its models taken away is refused by both or by neither, and so is every v
 says it does not take.
 
 VeraGrid also takes only some values of the flags and constants of a converter and its controls
-(``VALUES``). No value of the case is changed for it: the unit is refused, with the name of the
-parameter, what it has and what VeraGrid takes. The values are read off the records VeraGrid is
-given, so a parameter the case leaves out counts with the default that is written for it.
+(``VALUES``). No value of the case is changed for it. A constant that is in no equation goes as 0,
+and a REECB1 with a value VeraGrid does not take is run as the REECA1 that does the same
+(``stand_ins.py``); ``taken_as`` says which these are. What is left is refused, with the name of
+the parameter, what it has and what VeraGrid takes. The values are read off the records VeraGrid
+is given, so a parameter the case leaves out counts with the default that is written for it.
 
 A converter on its own is complete: its current orders stay what the power flow gives.
 """
@@ -22,12 +24,13 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
 from tensa.engines.language import kinds, references
 from tensa.engines.language.psse import write_records
+from tensa.engines.veragrid.stand_ins import STAND_INS, as_reeca1, without_idle
 
 CONVERTERS = ("REGCA1", "REGCAU1")
 
@@ -401,8 +404,69 @@ def carriers(document: CaseDocument) -> dict[str, str]:
     return {key: on for key, on in found.items() if on is not None}
 
 
+@dataclass(frozen=True)
+class Taken:
+    """A case as VeraGrid is given it: the document with the models it has in the place of others,
+    each of those with its kind in the case, the devices whose constants in no equation are 0 in
+    it, with their kinds, and the units it does not take."""
+
+    document: CaseDocument
+    stood_in: Mapping[str, tuple[str, DeviceRecord]]
+    idle: Mapping[str, str]
+    incomplete: Mapping[str, IncompleteUnit]
+
+
+def taken_as(document: CaseDocument) -> Taken:
+    """``document`` as VeraGrid computes what its models say: with 0 for what is in no
+    equation, and a REECA1 for each REECB1 of a unit VeraGrid takes more of with it."""
+    off = {
+        device.key: other
+        for device in document.devices
+        if device.in_service
+        and (other := without_idle(device, constants_of(device.kind))) is not None
+    }
+    idle = {key: device.kind for key, device in off.items()}
+    if off:
+        devices = [off.get(device.key, device) for device in document.devices]
+        document = document.model_copy(update={"devices": devices})
+    refused = refused_units(document)
+    on = carriers(document)
+    tried: dict[str, tuple[str, DeviceRecord]] = {}
+    for device in document.devices:
+        unit = refused.get(on.get(device.key, ""))
+        if device.in_service and device.kind in STAND_INS and unit is not None and unit.values:
+            other = as_reeca1(device, constants_of(device.kind))
+            if other is not None:
+                tried[device.key] = (device.kind, other)
+    if not tried:
+        return Taken(document, {}, idle, refused)
+
+    def with_these(chosen: Mapping[str, tuple[str, DeviceRecord]]) -> CaseDocument:
+        devices = [chosen[d.key][1] if d.key in chosen else d for d in document.devices]
+        return document.model_copy(update={"devices": devices})
+
+    after = refused_units(with_these(tried), {key: kind for key, (kind, _) in tried.items()})
+    better = {
+        unit
+        for unit, before in refused.items()
+        if unit not in after or len(after[unit].values) < len(before.values)
+    }
+    chosen = {key: one for key, one in tried.items() if on[key] in better}
+    still = {unit: after.get(unit) if unit in better else before for unit, before in refused.items()}
+    left = {unit: one for unit, one in still.items() if one is not None}
+    return Taken(with_these(chosen), chosen, idle, left)
+
+
 def incomplete_units(document: CaseDocument) -> dict[str, IncompleteUnit]:
-    """The units in service whose dynamic models are not all VeraGrid needs of them, by key."""
+    """The units in service whose dynamic models VeraGrid does not run as they are, by key."""
+    return dict(taken_as(document).incomplete)
+
+
+def refused_units(
+    document: CaseDocument, called: Mapping[str, str] | None = None
+) -> dict[str, IncompleteUnit]:
+    """The units in service whose dynamic models VeraGrid's own reader refuses, by key. ``called``
+    has the kind a device has in the case, where the document has another in its place."""
     on = carriers(document)
     running = {unit.key: unit for unit in document.generators if unit.in_service}
     here: dict[str, list[DeviceRecord]] = {}
@@ -420,6 +484,8 @@ def incomplete_units(document: CaseDocument) -> dict[str, IncompleteUnit]:
         said += _too_many(who, devices)
         # What a value has to be follows from what is beside it, so that comes first.
         values = () if said else unfit(devices, held)
+        if called:
+            values = tuple(replace(one, kind=called.get(one.device, one.kind)) for one in values)
         said += _does_not_take(who, values)
         if said:
             found[key] = IncompleteUnit(key, lacks, values, "; ".join(said))
@@ -475,7 +541,7 @@ def needed_beside(kind: str) -> Mapping[str, tuple[str, ...]]:
 
 
 __all__ = [
-    "CONVERTERS", "VALUES", "Beside", "IncompleteUnit", "Takes", "Unfit", "carriers",
-    "constants_of", "incomplete_units", "lacking", "needed_beside", "roles", "rules", "unfit",
-    "with_own_values",
+    "CONVERTERS", "VALUES", "Beside", "IncompleteUnit", "Taken", "Takes", "Unfit", "carriers",
+    "constants_of", "incomplete_units", "lacking", "needed_beside", "refused_units", "roles", "rules",
+    "taken_as", "unfit", "with_own_values",
 ]

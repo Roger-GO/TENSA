@@ -14,7 +14,7 @@ import numpy as np
 
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.grid import splitting_branches
+from tensa.engines.veragrid.grid import not_among_the_outages, splitting_branches
 from tensa.engines.veragrid.static import _positions, _rate, newton_options
 
 _METHOD = (
@@ -186,12 +186,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         "nothing out is listed once more, for the worst outage, if one makes it worse.",
         "What an outage does to the voltages and the reactive power is not counted.",
     ]
-    split = len(splitting_branches(grid))
-    if split:
-        notes.append(
-            f"The loss of any of {split} branches would split the network, and is not among the "
-            "outages."
-        )
+    notes += not_among_the_outages(keys.branches, splitting_branches(grid))
     rows: list[dict[str, Any]] = []
     left: dict[tuple[str, float], int | None] = {}
     for candidate in (*driver.results.candidates, *driver.results.injection_candidates):

@@ -104,6 +104,7 @@ import { DraftNode } from './nodes/DraftNode';
 import { TopologyEdge } from './edges/TopologyEdge';
 import { TransformerEdge } from './edges/TransformerEdge';
 import { StubEdge } from './edges/StubEdge';
+import { DiagramSource } from '@/components/results/ResultSource';
 import { SldCanvasHint } from './SldCanvasHint';
 import { SldDraftsIndicator } from './SldDraftsIndicator';
 import { deleteAllDrafts, deleteDraft, selectDraft } from './draftActions';
@@ -206,7 +207,6 @@ import {
   unitStatesOf,
   type CoordsByIdx,
 } from './sidecar';
-import { curatedLayoutFor } from './curated';
 import {
   buildGraph,
   defaultBarLengths,
@@ -491,9 +491,8 @@ type PutSidecar = (
  * outer `SldCanvas` handles the empty / loading branches and forwards
  * here once all preconditions are met.
  *
- * The hook order is: pick curated layout (if any) → run ELK in parallel
- * (we still want a fallback for unmatched buses + drift detection) →
- * merge with stored sidecar coords → render.
+ * The hook order is: the layout saved beside the case, if any → ELK for the
+ * buses it does not place → both merged → render.
  */
 function SldCanvasInner({
   topology,
@@ -557,61 +556,41 @@ function SldCanvasInner({
     return () => setDiagramLocked(false);
   }, [locked, setDiagramLocked]);
 
-  // Curated layout takes precedence over auto-layout. Computed once
-  // per primaryPath; the result is folded into mergeWithDrift below.
-  // Blank sessions (no primaryPath) get no curated match.
-  const curated = useMemo(
-    () => (primaryPath ? curatedLayoutFor(primaryPath) : null),
-    [primaryPath],
-  );
-
   // Run ELK (in a worker) when the graph's shape changes, not on every new
-  // topology object, and not at all when the stored or curated layout
-  // already places every bus. A layout that misses a bus still runs ELK so
+  // topology object, and not at all when the stored layout already
+  // places every bus. A layout that misses a bus still runs ELK so
   // that bus gets an auto-position.
-  const baseSidecar = storedSidecar ?? curated;
   const {
     coords: autoCoords,
     arrangement: autoArrangement,
     needed: autoLayoutNeeded,
-  } = useAutoLayout(topology, baseSidecar);
+  } = useAutoLayout(topology, storedSidecar);
 
   // Compose the final coordinate map once auto-layout resolves (at once
   // when it is not needed). Composed while rendering, so the graph below is
   // built from it in the same render.
-  const coordsChanged = useDepsChanged([
-    autoCoords,
-    autoLayoutNeeded,
-    baseSidecar,
-    storedSidecar,
-    curated,
-    topology,
-  ]);
+  const coordsChanged = useDepsChanged([autoCoords, autoLayoutNeeded, storedSidecar, topology]);
   if (coordsChanged && !(autoLayoutNeeded && autoCoords === null)) {
-    const merged = mergeWithDrift(baseSidecar, topology, autoCoords ?? {});
+    const merged = mergeWithDrift(storedSidecar, topology, autoCoords ?? {});
     setCoords(merged.coords);
     setCoordsTopology(topology);
-    setCoordsSource({ layout: baseSidecar, auto: autoCoords });
+    setCoordsSource({ layout: storedSidecar, auto: autoCoords });
     // What was added or deleted here is no drift of the file: nothing else moves for it.
     setShowDriftBanner(merged.hasDrift && !edited);
-    // >30-bus banner: only when there's no curated layout AND no
-    // stored sidecar AND the case is large.
-    const isLarge =
-      topology.buses.length > LARGE_TOPOLOGY_THRESHOLD &&
-      curated === null &&
-      storedSidecar === null;
+    // >30-bus banner: only for a large case with no layout beside it.
+    const isLarge = topology.buses.length > LARGE_TOPOLOGY_THRESHOLD && storedSidecar === null;
     setShowLargeBanner(isLarge);
   }
 
   // React Flow's controlled state. Maintained in `nodes`/`edges` so we
   // can mutate node positions on drag without losing other props.
   //
-  // With no layout at all (no curated one, no sidecar) the diagram is the
+  // With no layout beside the case the diagram is the
   // automatic arrangement: its buses, its devices and its routes
   // (`useAutoLayout`). A saved layout brings its own routes instead: the
   // ones that were on screen when it was written, so a diagram saved from
   // the automatic arrangement comes back with the same lines.
-  const usingAutoLayout = curated === null && storedSidecar === null;
+  const usingAutoLayout = storedSidecar === null;
   const storedRoutes = useMemo(
     () => storedBranchRoutes(storedSidecar, topology),
     [storedSidecar, topology],
@@ -692,8 +671,8 @@ function SldCanvasInner({
   // (`defaultBarLengths`), unless a layout gives it a length of its own. It
   // still grows to hold a tap that lands past its tip.
   const barLengths = useMemo(
-    () => new Map([...defaultBarLengths(topology), ...barLengthsOf(savedLayout ?? curated)]),
-    [topology, savedLayout, curated],
+    () => new Map([...defaultBarLengths(topology), ...barLengthsOf(savedLayout)]),
+    [topology, savedLayout],
   );
   // The generating units whose control chain is drawn out: what was chosen
   // in this visit, over what the saved layout says.
@@ -1518,7 +1497,7 @@ function SldCanvasInner({
   const coordsAreCurrent =
     coordsTopology === topology &&
     coordsSource !== null &&
-    coordsSource.layout === baseSidecar &&
+    coordsSource.layout === storedSidecar &&
     coordsSource.auto === autoCoords;
   useEffect(() => {
     // A graph whose coords belong to the topology or the layout of a render
@@ -3194,9 +3173,8 @@ function SldCanvasInner({
 
   // Forget where things were put: the drags of this visit (``dragOverrides``),
   // the control chains drawn out in it, and the layout saved beside the case.
-  // The diagram is then laid out as when the case first opened, with the case's
-  // own curated layout if it has one and ELK otherwise. The server has no way to
-  // delete a sidecar, so it is replaced by one with no placement in it, which the
+  // The diagram is then arranged as that of a case with no layout beside it. The
+  // server has no way to delete a sidecar, so it is replaced by one with no placement in it, which the
   // canvas reads as none (``hasSavedPositions``); the figure settings are not
   // placement and stay. A layout placed by hand is work, so the toast offers
   // Undo, which puts all of it back.
@@ -4437,6 +4415,7 @@ function SldCanvasInner({
                 any; and under them the values of the power flow that have
                 no clear place on it, while there are any. */}
             <div className="pointer-events-none absolute top-0.5 right-2 z-10 flex flex-col items-end gap-1.5">
+              <DiagramSource className="pointer-events-auto" />
               <SldDraftsIndicator
                 rows={draftList}
                 selectedId={pickedDraftId}

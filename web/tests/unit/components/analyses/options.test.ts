@@ -48,6 +48,15 @@ describe('readOption', () => {
     expect(readOption(iterations, '51').error).toBe('Must be 50 or less.');
   });
 
+  it('holds a list that is one day of steps to that many values', () => {
+    const day = option('load', 'Load', 'numbers', { step_minutes: 360 });
+    expect(readOptions([day], { load: '1, 2, 3, 4' }).values).toEqual({ load: [1, 2, 3, 4] });
+    expect(readOptions([day], { load: '1, 2, 3' }).errors).toEqual({
+      load: 'This needs 4 values, one for each 360 minutes of the day, and has 3.',
+    });
+    expect(readOptions([day], {}).errors).toEqual({});
+  });
+
   it('reads a list of numbers however it is separated, and names the one that is wrong', () => {
     expect(readOption(loadScale, '1, 0.9\n0.8\t1.1; 1')).toEqual({ value: [1, 0.9, 0.8, 1.1, 1] });
     expect(readOption(loadScale, '1 x 2').error).toBe('Value 2 ("x"): Enter a number.');
@@ -107,6 +116,9 @@ describe('the words of the form', () => {
     // What no value meets is named instead.
     const other = UNBALANCED.missing.map((entry) => ({ ...entry, values: 0 }));
     expect(readinessText({ ...UNBALANCED, missing: other })).toBe('Needs machine impedance');
+    expect(readinessText({ ...UNBALANCED, missing: [...other, ...other] })).toBe(
+      'Needs machine impedance',
+    );
     expect(readinessText({ ...PFLOW, engines: [engineOf('andes', { available: false })] })).toBe(
       'Not available',
     );

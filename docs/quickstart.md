@@ -30,7 +30,7 @@ A card near the case list walks you through these first steps. It appears once p
 
 ## 3. Run a power flow
 
-In the **Analysis** tab on the right, **Power flow** is already picked, with a box for each engine under it. Leave **ANDES** ticked and click **Run PF** at the foot of the tab. A toast says `PF converged in 3 iterations`, and the page fills with the result:
+In the **Analysis** tab on the right, **Power flow** is already picked, with a box for each engine under it. Leave **ANDES** ticked and click **Run power flow** at the foot of the tab. A toast says `PF converged in 3 iterations`, and the page fills with the result:
 
 - The diagram shows each bus voltage in per unit and the flow on every line and transformer. Buses and lines turn amber and red as they near and pass their limits.
 - The **Buses**, **Lines**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
@@ -43,8 +43,8 @@ To check the solution against another engine, tick **pandapower** or **VeraGrid*
 ## 4. Add a fault and run a time-domain simulation
 
 1. In the list of the **Analysis** tab, under **Dynamics**, click **Time domain**. Leave only **ANDES** ticked.
-2. Under **Disturbances**, click **Add disturbance**. Leave **Kind** on `Fault`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`.
-3. Click **Run TDS**. The default run lasts 10 s. The results stream in as the run goes, and the badge in the top bar ends at `Done at t=10.00`. To try something else, change the case or the disturbances and click **Run TDS** again. Every run starts at 0 s, and the earlier ones stay in the run history.
+2. Under **Disturbances**, click **Add disturbance**. Leave **What happens** on `Fault at a bus`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`.
+3. Click **Run time domain**. The default run lasts 10 s. The results stream in as the run goes, and the badge in the top bar ends at `Done at t=10.00`. To try something else, change the case or the disturbances and click **Run time domain** again. Every run starts at 0 s, and the earlier ones stay in the run history.
 
 The **Results** bar opens on its **Plot** tab: the bus voltages dip when the fault is applied and recover when it clears. The buttons above the plot switch it to bus angle, generator speed or generator angle. **Expand plot** (or `Ctrl+Shift+M`, `Cmd+Shift+M` on a Mac) gives the plot the whole window.
 

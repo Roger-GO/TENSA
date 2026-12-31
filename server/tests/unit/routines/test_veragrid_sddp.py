@@ -451,9 +451,3 @@ def test_what_veragrid_cannot_hold_is_refused(tmp_path: Path) -> None:
     lines[0]["x_pu"] = 0.0
     with pytest.raises(ElementValidationError, match="branch:1-2-1 has no reactance"):
         _run(_state(tmp_path, _document(lines=lines)), [1.0])
-    generators = _document()["generators"]
-    generators[1]["op"].update(
-        p_min_mw=-10.0, cost={"kind": "polynomial", "coefficients": [0.1, 5.0, 0.0]}
-    )
-    with pytest.raises(ElementValidationError, match="gen:1-2 has a quadratic cost"):
-        _run(_state(tmp_path, _document(generators=generators)), [1.0])

@@ -19,6 +19,7 @@ import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { parseSessionId } from '@/api/types';
+import { blankFault, blankTrip } from '@/lib/disturbances';
 import { OTHER_MODELS } from '../../helpers/otherModels';
 import type {
   DeleteBlockedResponse,
@@ -61,6 +62,16 @@ function emptyTopology(extra: Partial<DeleteElementResponse> = {}): DeleteElemen
     ...extra,
   };
 }
+
+/** The bus and the line the disturbances below are on, which are found by their keys. */
+const WITH_L1 = emptyTopology({
+  buses: [
+    { ...makeEntry('Bus', '1'), name: '1', key: 'bus:1' },
+    { ...makeEntry('Bus', '2'), name: '2', key: 'bus:2' },
+  ],
+  lines: [{ ...makeEntry('Line', 'L1'), name: 'L1', key: 'branch:1-2-1' }],
+});
+const tripOfL1 = { kind: 'branch_trip', target: 'branch:1-2-1', t: 2 } as const;
 
 function blocked(
   dependents: TopologyEntry[],
@@ -333,13 +344,10 @@ describe('DeleteElementButton', () => {
 
   it('warns about the disturbances that act on the element or on what depends on it', async () => {
     const user = userEvent.setup();
-    // In the timeline: a trip of the line that hangs on the bus, and one elsewhere.
-    useDisturbanceStore
-      .getState()
-      .addDisturbance({ kind: 'toggle', model: 'Line', dev_idx: 'L1', t: 2 });
-    useDisturbanceStore
-      .getState()
-      .addDisturbance({ kind: 'toggle', model: 'Line', dev_idx: 'L9', t: 3 });
+    useCaseStore.setState({ topology: WITH_L1 });
+    // Scheduled: a trip of the line that hangs on the bus, and one elsewhere.
+    useDisturbanceStore.getState().addDisturbance(tripOfL1);
+    useDisturbanceStore.getState().addDisturbance(blankTrip('branch:1-2-9'));
     nextResult = {
       kind: 'blocked-dependents',
       body: blocked([makeEntry('Line', 'L1')], 1, {
@@ -357,13 +365,14 @@ describe('DeleteElementButton', () => {
     expect(screen.getByTestId('delete-disturbances-warning')).toHaveTextContent(
       '3 disturbances act on these elements and would be removed too:',
     );
-    expect(list).toHaveTextContent('Toggle of Line L1 at 1 s, set by the case file');
-    expect(list).toHaveTextContent('Fault on Bus 1 at 0.5 s, from the bundle or snapshot');
-    expect(list).toHaveTextContent('Toggle Line L1 at t=2.000s, in the timeline');
+    expect(list).toHaveTextContent('Switching of line L1 at 1 s, set by the case file');
+    expect(list).toHaveTextContent('Fault on bus 1 at 0.5 s, from the bundle or snapshot');
+    expect(list).toHaveTextContent('Trip of line L1 at 2 s, scheduled here');
     expect(list).not.toHaveTextContent('L9');
   });
 
   it('with only disturbances in the way, offers to delete anyway', async () => {
+    useCaseStore.setState({ topology: WITH_L1 });
     const user = userEvent.setup();
     nextResult = {
       kind: 'blocked-dependents',
@@ -374,11 +383,9 @@ describe('DeleteElementButton', () => {
         disturbances_total: 1,
       }),
     };
-    // The same toggle is in the timeline: once committed it is in both lists,
+    // The same trip is scheduled here: once committed it is in both lists,
     // and is named once.
-    useDisturbanceStore
-      .getState()
-      .addDisturbance({ kind: 'toggle', model: 'Line', dev_idx: 'L1', t: 2 });
+    useDisturbanceStore.getState().addDisturbance(tripOfL1);
     render(withQueryClient(<DeleteElementButton model="Line" idx="L1" kind="line" />));
     await user.click(screen.getByTestId('delete-element-button'));
     await user.click(screen.getByTestId('delete-confirm'));
@@ -393,16 +400,10 @@ describe('DeleteElementButton', () => {
 
   it('names the timeline disturbances on the element before deleting, and takes them off with it', async () => {
     const user = userEvent.setup();
+    useCaseStore.setState({ topology: WITH_L1 });
     const store = useDisturbanceStore.getState();
-    store.addDisturbance({ kind: 'fault', bus_idx: '1', tf: 1, tc: 1.1, xf: 0.05, rf: 0 });
-    const kept = store.addDisturbance({
-      kind: 'fault',
-      bus_idx: '2',
-      tf: 2,
-      tc: 2.1,
-      xf: 0.05,
-      rf: 0,
-    });
+    store.addDisturbance(blankFault('bus:1'));
+    const kept = store.addDisturbance(blankFault('bus:2'));
     nextResult = {
       kind: 'success',
       topology: emptyTopology({ deleted: [makeEntry('Bus', '1')] }),
@@ -411,10 +412,10 @@ describe('DeleteElementButton', () => {
     await user.click(screen.getByTestId('delete-element-button'));
     const warning = screen.getByTestId('delete-timeline-warning');
     expect(warning).toHaveTextContent(
-      '1 disturbance in the timeline acts on it and will be removed with it:',
+      '1 scheduled disturbance acts on it and will be removed with it:',
     );
-    expect(warning).toHaveTextContent('Fault on Bus 1 at t=1.000s');
-    expect(warning).not.toHaveTextContent('Bus 2');
+    expect(warning).toHaveTextContent('Fault on bus 1 at 1 s');
+    expect(warning).not.toHaveTextContent('bus 2');
 
     await user.click(screen.getByTestId('delete-confirm'));
     await waitFor(() => {

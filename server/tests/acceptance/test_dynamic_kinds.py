@@ -29,13 +29,16 @@ _ALIKE: dict[str, tuple[dict[str, float], str]] = {
     "ESDC2A": ({"TR": 1e-4}, "ANDES takes the voltage itself and not the measured one"),
     "ESAC1A": ({"KF": 0.0, "KA": 50.0}, "ANDES does not subtract the rate feedback"),
     "ESAC5A": ({"KF": 0.0}, "ANDES feeds back the regulator's output, VeraGrid the exciter's demand"),
+    "REECB1": (
+        {"QFLAG": 0.0, "Trv": 1e-3},
+        "ANDES finds no steady state with the voltage loop on, and takes the voltage itself",
+    ),
     "IEEEVC": ({"rc": 0.0, "xc": 0.0}, "ANDES starts the regulator from the voltage of the bus alone"),
 }
 #: The same for a kind that needs another one on its unit.
 _PLANT = ({"VFLAG": 0.0, "QFLAG": 0.0}, "ANDES finds no steady state with the voltage loop on")
 _NOT_COMPARED = {
     "ESDC1A": "ANDES does not set the model up",
-    "REECB1": "neither choice of the flags has a steady state in both engines",
     **dict.fromkeys(
         ("WTDTA1", "WTARA1", "WTPTA1", "WTTQA1"),
         "ANDES has no REPCTA1, and the turbine starts out of balance without it",

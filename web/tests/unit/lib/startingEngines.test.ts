@@ -40,11 +40,17 @@ describe('startingEngines', () => {
       need: 'costs',
       detail: 'It needs a cost.',
       when: '',
+      settled_by: '',
       engines: ['andes'],
     };
     const other = { ...need, id: 'm', when: 'with an AC network', engines: ['veragrid'] };
-    const analysis = { ...PFLOW, conditional: [need, other] as never };
-    expect([...unmetNeeds(analysis)]).toEqual([['andes', 'It needs a cost.']]);
+    // It runs less of the case than the others, once the option says so.
+    const settled = { ...other, engines: ['sienna'], detail: 'No model.', settled_by: 'leave_out' };
+    const analysis = { ...PFLOW, conditional: [need, other, settled] as never };
+    expect([...unmetNeeds(analysis)]).toEqual([
+      ['andes', 'It needs a cost.'],
+      ['sienna', 'No model.'],
+    ]);
   });
 
   it('keeps the last choice, without what is no longer installed, and an empty one', () => {

@@ -70,6 +70,10 @@ class AnalysisOption(BaseModel):
     elements: tuple[str, ...] = Field(
         description="The kinds of element a key or keys option names, as elements of the listing has them."
     )
+    step_minutes: int | None = Field(
+        description="For a list of numbers that is one day of steps this long: it takes that many "
+        "values. Null where any number of them fits.",
+    )
     typical: Any = Field(
         description="A usual value to begin from. It is offered and never used where the option is left out.",
     )
@@ -166,6 +170,10 @@ class AnalysisMissing(BaseModel):
         description="The engines that wait for it; empty when every engine of the analysis does."
     )
     when: str = Field(description="What has to be asked for it to matter; empty when it always does.")
+    settled_by: str = Field(
+        description="The option of its engines that lets them run all the same once it is turned on; "
+        "empty when there is none."
+    )
     count: int = Field(description="How many places there are to fill in.")
     places: list[FillPlace] = Field(
         description="The places, in the listing of one analysis (?routine=) and in a refused run; "

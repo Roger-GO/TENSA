@@ -8,12 +8,13 @@ import type { AnalysisEngine, AnalysisReadiness } from '@/api/analysisTypes';
 
 /**
  * What each engine of an analysis needs that the case does not have and the other engines do
- * without, in the server's words. One that is needed only with an option is not among them.
+ * without, in the server's words. One that is needed only with an option is not among them;
+ * one that an option settles is, since the engine runs less of the case than the others.
  */
 export function unmetNeeds(analysis: AnalysisReadiness): Map<string, string> {
   const needs = new Map<string, string>();
   for (const need of analysis.conditional) {
-    if (need.when !== '') continue;
+    if (need.when !== '' && need.settled_by === '') continue;
     for (const engine of need.engines) if (!needs.has(engine)) needs.set(engine, need.detail);
   }
   return needs;

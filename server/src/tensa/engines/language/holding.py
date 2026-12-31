@@ -1,12 +1,16 @@
-"""Which generators of a case hold a voltage, and which give the reactive power they are set to.
+"""Which generators of a case hold a voltage, and which meet the balance of a reference bus.
 
 The type of the bus says whether a voltage is held there, and the set points of its units say
 at what. Every engine that solves a power flow takes the answer from here, so that a unit does
 the same in all of them.
+
+At a reference bus some unit gives what the network needs. That is each unit the case gives no
+output for. Where every unit there has one, they share the difference.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
@@ -19,6 +23,17 @@ class Holding:
 
     volts: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    #: The units that meet the balance of a reference bus. The others there give their output.
+    balance: set[str] = field(default_factory=set)
+
+    def meeting(self, running: Iterable[str]) -> list[str]:
+        """Those of the units that run on one reference bus that share the difference. Where a
+        study took the ones of the case out, it is the units that hold the voltage, or all."""
+        there = list(running)
+        for group in (self.balance, self.volts):
+            if found := [key for key in there if key in group]:
+                return found
+        return there
 
 
 def holding(document: CaseDocument) -> Holding:
@@ -56,6 +71,10 @@ def holding(document: CaseDocument) -> Holding:
                     f"{key} is set to {value:g} pu and {volts[0][0]} on the same bus to "
                     f"{volts[0][1]:g} pu: the bus is held at {volts[0][1]:g} pu"
                 )
+        if kind[number] == "ref":
+            holds = [unit for unit in units if unit.key in found.volts]
+            led = any(unit.in_service and unit.p_mw is None for unit in holds)
+            found.balance.update(unit.key for unit in holds if unit.p_mw is None or not led)
     if idle:
         found.notes.append(
             f"{named(idle)}: the case has the bus as one whose voltage no unit holds (type pq), so "

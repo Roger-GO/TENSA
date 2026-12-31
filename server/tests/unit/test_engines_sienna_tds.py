@@ -78,7 +78,7 @@ class FakeBridge(StandInBridge):
         tf: float,
         step: float | None = None,
         disturbances: Any = None,
-        load_model: str = "impedance",
+        load_model: str = "as-case",
         on_step: Any = None,
     ) -> dict[str, Any]:
         self.asked.append(
@@ -92,7 +92,7 @@ class FakeBridge(StandInBridge):
         )
         return self.run_answer
 
-    def tds_init(self, session: Any, load_model: str = "impedance") -> dict[str, Any]:
+    def tds_init(self, session: Any, load_model: str = "as-case") -> dict[str, Any]:
         self.asked.append(("tds_init", (session,), {"load_model": load_model}))
         return self.init_answer
 
@@ -145,7 +145,7 @@ def test_happy_path_payload_and_bridge_arguments() -> None:
     assert kwargs["tf"] == 5.0
     assert kwargs["step"] is None
     assert kwargs["disturbances"] is None
-    assert kwargs["load_model"] == "impedance"
+    assert kwargs["load_model"] == "as-case"
     assert kwargs["on_step"] is None
 
 
@@ -433,7 +433,7 @@ def test_init_tds_happy_path() -> None:
         "residuals": [],
         "diagnostics_truncated": False,
     }
-    assert _run_kwargs_init(_bridge_of(state))["load_model"] == "impedance"
+    assert _run_kwargs_init(_bridge_of(state))["load_model"] == "as-case"
 
 
 def _run_kwargs_init(bridge: FakeBridge) -> dict[str, Any]:

@@ -567,6 +567,7 @@ async def test_topology_lists_the_events_the_case_file_defines(
         "src": None,
         "method": None,
         "amount": None,
+        "disturbance": {"kind": "branch_trip", "target": "branch:8-9-2", "t": 2.0},
     }
     assert loaded.json()["events"] == [trip]
     added = await client.post(

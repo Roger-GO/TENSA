@@ -30,14 +30,18 @@ import { useMessagesStore } from '@/store/messages';
 import { readOpenCaseMark } from '@/store/reloadedCase';
 import { useSldStore } from '@/store/sld';
 import { saveInPlaceTarget } from '@/lib/saveInPlace';
+import { useAnalysesStore } from '@/store/analyses';
+import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { useCaseStore } from '@/store/case';
-import { blankFaultSpec, useDisturbanceStore } from '@/store/disturbance';
+import { blankFault } from '@/lib/disturbances';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { DEFAULT_TDS_CONFIG, useUiStore } from '@/store/ui';
+import type { RunAnalysisRequest, RunAnalysisResponse } from '@/api/analysisTypes';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { CpfResult, EigResult, EigSweepResponse, PflowResult } from '@/api/types';
 import { NO_ELEMENT_NAMES } from '@/lib/elementNames';
@@ -141,7 +145,7 @@ describe('store cascade — case change', () => {
     useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
     usePflowStore.getState().setLastRun(PF);
     useAnalyzeStore.getState().setEigResult(EIG);
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: 7 });
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
     useEditJournalStore.getState().record({ op: 'undo' });
     useLayoutHistoryStore.setState({ past: [{} as never] });
     useSldStore.setState({ pickedNodeIds: ['1'], pickedCount: 1 });
@@ -249,7 +253,7 @@ describe('store cascade — case change', () => {
 
 describe('store cascade — scheduled disturbances', () => {
   function scheduleFault(): void {
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: 7 });
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
   }
 
   it('drops the disturbances scheduled for the old case when another case is set', () => {
@@ -455,7 +459,7 @@ describe('store cascade — session clear', () => {
       expect(activeRunId).toBeNull();
     });
 
-    it('leave Run PF free on the recovered session', () => {
+    it('leave Run power flow free on the recovered session', () => {
       useAnalyzeStore.getState().clearEigResult();
       useRunsStore.getState().markRunDone('run-1', 1, true);
       useSessionStore.getState().resetSession();
@@ -520,6 +524,29 @@ describe('store cascade — session clear', () => {
       seedMessages();
       useSessionStore.getState().resetSession();
       expect(useMessagesStore.getState().messages).toEqual([]);
+    });
+  });
+
+  describe('the answers of several engines', () => {
+    const answer = (routine: string) => {
+      useLayoutStore.setState({ ...DEFAULT_LAYOUT });
+      useAnalysesStore
+        .getState()
+        .setRun(
+          { routine, engines: ['andes', 'veragrid'] } as unknown as RunAnalysisRequest,
+          { routine, outcomes: [], comparisons: [] } as unknown as RunAnalysisResponse,
+        );
+      return useLayoutStore.getState().activeResultsTab;
+    };
+
+    afterEach(() => useAnalysesStore.getState().clear());
+
+    it('open the Analyses tab for an analysis that has no place of its own', () => {
+      expect(answer('contingency')).toBe('engines');
+    });
+
+    it.each(['pflow', 'eig', 'tds'])('leave %s to the tab a run on one engine opens', (routine) => {
+      expect(answer(routine)).not.toBe('engines');
     });
   });
 });

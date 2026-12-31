@@ -605,7 +605,7 @@ def test_dyn_plan_passes_load_model_and_parses(stand_in: _StandIn) -> None:
     assert bridge.dyn_plan(session) == {"ok": True, "ready": True}
     bridge.dyn_plan(session, "power")
     received = [kwargs for _, kwargs in stand_in.calls["dyn_plan_json"]]
-    assert received == [{"load_model": "impedance"}, {"load_model": "power"}]
+    assert received == [{"load_model": "as-case"}, {"load_model": "power"}]
 
 
 def test_dyn_plan_not_ready_is_returned_not_raised(stand_in: _StandIn) -> None:
@@ -625,8 +625,8 @@ def test_eig_passes_matrix_file_only_when_given(stand_in: _StandIn, tmp_path: Pa
     bridge.eig(session, matrix_file=tmp_path / "m.bin")
     received = [kwargs for _, kwargs in stand_in.calls["eig_json"]]
     assert received == [
-        {"load_model": "impedance"},
-        {"load_model": "impedance", "matrix_file": str(tmp_path / "m.bin")},
+        {"load_model": "as-case"},
+        {"load_model": "as-case", "matrix_file": str(tmp_path / "m.bin")},
     ]
 
 
@@ -644,7 +644,7 @@ def test_tds_run_passes_tf_step_disturbances_as_json(stand_in: _StandIn) -> None
     _, kwargs = stand_in.calls["tds_run_json"][-1]
     assert kwargs["tf"] == 5.0
     assert kwargs["step"] == 0.05
-    assert kwargs["load_model"] == "impedance"
+    assert kwargs["load_model"] == "as-case"
     assert isinstance(kwargs["disturbances"], str)
     assert json.loads(kwargs["disturbances"]) == [disturbance]
     assert "on_step" not in kwargs

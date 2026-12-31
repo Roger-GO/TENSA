@@ -110,7 +110,7 @@ function useRecoveryHandler(
     case 'run-pflow':
       // Select the PF run mode AND surface the Analyze panel's PF sub-mode
       // so the user lands on the prerequisite routine, then run it: a button
-      // that only navigated left the user to find the Run PF button unaided.
+      // that only navigated left the user to find the Run power flow button unaided.
       return {
         onActivate: () => {
           setActiveRoutine('pflow');

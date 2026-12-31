@@ -65,6 +65,11 @@ export function splitNumbers(text: string): string[] {
   return text.split(/[\s,;]+/).filter((part) => part !== '');
 }
 
+/** How many values a list that is a day of steps takes, and null where any number of them fits. */
+export function stepsOfDay(option: AnalysisOption): number | null {
+  return option.step_minutes == null ? null : Math.floor((24 * 60) / option.step_minutes);
+}
+
 /** Whether nothing was typed in a row, which is then left out of the request. */
 function isBlank(row: RowDraft): boolean {
   return Object.values(row).every((cell) => typeof cell !== 'string' || cell.trim() === '');
@@ -208,6 +213,12 @@ function readDraft(option: AnalysisOption, draft: OptionDraft | undefined): Read
       if (problem !== null) return { error: `Value ${index + 1} ("${part}"): ${problem}` };
       values.push(value);
     }
+    const steps = stepsOfDay(option);
+    if (steps !== null && values.length > 0 && values.length !== steps) {
+      return {
+        error: `This needs ${steps} values, one for each ${option.step_minutes} minutes of the day, and has ${values.length}.`,
+      };
+    }
     return { value: values };
   }
   return { value: text };
@@ -300,7 +311,7 @@ export function readinessText(analysis: AnalysisReadiness): string {
   if (analysis.ready) return 'Ready';
   const values = analysis.missing.reduce((sum, entry) => sum + entry.values, 0);
   if (values > 0) return `Needs ${values} ${values === 1 ? 'value' : 'values'}`;
-  const needs = analysis.missing.map((entry) => needLabel(entry.need));
+  const needs = [...new Set(analysis.missing.map((entry) => needLabel(entry.need)))];
   return needs.length === 0 ? 'Not ready' : `Needs ${needs.join(', ')}`;
 }
 

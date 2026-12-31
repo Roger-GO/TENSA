@@ -73,10 +73,10 @@ export function EngineChoice({
             {need !== undefined ? (
               <div className="text-muted-foreground ml-5 min-w-0 text-[11px]">
                 <ShortText
-                  lead="Left out: "
+                  lead="Not chosen: "
                   text={need}
-                  testId={`analysis-engine-left-out-${engine}`}
-                  moreLabel={`Why ${engineLabel(engine)} is left out`}
+                  testId={`analysis-engine-waits-${engine}`}
+                  moreLabel={`Why ${engineLabel(engine)} is not chosen`}
                 />
               </div>
             ) : null}

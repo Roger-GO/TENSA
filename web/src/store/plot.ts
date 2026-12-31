@@ -319,9 +319,8 @@ export interface ParsedSeries {
    */
   field: string;
   /**
-   * Set for a neutral series name (``<quantity>|<key>``, the names a Sienna
-   * run reports): the quantity and the key it was parsed from. Absent for an
-   * ANDES column.
+   * The quantity and the key of a neutral name (``<quantity>|<key>``), for a model
+   * variable the variable and the device's key. Absent for a run kept from before.
    */
   neutral?: { quantity: string; key: string };
 }
@@ -339,11 +338,8 @@ const LOAD_RE = /^Load_(.+)_(p|q)$/;
 const DAE_RE = /^(\S+) (\S+ .+)$/;
 
 /**
- * The group and field a neutral quantity's series takes: the same an ANDES
- * column of that quantity has (``voltage|bus:7`` is ``Bus_7_v``'s ``bus_v``
- * / ``v``), so a Sienna run groups, titles and colours the diagram as an
- * ANDES run does. Quantities not in this table (``angle_rel``,
- * ``rotor_angle_rel``, the branch flows, ``state``) are not listed.
+ * The group and field the series of a neutral quantity takes. The relative angles
+ * (``angle_rel``, ``rotor_angle_rel``) are in none, so nothing lists them.
  */
 const NEUTRAL_SERIES_OF: Record<string, { group: VarGroup; field: string }> = {
   voltage: { group: 'bus_v', field: 'v' },
@@ -352,7 +348,40 @@ const NEUTRAL_SERIES_OF: Record<string, { group: VarGroup; field: string }> = {
   rotor_angle: { group: 'gen_state', field: 'delta' },
   p: { group: 'gen_power', field: 'Pe' },
   q: { group: 'gen_power', field: 'Qe' },
+  p_from: { group: 'line_flow', field: 'p' },
+  q_from: { group: 'line_flow', field: 'q' },
 };
+
+/** The neutral name of the series of `quantity` of the element `key`: ``voltage|bus:7``. */
+export function seriesName(quantity: string, key: string): string {
+  return `${quantity}|${key}`;
+}
+
+/** ``<quantity>|<key>``, or ``state|<key>#<variable>`` for a variable of one device. */
+function parseNeutral(name: string, quantity: string, key: string): ParsedSeries | null {
+  if (quantity === 'state') {
+    const hash = key.indexOf('#');
+    if (hash <= 0 || hash === key.length - 1) return null;
+    const device = key.slice(0, hash);
+    const variable = key.slice(hash + 1);
+    return {
+      name,
+      group: 'dae',
+      field: variable,
+      elementIdx: device,
+      neutral: { quantity: variable, key: device },
+    };
+  }
+  const series =
+    // What a load draws and what a unit gives are the same two quantities.
+    key.startsWith('load:') && (quantity === 'p' || quantity === 'q')
+      ? { group: 'load_pq' as const, field: quantity }
+      : NEUTRAL_SERIES_OF[quantity];
+  if (series === undefined) return null;
+  // A bus is shown by its number; any other element by its key.
+  const elementIdx = key.startsWith('bus:') ? key.slice(4) : key;
+  return { name, ...series, elementIdx, neutral: { quantity, key } };
+}
 
 /**
  * Classify a column name into a ``ParsedSeries`` or ``null`` when the
@@ -360,22 +389,14 @@ const NEUTRAL_SERIES_OF: Record<string, { group: VarGroup; field: string }> = {
  * route to the dedicated ``gen_power`` group; ``omega``/``delta`` stay
  * in ``gen_state``. ``Bus_<idx>_a`` (angle) shares the ``bus_v`` group
  * with voltage but carries ``field === 'a'`` so the plot + overlay can
- * tell them apart. A neutral name (``<quantity>|<key>``, exactly one
- * separator, a quantity of ``NEUTRAL_SERIES_OF``) parses to the group and
- * field of that quantity's ANDES column.
+ * tell them apart. Every run has the neutral names (``<quantity>|<key>``),
+ * whichever engine ran it; the others are those of a run kept from before.
  */
 export function parseColumnName(name: string): ParsedSeries | null {
   const separator = name.indexOf('|');
   if (separator > 0 && separator === name.lastIndexOf('|') && separator < name.length - 1) {
-    const quantity = name.slice(0, separator);
-    const key = name.slice(separator + 1);
-    const series = NEUTRAL_SERIES_OF[quantity];
-    if (series !== undefined) {
-      // A bus is the bus's number, as the topology and an ANDES column name
-      // it; any other element is its key.
-      const elementIdx = key.startsWith('bus:') ? key.slice(4) : key;
-      return { name, ...series, elementIdx, neutral: { quantity, key } };
-    }
+    const parsed = parseNeutral(name, name.slice(0, separator), name.slice(separator + 1));
+    if (parsed !== null) return parsed;
   }
   const bus = BUS_RE.exec(name);
   if (bus) return { name, group: 'bus_v', elementIdx: bus[1]!, field: bus[2]! };
@@ -418,7 +439,7 @@ export function groupLabel(group: VarGroup): string {
     case 'load_pq':
       return 'Load power';
     case 'dae':
-      return 'ANDES variables';
+      return 'Model variables';
   }
 }
 
@@ -444,7 +465,7 @@ export function chartTitle(group: VarGroup, fields: ReadonlySet<string>): string
       return delta ? 'Generator rotor angle' : 'Generator speed';
     }
     case 'dae':
-      return `${[...fields].join(', ')} · ANDES variable`;
+      return `${[...fields].join(', ')} · model variable`;
     default:
       return groupLabel(group);
   }
@@ -474,11 +495,22 @@ export function neutralQuantityUnit(quantity: string): string | null {
   }
 }
 
-/**
- * The label of a neutral series' element: the element's key and, when the
- * topology names it, its name. The bare key when the topology has no name
- * for it, which is always correct.
- */
-export function neutralElementLabel(key: string, elementName: string | null): string {
-  return elementName === null ? key : `${key} (${elementName})`;
+const QUANTITY_WORDS: Record<string, string> = {
+  rotor_speed: 'speed',
+  rotor_angle: 'rotor angle',
+  p: 'P',
+  q: 'Q',
+  p_from: 'P',
+  q_from: 'Q',
+};
+
+/** What a series is called where a person reads it: ``bus:7 voltage``, ``gen:1-1 speed``. */
+export function seriesLabel({ name, neutral }: Pick<ParsedSeries, 'name' | 'neutral'>): string {
+  if (neutral === undefined) return name;
+  return `${neutral.key} ${QUANTITY_WORDS[neutral.quantity] ?? neutral.quantity}`;
+}
+
+/** `seriesLabel` of a column by its name. */
+export function columnLabel(name: string): string {
+  return seriesLabel(parseColumnName(name) ?? { name });
 }

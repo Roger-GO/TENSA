@@ -58,6 +58,15 @@ class ZipFractions(BaseModel):
         description="The reactive power's constant impedance, current and power fractions, summing to 1.",
     )
 
+    def constant_power(self) -> bool:
+        """Whether nothing of it follows the voltage.
+
+        Most formats have every load so until told otherwise, so what a file of one says by it is
+        nothing. In a document it is a statement, which a run follows
+        (:mod:`tensa.engines.load_shares`).
+        """
+        return not any((*self.p[:2], *self.q[:2]))
+
 
 class BusRecord(BaseModel):
     """One bus of the case."""
@@ -276,7 +285,8 @@ class LoadRecord(BaseModel):
     )
     zip: ZipFractions | None = Field(
         default=None,
-        description="How the power varies with the voltage; null when the engine does not hold it.",
+        description="How the power varies with the voltage; null when the case does not say, which "
+        "is constant power in a power flow and a constant impedance in a run.",
     )
     more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
         default_factory=dict,

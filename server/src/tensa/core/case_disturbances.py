@@ -226,9 +226,15 @@ class CaseDisturbances(CaseEdits):
         self._pending = [*self._pending, item]
         return item.device[1]
 
+    def disturbances_as_given(self) -> list[dict[str, Any]]:
+        """The disturbances of the next run, each as it was given, in the order they were added."""
+        return [
+            item.spec.model_dump() if item.spec is not None else dict(item.neutral or {})
+            for item in self._pending
+        ]
+
     def list_disturbances(self) -> list[DisturbanceSpec]:
-        """The disturbances of the next run as the disturbance route was given them, in order. One
-        that came from a study document is in :meth:`told` alone."""
+        """Those of :meth:`disturbances_as_given` that name an element by its model and idx."""
         return [item.spec for item in self._pending if item.spec is not None]
 
     def clear_disturbances(self) -> None:

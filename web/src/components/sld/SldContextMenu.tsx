@@ -77,10 +77,11 @@ import { useAddComponent } from '@/lib/useAddComponent';
 import { useCaseStore } from '@/store/case';
 import type { SelectedElement } from '@/store/case';
 import { draftCaseKey } from '@/store/drafts';
-import { blankFaultSpec, blankToggleSpec, disturbanceSummary } from '@/store/disturbance';
+import { blankFault, blankTrip, disturbanceSummary, disturbedCase } from '@/lib/disturbances';
+import { findTopologyEntry } from '@/lib/topology';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useLayoutStore } from '@/store/layout';
-import { usePlotStore } from '@/store/plot';
+import { seriesName, usePlotStore } from '@/store/plot';
 import { useRunsStore } from '@/store/runs';
 import { __requestUnitExpanded, useSldStore } from '@/store/sld';
 import { useSnapshotStore } from '@/store/snapshot';
@@ -95,12 +96,10 @@ import type { BranchKind } from './wiring';
 const ALIGN_MODES: readonly AlignMode[] = ['left', 'centre', 'right', 'top', 'middle', 'bottom'];
 const DISTRIBUTE_AXES: readonly DistributeAxis[] = ['horizontal', 'vertical'];
 
-/**
- * A node id is the idx as text, but the substrate matches an idx by type, so a
- * numeric one goes back to a number, as the forms do when a bus or device is picked.
- */
-function asIdx(idx: string): number | string {
-  return /^-?\d+$/.test(idx) ? Number(idx) : idx;
+/** The key of an element of the diagram, which a disturbance names it by. */
+function keyOf(kind: 'bus' | 'line' | 'transformer', idx: string): string {
+  const { topology } = useCaseStore.getState();
+  return topology === null ? '' : (findTopologyEntry(topology, { kind, idx })?.key ?? '');
 }
 
 /** `name (idx 7)` when the diagram's label differs from the idx the forms use. */
@@ -193,11 +192,6 @@ function MoveItem({
   );
 }
 
-/** The column the run records a bus voltage in; see `parseColumnName` in `store/plot`. */
-function voltageColumn(busIdx: string): string {
-  return `Bus_${busIdx}_v`;
-}
-
 /**
  * "Plot voltage": adds the bus's voltage to the plot of the active run and brings
  * the plot up. Its own component so the run subscriptions are only live while the
@@ -205,18 +199,22 @@ function voltageColumn(busIdx: string): string {
  * frame.
  */
 function PlotVoltageItem({ busIdx }: { busIdx: string }) {
-  const column = voltageColumn(busIdx);
+  // What the run records the voltage of the bus under.
+  const column = useCaseStore((s) => {
+    const key = s.topology?.buses.find((bus) => String(bus.idx) === busIdx)?.key;
+    return key == null ? null : seriesName('voltage', key);
+  });
   const hasRun = useRunsStore((s) => s.activeRunId !== null && s.runs[s.activeRunId] !== undefined);
   // The run to plot into, or null when there is none or it did not record this bus.
   const runId = useRunsStore((s) => {
     const id = s.activeRunId;
     if (id === null) return null;
     const run = s.runs[id];
-    return run !== undefined && run.columnNames.includes(column) ? id : null;
+    return column !== null && run !== undefined && run.columnNames.includes(column) ? id : null;
   });
 
   const plot = () => {
-    if (runId === null) return;
+    if (runId === null || column === null) return;
     const selected = usePlotStore.getState().selectedByRun[runId] ?? new Set<string>();
     usePlotStore.getState().setSelection(runId, new Set([...selected, column]));
     useLayoutStore.getState().showResultsTab('plot');
@@ -435,7 +433,7 @@ export function SldContextMenuBody({
 
   const save = (spec: DisturbanceSpec) => {
     addDisturbance(spec);
-    toast.success(disturbanceSummary(spec), {
+    toast.success(disturbanceSummary(spec, disturbedCase(useCaseStore.getState().topology)), {
       description:
         'Added to Disturbances in the time-domain setup (Analysis tab). It applies in the next time-domain run.',
     });
@@ -490,7 +488,7 @@ export function SldContextMenuBody({
             </ContextMenuItem>
             <ContextMenuItem
               data-testid="sld-context-fault"
-              onSelect={() => setSeed({ ...blankFaultSpec(), bus_idx: asIdx(target.idx) })}
+              onSelect={() => setSeed(blankFault(keyOf('bus', target.idx)))}
             >
               Fault here…
             </ContextMenuItem>
@@ -513,7 +511,7 @@ export function SldContextMenuBody({
             <ContextMenuItem
               data-testid="sld-context-trip-line"
               onSelect={() =>
-                setSeed({ ...blankToggleSpec(), model: 'Line', dev_idx: asIdx(target.idx) })
+                setSeed(blankTrip(keyOf(target.transformer ? 'transformer' : 'line', target.idx)))
               }
             >
               Trip line…

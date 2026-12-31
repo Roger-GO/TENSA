@@ -22,6 +22,9 @@ BYSTANDERS: Final = frozenset(
     }
 )  # fmt: skip
 
+#: The option of an engine that lets a run go without the models it lacks.
+LEAVE_OUT: Final = "leave_out_unsupported"
+
 
 def is_studied(kind: str) -> bool:
     """Whether a run is another one without a device of ``kind``."""
@@ -123,11 +126,10 @@ def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
     """The sentence a run is refused with, and what to do about it."""
     label = ENGINE_LABELS[engine]
     return (
-        f"{said_of(engine, records)} Turn on 'Leave out models {label} lacks' (leave_out_unsupported) to run "
-        "without them, where a generator left without a model gives a constant power, or choose "
-        "another engine."
+        f"{said_of(engine, records)} Turn on 'Leave out models {label} lacks' to run without them, "
+        "where a generator left without a model gives a constant power, or choose another engine."
     )
 
 
-__all__ = ["BYSTANDERS", "devices_without", "has_model_of", "is_studied", "lacking_in", "refusal", "said_of",
-           "without_values"]
+__all__ = ["BYSTANDERS", "LEAVE_OUT", "devices_without", "has_model_of", "is_studied", "lacking_in",
+           "refusal", "said_of", "without_values"]

@@ -15,6 +15,7 @@ import type {
 import { useCaseStore } from '@/store/case';
 import { deletedElementKey, disturbancesActingOn, useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
+import { disturbedCase } from '@/lib/disturbances';
 import { describeChanged } from '@/lib/editSteps';
 import { elementsGone, findTopologyEntry } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
@@ -236,12 +237,15 @@ export function useDeleteElement(): UseMutationResult<
         );
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
       const { deleted = [], disturbances: _removed, ...topology } = data;
+      // Read before it is replaced: it still has the elements the disturbances name.
+      const about = disturbedCase(useCaseStore.getState().topology);
       queryClient.setQueryData(queryKeys.topology(sessionId), topology);
       useCaseStore.getState().setTopology(topology);
       const timeline = useDisturbanceStore.getState();
       const acting = disturbancesActingOn(
         timeline.disturbances,
         deleted.map((entry) => ({ model: entry.kind, idx: entry.idx })),
+        about,
       );
       timeline.removeWith(
         deletedElementKey(model, idx),
@@ -327,10 +331,14 @@ export function useRedoEdit(): UseMutationResult<TopologySummary, Error, Session
       const redone = data.undo;
       if (redone?.op === 'delete' && redone.idx != null) {
         const timeline = useDisturbanceStore.getState();
-        const acting = disturbancesActingOn(timeline.disturbances, [
-          { model: redone.model, idx: redone.idx },
-          ...(before === undefined ? [] : elementsGone(before, data)),
-        ]);
+        const acting = disturbancesActingOn(
+          timeline.disturbances,
+          [
+            { model: redone.model, idx: redone.idx },
+            ...(before === undefined ? [] : elementsGone(before, data)),
+          ],
+          disturbedCase(before ?? null),
+        );
         timeline.removeAgainWith(
           deletedElementKey(redone.model, redone.idx),
           acting.map((d) => d.id),

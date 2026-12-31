@@ -80,11 +80,14 @@ def solution_of(ss: System, held: HeldCase) -> Solution | None:
     generators have given way to the machines."""
     from tensa.core.case_files import Solution
     from tensa.engines.andes.case_doc import at_power_flow
+    from tensa.engines.andes.stand_ins import stand_ins
 
     if not at_power_flow(ss):
         return None
     base = float(ss.config.mva)
     models = ss.models
+    here = {**held.handles, **stand_ins(held.document, held.handles)}
+    keys = {(name, str(idx)): key for key, (name, idx) in here.items()}
 
     def by_key(names: tuple[str, ...], first: str, second: str) -> dict[str, tuple[Any, Any]]:
         values = {
@@ -100,7 +103,6 @@ def solution_of(ss: System, held: HeldCase) -> Solution | None:
             )
             if on or name == "Bus"
         }
-        keys = held.keys
         return {keys[handle]: pair for handle, pair in values.items() if handle in keys}
 
     return Solution(

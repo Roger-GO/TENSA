@@ -419,7 +419,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the disturbance specs currently recorded on the session.
+         * List the disturbances of the session.
          * @description What the next run goes through beside the events of the case, whichever engine runs it.
          *
          *     A reload of the case takes them off. With no case loaded the list is empty.
@@ -723,6 +723,27 @@ export interface paths {
          *     of the shared ``t`` and its ``values`` sent as ``y``.
          */
         post: operations["computeResponseMetrics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/tds/in-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say when and which machines of a run fell out of step, from its rotor angles.
+         * @description The networks are those of the open case, with the branches and units its events and the
+         *     session's disturbances switch, so ask before either is changed.
+         */
+        post: operations["judgeInStep"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1947,9 +1968,9 @@ export interface components {
         AddDisturbancesRequest: {
             /**
              * Disturbances
-             * @description List of disturbance specifications. Discriminated by the ``kind`` field (``fault``, ``toggle``, ``alter``).
+             * @description What happens in the next run, told apart by ``kind``. ``fault``, ``toggle`` and ``alter`` name an element by its model and idx. The kinds of a study document (``bus_fault``, ``branch_trip``, ``branch_close``, ``gen_trip``, ``load_step``, ``setpoint``, ``set``) name it by its key, with powers in MW and MVAr.
              */
-            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[];
         };
         /**
          * AddDisturbancesResponse
@@ -2150,10 +2171,8 @@ export interface components {
          */
         AlterSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Alter device.
-             * @default alter
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Alter device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "alter";
             /**
@@ -2531,6 +2550,11 @@ export interface components {
              */
             when: string;
             /**
+             * Settled By
+             * @description The option of its engines that lets them run all the same once it is turned on; empty when there is none.
+             */
+            settled_by: string;
+            /**
              * Count
              * @description How many places there are to fill in.
              */
@@ -2608,6 +2632,11 @@ export interface components {
              * @description The kinds of element a key or keys option names, as elements of the listing has them.
              */
             elements: string[];
+            /**
+             * Step Minutes
+             * @description For a list of numbers that is one day of steps this long: it takes that many values. Null where any number of them fits.
+             */
+            step_minutes: number | null;
             /**
              * Typical
              * @description A usual value to begin from. It is offered and never used where the option is left out.
@@ -2968,7 +2997,7 @@ export interface components {
              * Disturbances
              * @description The disturbances to put in the bundle. Left out, they are those of the session. With an empty list ``disturbances.json`` is left out of the bundle.
              */
-            disturbances?: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[] | null;
+            disturbances?: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[] | null;
             /** @description Last TDS run's sim params. ``null`` when no run has fired yet; ``sim_params.json`` is omitted from the bundle in that case. */
             sim_params?: components["schemas"]["BundleSimParams"] | null;
             /**
@@ -3370,6 +3399,13 @@ export interface components {
              * @description Alter only: the operand applied via ``method``.
              */
             amount?: number | null;
+            /**
+             * Disturbance
+             * @description The event in the form of a study document, which names its element by key and has powers in MW and MVAr. A change of both powers of a load is one of these and two events. ``null`` for a restored one: ``GET /sessions/{id}/disturbances`` has those.
+             */
+            disturbance?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * CaseSeries
@@ -4857,11 +4893,10 @@ export interface components {
          */
         Disturbance: {
             /**
-             * Kind
-             * @description What happens.
+             * @description What happens. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
-            kind: "branch_trip" | "branch_close" | "bus_fault" | "gen_trip" | "load_step" | "setpoint" | "set";
+            kind: "branch_close" | "branch_trip" | "bus_fault" | "gen_trip" | "load_step" | "set" | "setpoint";
             /**
              * Target
              * @description The key it acts on; ``bus_fault`` uses ``bus``.
@@ -4935,10 +4970,9 @@ export interface components {
         DisturbanceAck: {
             /**
              * Kind
-             * @description Discriminator from the original spec.
-             * @enum {string}
+             * @description The ``kind`` it was sent with.
              */
-            kind: "fault" | "toggle" | "alter";
+            kind: string;
             /**
              * Idx
              * @description The idx the disturbance goes by.
@@ -5197,12 +5231,12 @@ export interface components {
             tds_initialized: boolean;
             /**
              * Load Model
-             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise.
+             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise. The notes say what the loads were.
              */
             load_model?: string | null;
             /**
              * Notes
-             * @description Standing notes on the result. A Sienna result carries the note that PSID's small-signal results are work in progress in validation, by PSID's own documentation (spec section 13). Empty for ANDES.
+             * @description Standing notes on the result: what the loads are in it, and for a Sienna result that PSID's small-signal results are work in progress in validation, by PSID's own documentation (spec section 13).
              */
             notes?: string[];
             /**
@@ -5236,7 +5270,7 @@ export interface components {
             pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Load Model
-             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``, which Sienna alone has. The engine refuses one it has none for with 422.
+             * @description How loads behave in the analysis. Left out, or ``as-case``: a load follows the shares of constant impedance, current and power the case gives it, and one with none is a constant impedance. ``impedance`` and ``power`` make that of every load.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
         };
@@ -5787,6 +5821,11 @@ export interface components {
              */
             extra_files?: components["schemas"]["ExtraFile"][];
             /**
+             * Layout
+             * @description The diagram layout TENSA has for the case, a file of ``examples/layouts``. It is written beside the case when that is added to a workspace, unless one is there.
+             */
+            layout?: string | null;
+            /**
              * Citations
              * @description The publications of the system and of the dataset the file comes from.
              */
@@ -5997,10 +6036,8 @@ export interface components {
          */
         FaultSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Fault device.
-             * @default fault
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Fault device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "fault";
             /**
@@ -6578,6 +6615,27 @@ export interface components {
             max: number;
         };
         /**
+         * InStepRequest
+         * @description The rotor angles of a run, as the engine that ran names them.
+         */
+        InStepRequest: {
+            /**
+             * Engine
+             * @description The engine that ran, which names the series.
+             */
+            engine: string;
+            /** @description The run's rotor angles, in radians. Other series are not read. */
+            traces: components["schemas"]["TdsTraces"];
+        };
+        /**
+         * InStepResponse
+         * @description Where the machines of a run fell out of step, if they did.
+         */
+        InStepResponse: {
+            /** @description Where the rotors of two machines of one network were first half a turn apart, by the rule of ``POST /sessions/{id}/analyses``. Null where they stayed in step, and where fewer than two angles were sent. */
+            out_of_step: components["schemas"]["OutOfStep"] | null;
+        };
+        /**
          * InverterSpec
          * @description A PSID inverter attached to a generator that has no .dyr record.
          */
@@ -7045,9 +7103,9 @@ export interface components {
         ListDisturbancesResponse: {
             /**
              * Disturbances
-             * @description Currently-recorded disturbance specs. Same shape as the ``POST /sessions/{id}/disturbances`` request body's ``disturbances`` field.
+             * @description The disturbances in the order they were added, each as it was sent.
              */
-            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[];
             /**
              * Neutral
              * @description The same disturbances by the keys of the elements, in the order they happen, as a study document has them (``bus_fault``, ``branch_trip``, ``set``, ...). Every engine that runs a simulation is given this list, with the events of the case.
@@ -7174,7 +7232,7 @@ export interface components {
              * @description The reactive power at 1.0 pu voltage, in MVAr.
              */
             q_mvar?: number | null;
-            /** @description How the power varies with the voltage; null when the engine does not hold it. */
+            /** @description How the power varies with the voltage; null when the case does not say, which is constant power in a power flow and a constant impedance in a run. */
             zip?: components["schemas"]["ZipFractions"] | null;
             /**
              * More
@@ -9774,7 +9832,7 @@ export interface components {
             };
             /**
              * Load Model
-             * @description How loads behave in ``tds`` and ``eig``.
+             * @description How loads behave in ``tds`` and ``eig``. Null, or ``as-case``: by the shares the case gives each, and as a constant impedance where it gives none.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
             /**
@@ -10466,7 +10524,7 @@ export interface components {
             h?: number | null;
             /**
              * Load Model
-             * @description How loads behave in the run: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
+             * @description How loads behave in the run. Left out, or ``as-case``: a load follows the shares of constant impedance, current and power the case gives it, and one with none is a constant impedance. ``impedance`` and ``power`` make that of every load.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
             /**
@@ -10555,10 +10613,8 @@ export interface components {
          */
         ToggleSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Toggle device.
-             * @default toggle
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Toggle device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "toggle";
             /**
@@ -13275,6 +13331,68 @@ export interface operations {
             };
         };
     };
+    judgeInStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InStepRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InStepResponse"];
+                };
+            };
+            /** @description Session not found or already closed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No case has been loaded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is too large to be read. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The angles are not series of a run. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     convertResult: {
         parameters: {
             query?: never;
@@ -14835,7 +14953,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. The power flow of each point has the settings of the last one that was asked for. */
+            /** @description No case loaded, or the power flow of the case, which is solved first, does not converge. The power flow of each point has the settings of ``pflow``. */
             409: {
                 headers: {
                     [name: string]: unknown;

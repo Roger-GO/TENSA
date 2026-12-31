@@ -40,12 +40,13 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.costs import convex_polynomial, convex_segments
 from tensa.engines.distributed_slack import islands
-from tensa.engines.lacking import without_values
+from tensa.engines.lacking import LEAVE_OUT, lacking_in, without_values
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
 from tensa.engines.one_reference import with_one_reference
+from tensa.engines.ops import ENGINE_LABELS
 from tensa.engines.roles import IN_A_UNIT
-from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
+from tensa.engines.sienna.dyr_models import unfinished_units
 from tensa.engines.unit_models import overtaken, stands_for_unit, unit_name
 from tensa.engines.veragrid.beside import incomplete_units
 from tensa.engines.zero_sequence import case_power_factor, has_reactance
@@ -89,7 +90,8 @@ class Missing:
     its values does or all of them are needed, and ``values`` is the least number of values
     that meets it, 0 where it is not a value that is missing. ``engines`` are the ones that
     wait for it and ``when`` what has to be asked for it to matter; both are empty for what
-    stops the analysis altogether.
+    stops the analysis altogether. ``settled_by`` is the option of an engine that lets it run
+    all the same, once it is turned on.
     """
 
     need: str
@@ -100,6 +102,7 @@ class Missing:
     places: tuple[Place, ...] = ()
     engines: tuple[str, ...] = ()
     when: str = ""
+    settled_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +116,7 @@ class Rule:
     routines: frozenset[str]
     engines: frozenset[str] = frozenset()
     when: str = ""
+    settled_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -535,18 +539,22 @@ def _every_machine(view: CaseView) -> Missing | None:
     )
 
 
-def _sienna_models(view: CaseView) -> Missing | None:
-    told = {key for one in unfinished_units(view.document) for key, _ in one.models}
-    lacking = lacking_models(
-        record.model for record in view.document.dynamics if record.key not in told
-    )
-    if not lacking:
-        return None
-    return Missing(
-        "dynamics",
-        f"Sienna does not have {', '.join(lacking)}, which this case has.",
-        "models-lacking",
-    )
+def _models_lacking(engine: str) -> Callable[[CaseView], Missing | None]:
+    """The kinds of dynamic model of the case ``engine`` has no equations for."""
+
+    def find(view: CaseView) -> Missing | None:
+        # A unit that is told of as a whole has its own sentence (``why``).
+        count = Counter(row["model"] for row in lacking_in(engine, view.document) if "why" not in row)
+        if not count:
+            return None
+        named = ", ".join(
+            f"{model} ({n} {'device' if n == 1 else 'devices'})" for model, n in sorted(count.items())
+        )
+        return Missing(
+            "dynamics", f"{ENGINE_LABELS[engine]} has no model for {named}.", "models-lacking"
+        )
+
+    return find
 
 
 def _in_sienna(document: CaseDocument) -> dict[str, str]:
@@ -1184,6 +1192,7 @@ _ONE_BALANCE = frozenset({"pflow", "dcpf", "eig", "tds", "pflow_series", "contin
 _SIENNA, _PANDAPOWER, _VERAGRID = (frozenset({name}) for name in ("sienna", "pandapower", "veragrid"))
 _BOTH_LIMITS = _limits(("p_min_mw", "p_max_mw"), "A generator is moved between the two.")
 _AC = "with an AC network"
+_UNLESS_LEFT_OUT = "unless those models are left out"
 
 #: What stops an analysis, or some of its engines or options, in the order it is told.
 RULES: tuple[Rule, ...] = (
@@ -1195,9 +1204,13 @@ RULES: tuple[Rule, ...] = (
     Rule(_dynamics, _DYNAMIC - {"ring_down"}),
     Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
     Rule(_one_for_a_unit, _DYNAMIC),
-    Rule(_sienna_models, _DYNAMIC - {"ring_down"}, _SIENNA, "unless those models are left out"),
+    *(
+        Rule(_models_lacking(engine), _DYNAMIC - {"ring_down"}, frozenset({engine}),
+             _UNLESS_LEFT_OUT, LEAVE_OUT)
+        for engine in ("andes", "sienna")
+    ),
     Rule(_unfinished("sienna-unfinished", _in_sienna), _DYNAMIC - {"ring_down"}, _SIENNA,
-         "unless those models are left out"),
+         _UNLESS_LEFT_OUT, LEAVE_OUT),
     Rule(_unfinished("veragrid-unfinished", _in_veragrid), _DYNAMIC, _VERAGRID),
     *(Rule(_values_of_models(engine), _DYNAMIC, frozenset({engine})) for engine in ("andes", "sienna", "veragrid")),
     Rule(_drawing_load, frozenset({"ring_down"})),
@@ -1304,7 +1317,7 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
     missing: list[Missing] = []
     conditional: list[Missing] = []
     assumed: list[Missing] = []
-    asked: dict[tuple[Missing, str], list[str]] = {}
+    asked: dict[tuple[Missing, str, str], list[str]] = {}
     for rule in RULES:
         if routine not in rule.routines:
             continue
@@ -1313,14 +1326,16 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
         if found is None:
             continue
         # What several engines have a rule of their own for is told once, with all of them.
-        who = asked.setdefault((found, rule.when), [])
+        who = asked.setdefault((found, rule.when, rule.settled_by), [])
         who += (engine for engine in asking if engine not in who)
-    for (found, when), who in asked.items():
+    for (found, when, settled_by), who in asked.items():
         everyone = len(who) == len(engines)
         if everyone and not when:
             missing.append(found)
         else:
-            conditional.append(replace(found, engines=() if everyone else tuple(who), when=when))
+            conditional.append(
+                replace(found, engines=() if everyone else tuple(who), when=when, settled_by=settled_by)
+            )
     for rule in ASSUMED:
         if routine not in rule.routines:
             continue

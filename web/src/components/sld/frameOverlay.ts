@@ -18,7 +18,7 @@ import { useRunsStore, type RunRecord } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { findClosestFrameIdx, parseColumnName, usePlotStore } from '@/store/plot';
 import { useAnimationStore, type BusOverlayMap } from '@/store/animation';
-import { assessVoltage, busLimitsByIdx, type VoltageLimits } from './voltage';
+import { assessVoltage, busIdxByKey, busLimitsByIdx, type VoltageLimits } from './voltage';
 
 /**
  * Pure helper: pick the frame index a streaming overlay should read
@@ -40,8 +40,10 @@ export function pickFrameIdx(run: RunRecord, scrubT: number | null): number {
   return findClosestFrameIdx(run.t, run.seqCount, scrubT);
 }
 
-/** A bus-voltage column of a run: the bus idx and the key into ``run.columns``. */
+/** A bus-voltage column of a run: its bus and the key into ``run.columns``. */
 interface BusVoltageColumn {
+  /** Null in a run kept from before, whose columns name the idx. */
+  busKey: string | null;
   busIdx: string;
   name: string;
 }
@@ -67,7 +69,7 @@ function busVoltageColumns(columnNames: readonly string[]): readonly BusVoltageC
       // coloring — skip the angle column, or it would overwrite the band
       // classification depending on column iteration order.
       if (!parsed || parsed.group !== 'bus_v' || parsed.field !== 'v') continue;
-      found.push({ busIdx: parsed.elementIdx, name });
+      found.push({ busKey: parsed.neutral?.key ?? null, busIdx: parsed.elementIdx, name });
     }
     columns = found;
     busVoltageColumnsByNames.set(columnNames, columns);
@@ -78,9 +80,9 @@ function busVoltageColumns(columnNames: readonly string[]): readonly BusVoltageC
 /**
  * Pure helper: extract the per-bus overlay slot for one frame index.
  *
- * Walks the run's ``Bus_<idx>_v`` columns (found once per run, see
- * ``busVoltageColumns``) and classifies each against that bus's entry in
- * ``limits`` (a bus with none gets the 0.95 / 1.05 pu default). Generator
+ * Walks the run's bus voltages (found once per run, see ``busVoltageColumns``),
+ * takes each to its bus by ``topology`` and classifies it against that bus's
+ * limits (a bus with none gets the 0.95 / 1.05 pu default). Generator
  * / line columns are skipped (they don't drive bus coloring).
  *
  * Returns an empty map when ``frameIdx < 0`` (no buffered frame yet) so
@@ -92,9 +94,12 @@ function busVoltageColumns(columnNames: readonly string[]): readonly BusVoltageC
 export function getFrameBusOverlay(
   run: RunRecord,
   frameIdx: number,
-  limits?: ReadonlyMap<string, VoltageLimits>,
+  topology?: TopologySummary,
 ): BusOverlayMap {
   if (frameIdx < 0) return new Map();
+  const limits: ReadonlyMap<string, VoltageLimits> | undefined =
+    topology === undefined ? undefined : busLimitsByIdx(topology);
+  const idxOf = topology === undefined ? undefined : busIdxByKey(topology);
   const out = new Map<
     string,
     {
@@ -108,7 +113,8 @@ export function getFrameBusOverlay(
   // keeps every tracked column's logical length in lockstep with
   // ``seqCount``, so this branch is mainly for paranoia.
   if (frameIdx >= run.seqCount) return out;
-  for (const { busIdx, name } of busVoltageColumns(run.columnNames)) {
+  for (const { busKey, busIdx: named, name } of busVoltageColumns(run.columnNames)) {
+    const busIdx = (busKey === null ? undefined : idxOf?.get(busKey)) ?? named;
     const col = run.columns[name];
     if (!col) continue;
     const v = col[frameIdx]!;
@@ -136,16 +142,11 @@ function isOverlayActive(state: RunRecord['state'], scrubT: number | null): bool
   return false;
 }
 
-/**
- * The voltage limits of the case's buses, read from the topology
- * the query cache holds (``undefined`` until it has been fetched, which
- * leaves every bus on the default limits).
- */
-function cachedBusLimits(queryClient: QueryClient): ReadonlyMap<string, VoltageLimits> | undefined {
+/** The topology the query cache holds; ``undefined`` until it has been fetched. */
+function cachedTopology(queryClient: QueryClient): TopologySummary | undefined {
   const sessionId = useSessionStore.getState().sessionId;
   if (sessionId === null) return undefined;
-  const topology = queryClient.getQueryData<TopologySummary>(queryKeys.topology(sessionId));
-  return topology === undefined ? undefined : busLimitsByIdx(topology);
+  return queryClient.getQueryData<TopologySummary>(queryKeys.topology(sessionId));
 }
 
 /**
@@ -234,7 +235,7 @@ export function useSldFrameOverlay(): void {
         return;
       }
       const frameIdx = pickFrameIdx(run, liveScrub);
-      const overlay = getFrameBusOverlay(run, frameIdx, cachedBusLimits(queryClient));
+      const overlay = getFrameBusOverlay(run, frameIdx, cachedTopology(queryClient));
       useAnimationStore.getState().setBusOverlayForRun(activeRunId, overlay);
       raf = requestAnimationFrame(tick);
     };

@@ -23,6 +23,11 @@ does, whether ANDES converts that one or this module.
 A voltage inside a control is on the base of the bus in both, so a gain from volts to a current
 goes as a current does.
 
+The limit of a rate needs one step more. ANDES bounds ``T dy/dt`` of a lag where the published
+models bound ``dy/dt`` (``RateLimiter`` acts on the equation, and the solver divides by ``T`` after
+it), so a rate of the document acts ``1 / T`` times as fast. :data:`RATES` has those constants with
+the ``T`` each is multiplied by. A lag with no time constant has no rate, and its limit stays.
+
 One number of ANDES is out of reach: the limited PI controllers of ``REECA1`` and ``REPCA1`` track
 their limit with a gain of 2 that is written into the model. Where such a controller turns volts
 into a current or a reactive power and stands at its limit, how fast it comes off the limit still
@@ -124,6 +129,7 @@ TAKEN: tuple[Taken, ...] = (
     Taken(("ST2CUT",), ("K1",), _mode_4("MODE"), "with MODE 4 its input is a power in system p.u."),
     Taken(("ST2CUT",), ("K2",), _mode_4("MODE2"), "with MODE2 4 its input is a power in system p.u."),
     Taken(("REGCA1", "REGCP1"), ("Rrpwr", "Lvpl1"), CURRENT, "a rate and a limit of the active current"),
+    Taken(("REGCA1", "REGCP1"), ("Iqrmax", "Iqrmin"), CURRENT, "a rate of the reactive current"),
     Taken(("REGCA1", "REGCP1"), ("Khv",), CURRENT, "a current for a voltage"),
     Taken(("REGCV1", "REGCV2"), ("kw",), POWER, "a power for a speed deviation"),
     Taken(("REGCV1", "REGCV2"), ("kv",), PER_POWER, "a voltage for a reactive power"),
@@ -137,6 +143,7 @@ TAKEN: tuple[Taken, ...] = (
     Taken(_REEC, ("Iqh1", "Iql1"), CURRENT, "a limit of the current injected in a dip"),
     Taken(("REECA1", "REECA1E", "REECA1G"), ("Iqfrz",), CURRENT, "the current injected after a dip"),
     Taken(_REEC, ("Kqp", "Kqi"), PER_POWER, "a voltage for a reactive power"),
+    Taken(_REEC, ("dPmax", "dPmin"), POWER, "a rate of the active power"),
     Taken(("REECA1E", "REECA1G"), ("Kf",), POWER, "a power for a speed deviation"),
     Taken(("REECA1E",), ("Kdf",), POWER, "a power for a rate of change of frequency"),
     Taken(("REPCA1",), ("Kp", "Ki"), _plant_gain, "from volts or a reactive power to a reactive power or volts"),
@@ -147,6 +154,7 @@ TAKEN: tuple[Taken, ...] = (
     Taken(("REPCA1",), ("Ddn", "Dup"), POWER, "a power for a frequency deviation"),
     Taken(("REPCA1",), ("femax", "femin", "Pmax", "Pmin"), POWER, "a power"),
     Taken(("WTPTA1",), ("Kic", "Kpc", "Kcc"), PER_POWER, "a pitch angle for a power"),
+    Taken(("WTPTA1",), ("dthmax", "dthmin"), NONE, "a rate of the pitch angle, in degrees"),
     Taken(("WTARA1",), ("Ka",), POWER, "a power for the square of a pitch angle"),
     Taken(("WTTQA1",), ("Kip", "Kpp"), _torque_gain, "a torque for a speed; with Tflag 1 a torque for a torque"),
 )  # fmt: skip
@@ -155,6 +163,24 @@ TAKEN: tuple[Taken, ...] = (
 QUANTITY: Mapping[tuple[str, str], Quantity] = {
     (kind, own): taken.quantity for taken in TAKEN for kind in taken.kinds for own in taken.params
 }
+
+#: The time constant of the lag whose rate each of these limits: a parameter of the device, or a
+#: setting of the model where ANDES has the lag of its own and the record none.
+RATES: Mapping[tuple[str, str], str] = {
+    **{(kind, own): "Tg" for kind in ("REGCA1", "REGCP1") for own in ("Rrpwr", "Iqrmax", "Iqrmin")},
+    **{(kind, own): "tpfilt" for kind in _REEC for own in ("dPmax", "dPmin")},
+    **{("WTPTA1", own): "Tp" for own in ("dthmax", "dthmin")},
+}
+
+
+def _lag_of_a_rate(model: Any, own: str, at: int) -> float:
+    """The time constant ANDES divides a limited rate by, or 1 where it divides by none."""
+    name = RATES.get((model.class_name, own))
+    if name is None:
+        return 1.0
+    lag = _value(model, name, at) if name in model.params else float(getattr(model.config, name))
+    return lag if lag > 0 else 1.0
+
 
 #: The references that lead from a control to the machine or converter whose rating it has.
 _ON: Mapping[str, tuple[str, ...]] = {
@@ -264,10 +290,11 @@ class Ratings:
         quantity = QUANTITY[(model.class_name, own)]
         if callable(quantity):
             quantity = quantity(self, model, at)
+        lag = _lag_of_a_rate(model, own, at)
         if quantity == NONE:
-            return 1.0
+            return lag
         rating = self.rating(model, at)
-        return 1.0 if rating is None else rating.of(quantity)
+        return lag if rating is None else lag * rating.of(quantity)
 
     def by_andes(self, model: Any, own: str, at: int) -> float:
         """What ANDES multiplies the value of a parameter by at ``setup()``, by the property it is

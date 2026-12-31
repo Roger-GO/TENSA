@@ -23,7 +23,6 @@ from tensa.core.pflow_options import METHODS
 from tensa.core.session import WorkerError
 from tensa.core.session.calculate import refuse_unfit
 from tensa.engines.analyses import ANALYSES, ENGINE_OPTIONS
-from tensa.engines.case_doc import CaseDocument, DynamicRecord
 from tensa.engines.results_doc import EngineBlock, matrix_document
 from tensa.engines.routines import (
     ROUTINES,
@@ -197,7 +196,8 @@ def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
     assert caught.value.category == "UnsupportedModelsError"
     # The way on is the option of the run, by the name the page has for it.
     assert ENGINE_OPTIONS[("sienna", "tds")][0].label in str(caught.value)
-    assert ENGINE_OPTIONS[("sienna", "tds")][0].name in str(caught.value)
+    # The words are for the page as well, which has no field of that name.
+    assert ENGINE_OPTIONS[("sienna", "tds")][0].name not in str(caught.value)
     # A TGOV1N is a TGOV1 to Sienna.
     assert caught.value.extra["unsupported"] == [
         {"model": "ESST3A", "bus": "1", "id": "1"},
@@ -206,21 +206,6 @@ def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
     asked(lacking, leave_out=True)
     asked(lacking, engine="veragrid")
     asked(case(("gen:1-1/exciter", "SEXS")))
-
-
-def test_an_option_says_what_the_open_case_means_for_it() -> None:
-    option = ENGINE_OPTIONS[("sienna", "tds")][0]
-    assert option.case_help is not None
-
-    def says(*models: str) -> str:
-        records = [DynamicRecord(key=f"gen:{n}-1/x", unit=f"gen:{n}-1", role="exciter", model=m)
-                   for n, m in enumerate(models)]
-        return option.case_help(CaseDocument.model_construct(dynamics=records))  # type: ignore[misc]
-
-    assert says("GENROU", "TGOV1N") == ""
-    assert says("ST2CUT", "GENROU", "ESST3A", "ESST3A") == (
-        "Sienna does not have ESST3A, ST2CUT, which this case has."
-    )
 
 
 def test_sienna_dc_and_opf_mappings() -> None:
@@ -244,7 +229,7 @@ def test_dynamic_and_matrix_mappings() -> None:
         "run_tds",
         {"t_end": 0.5, "step": 0.01, "load_model": "power"},
     )
-    assert operation_args("andes", "eig", {}, {}, None)[1]["load_model"] == "impedance"
+    assert operation_args("andes", "eig", {}, {}, None)[1]["load_model"] is None
     assert operation_args("veragrid", "matrices", {"kind": "lodf"}, {}, None) == (
         "network_matrix",
         {"kind": "lodf"},

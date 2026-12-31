@@ -21,10 +21,8 @@ from tensa.engines.case_doc import (
     DynamicRecord,
     GeneratorRecord,
     LineRecord,
-    LoadRecord,
     ShuntRecord,
     TransformerRecord,
-    ZipFractions,
 )
 from tensa.engines.language import kinds
 from tensa.engines.roles import role_of_model
@@ -106,6 +104,11 @@ def plain_document(
     ``blocks`` is what each switched shunt has in, in MW and MVAr at 1 pu, for the solved state
     of a case. Without it each stands where the case has it.
 
+    A load the case says no shares of keeps none (``zip``). A power flow takes it as constant
+    power, but a run takes it as a constant impedance and follows the shares of one that has
+    them (:mod:`tensa.engines.load_shares`), so filling in constant power would make a
+    statement of the case out of a gap in it.
+
     A document that is plain already comes back as it is: what stands in a record is not put
     there a second time, and what is said of it is said once.
     """
@@ -126,13 +129,6 @@ def plain_document(
         dynamics.append(DynamicRecord(key=device.key, unit=unit, role=role, model=device.kind))
 
     net = network_of(document)
-    loads: list[LoadRecord] = []
-    for load in document.loads:
-        if load.zip is None:
-            constant = [0.0, 0.0, 1.0]
-            load = load.model_copy(update={"zip": ZipFractions(p=constant, q=constant)})
-        loads.append(load)
-
     shunts = [*document.shunts]
     switched: list[str] = []
     stood_for = {shunt.key for shunt in document.shunts}
@@ -186,7 +182,6 @@ def plain_document(
         update={
             "lines": lines,
             "transformers": transformers,
-            "loads": loads,
             "shunts": shunts,
             "dynamics": dynamics,
             "events": [event for event in document.events if event.get("in_service", True)],

@@ -166,7 +166,7 @@ describe('parseSidecar', () => {
   });
 
   it('leaves out a top-level field the schema does not have', () => {
-    // The curated layouts carry a note of the case they were drawn for.
+    // A layout file can carry a note of the case it was drawn for.
     const parsed = parseSidecar({ ...fullLayout(), source_case: 'ieee14.raw' });
     expect(parsed).toEqual(fullLayout());
   });

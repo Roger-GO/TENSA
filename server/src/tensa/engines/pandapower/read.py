@@ -1105,6 +1105,9 @@ class _Reader:
                     zip_ = worked_back[bus]
                 elif _flag(row, "in_service"):
                     drawn(bus, zp, ip, zq, iq)
+                if zip_.constant_power():
+                    # Every load of a network has the four columns, at zero until told otherwise.
+                    zip_ = None
             elif _flag(row, "in_service"):
                 drawn(bus)
             key = self._add_load(

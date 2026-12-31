@@ -45,7 +45,8 @@ def document_json(document: CaseDocument) -> str:
 def rules_json(document: CaseDocument) -> str:
     """What the rules every engine shares say of the document, as Julia reads it.
 
-    ``volts`` has the voltage of each unit that holds one, ``notes`` what is said of that, and
+    ``volts`` has the voltage of each unit that holds one, ``balance`` the units that meet the
+    balance of a reference bus, ``notes`` what is said of that, and
     ``earth`` what each branch has to earth at its two ends behind its ratio: the conductance
     and the susceptance, per unit of the system base. ``switched`` is the fixed part of each
     switched shunt that no shunt of the document stands for, in the same terms, with its bus,
@@ -65,6 +66,7 @@ def rules_json(document: CaseDocument) -> str:
     return json.dumps(
         {
             "volts": held.volts,
+            "balance": sorted(held.balance),
             "notes": held.notes,
             "earth": earth,
             "switched": _switched(document, base, vn) if base else {},

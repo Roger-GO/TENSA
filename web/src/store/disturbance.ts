@@ -1,29 +1,22 @@
 /**
- * Disturbance editor slice (Unit 6 of the v0.2 plan).
+ * The disturbances scheduled for the next time-domain run.
  *
- * Holds the local list of disturbances the user is composing in the
- * timeline editor. The shape mirrors the substrate's
- * ``FaultSpec | ToggleSpec | AlterSpec`` discriminated union — see
- * ``server/src/tensa/core/disturbance.py``. The discriminator is
- * ``kind`` (NOT ``type``), and the field names match the substrate
- * (``bus_idx`` / ``tf`` / ``tc`` for faults; ``dev_idx`` for toggle and
- * alter). The pseudo-code in the plan's prose uses different field names
- * — this slice follows the canonical Pydantic contract.
+ * They are those of a study document (``DisturbanceSpec``), which name an element by its key:
+ * the same list acts in every engine. ``lib/disturbances`` has the words for them.
  *
  * Lifecycle:
  *
  * - Each disturbance carries a client-generated ``id`` (UUID v4 from the
- *   ``uuid`` package added in Unit 2). The id stays stable across edits
+ *   ``uuid`` package). The id stays stable across edits
  *   so React-list keys and timeline-marker refs survive a spec mutation.
- *   The substrate assigns its own idx on commit; the client id is purely
- *   a UI handle.
+ *   The server gives each an idx of its own; this id is the page's.
  * - ``dirty`` is true whenever the local list has unsynced changes
- *   relative to whatever the substrate last accepted. It flips to true on
+ *   relative to what the server last took. It flips to true on
  *   every add/update/remove, and back to false on ``markCommitted``.
  *   ``clearDisturbances`` is the "clean slate" path — it resets to empty
  *   AND clears ``dirty`` because there's nothing to commit anymore.
  * - ``committed`` tracks whether the current list (or the most recently
- *   committed prior shape) has been pushed to the substrate. It's true
+ *   committed prior shape) has been posted to the server. It's true
  *   immediately after a successful commit; the next add/update/remove
  *   flips it back to false (because the local list has diverged again).
  *
@@ -38,172 +31,47 @@
  *   written to the tab's ``sessionStorage``, and once the case is open again
  *   ``useReopenAfterReload`` puts it back (``restoreAfterReload``).
  *
- * - ``leftovers``: the session holds something of a run before, so the next one
- *   has to take it back first (``useStartAfresh``): the disturbances posted for
- *   it, which posting the list again would double, or the state it ended in,
- *   which the next would carry on from.
+ * - ``held``: the session holds disturbances, posted for a run before or brought
+ *   by a snapshot. The next run takes them off before it posts the list
+ *   (``useTakeOffDisturbances``), which would otherwise double them.
  *
  * - A snapshot restore and a bundle import bring disturbances of their own into
  *   the session. They are put on the list (``adopt``), so the user sees, edits
- *   and deletes them like the others, and a run that takes the leftovers back
+ *   and deletes them like the others, and a run that takes them off
  *   posts them again with the rest.
  *
- * NO commit happens in this slice. Unit 7 wires the actual
- * ``POST /sessions/{id}/disturbances`` call when "Run TDS" fires; this
- * slice exposes ``markCommitted`` so Unit 7 can report success back.
+ * Nothing is posted here. A run posts the list (``postDisturbances`` in
+ * ``api/queries/heldDisturbances.ts``) and reports with ``markCommitted``.
  *
- * Sorting + ties: the timeline + the panel list both display
- * disturbances in time order. Sort key is ``spec.t`` (or ``spec.tf`` for
- * faults — Fault's "start" field is ``tf``, the wire field
- * "fault-applied time"). Ties (e.g., two disturbances at t=1.0) are
- * broken by insertion order, mirroring how ANDES processes
- * simultaneously-scheduled events. We expose insertion order via the
- * ``disturbances`` array itself; any sorted view is derived in the
- * components (``sortedDisturbances`` selector below).
+ * The list is in the order the disturbances were added. What is shown is in time order, and two
+ * at one time in the order they were added (``sortedDisturbances``).
  */
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
-import type { AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec } from '@/api/types';
+import type { DisturbanceSpec } from '@/api/types';
+import {
+  actsOn,
+  disturbanceTime,
+  sameDisturbance,
+  type DeviceRef,
+  type DisturbedCase,
+} from '@/lib/disturbances';
 
-/**
- * One disturbance in the local editor. The ``id`` is a client-generated
- * UUID (via ``uuid`` v4); the ``spec`` is the substrate-shape payload.
- */
+/** One disturbance of the list. */
 export interface DisturbanceLocal {
   /** Client-generated UUID v4. Stable across spec edits. */
   id: string;
-  /** Substrate-shape disturbance spec (FaultSpec | ToggleSpec | AlterSpec). */
   spec: DisturbanceSpec;
-}
-
-/** Default values for a freshly-created Fault row.
- *
- * ``xf`` default is 0.05 — empirically validated by the Unit 5 sweep (see
- * ``docs/spikes/2026-05-09-xf-default-empirical.md``). The prior 0.0001
- * (essentially a bolted fault) diverges under fixed-step Trapezoidal on
- * stiffer scenarios (IEEE 39 gen-bus, kundur_full gen-bus, REGCP1 inverter
- * case). 0.05 is the smallest value that converges across IEEE 14, IEEE 39,
- * and kundur_full under both gentle and gen-bus stress, *and* sits above the
- * ``BoltedFaultWarning`` threshold (0.01) so the default UX is warning-free.
- * Inverter-rich systems may need ``xf >= 0.1`` — those users get the warning.
- */
-export function blankFaultSpec(): FaultSpec {
-  return {
-    kind: 'fault',
-    bus_idx: '',
-    tf: 1.0,
-    tc: 1.1,
-    xf: 0.05,
-    rf: 0.0,
-  };
-}
-
-/** Default values for a freshly-created Toggle row. */
-export function blankToggleSpec(): ToggleSpec {
-  return {
-    kind: 'toggle',
-    model: 'Line',
-    dev_idx: '',
-    t: 1.0,
-  };
-}
-
-/** Default values for a freshly-created Alter row.
- *
- * ANDES's ``Alter`` model has no ``value`` parameter — the new value is
- * ``v_new = v_current <method> amount``. ``method`` defaults to ``'='``
- * (absolute set) so a fresh row reads as "set to amount"; ``amount``
- * defaults to 0.0. See ``server/src/tensa/core/disturbance.py``.
- */
-export function blankAlterSpec(): AlterSpec {
-  return {
-    kind: 'alter',
-    model: 'PQ',
-    dev_idx: '',
-    src: '',
-    t: 1.0,
-    method: '=',
-    amount: 0.0,
-  };
-}
-
-/**
- * Human-readable verb for each Alter ``method``, used in summary text.
- * Mirrors the operand semantics: ``'='`` is an absolute set; the rest
- * combine ``amount`` with the parameter's current value.
- */
-const ALTER_METHOD_VERB: Record<AlterSpec['method'], string> = {
-  '=': 'set to',
-  '+': 'increase by',
-  '-': 'decrease by',
-  '*': 'scale by',
-  '/': 'divide by',
-};
-
-/**
- * Returns the time at which the disturbance fires for sort + display.
- * Faults use ``tf`` (the substrate field for "fault-applied time");
- * Toggle and Alter both use ``t``.
- */
-export function disturbanceTime(spec: DisturbanceSpec): number {
-  if (spec.kind === 'fault') return spec.tf;
-  return spec.t;
-}
-
-/**
- * Short human-readable summary of a disturbance, used in the panel list
- * row and tooltip text. Examples:
- *
- *   "Fault on Bus 5 at t=1.000s"
- *   "Toggle Line 7 at t=2.500s"
- *   "Alter PQ.4 Ppf increase by 0.2 at t=3.000s"
- */
-export function disturbanceSummary(spec: DisturbanceSpec): string {
-  if (spec.kind === 'fault') {
-    const bus = String(spec.bus_idx).length === 0 ? '?' : String(spec.bus_idx);
-    return `Fault on Bus ${bus} at t=${spec.tf.toFixed(3)}s`;
-  }
-  if (spec.kind === 'toggle') {
-    const dev = String(spec.dev_idx).length === 0 ? '?' : String(spec.dev_idx);
-    return `Toggle ${spec.model} ${dev} at t=${spec.t.toFixed(3)}s`;
-  }
-  const dev = String(spec.dev_idx).length === 0 ? '?' : String(spec.dev_idx);
-  const src = spec.src.length === 0 ? '?' : spec.src;
-  const verb = ALTER_METHOD_VERB[spec.method];
-  return `Alter ${spec.model}.${dev} ${src} ${verb} ${spec.amount} at t=${spec.t.toFixed(3)}s`;
-}
-
-/** A device as a delete names it: its ANDES model and its idx. */
-export interface DeviceRef {
-  model: string;
-  idx: string | number;
-}
-
-/** Whether a disturbance acts on ``device``: a fault on that bus, a toggle or an alter of that device. */
-export function actsOn(spec: DisturbanceSpec, device: DeviceRef): boolean {
-  if (spec.kind === 'fault') {
-    return device.model === 'Bus' && String(spec.bus_idx) === String(device.idx);
-  }
-  return spec.model === device.model && String(spec.dev_idx) === String(device.idx);
-}
-
-/** Whether two specs are one disturbance: the fields they give, an idx by its text. */
-function sameSpec(a: DisturbanceSpec, b: DisturbanceSpec): boolean {
-  const fields = (spec: DisturbanceSpec) =>
-    Object.entries(spec)
-      .filter(([, value]) => value !== null && value !== undefined)
-      .map(([name, value]) => `${name}=${String(value)}`)
-      .sort()
-      .join('|');
-  return fields(a) === fields(b);
 }
 
 /** The disturbances of ``list`` that act on one of ``devices``, in list order. */
 export function disturbancesActingOn(
   list: readonly DisturbanceLocal[],
   devices: readonly DeviceRef[],
+  /** The case that still has the devices. */
+  about: DisturbedCase,
 ): DisturbanceLocal[] {
-  return list.filter((d) => devices.some((device) => actsOn(d.spec, device)));
+  return list.filter((d) => devices.some((device) => actsOn(d.spec, device, about)));
 }
 
 /** The key ``removeWith`` and its two counterparts remember a deleted element by. */
@@ -219,12 +87,12 @@ export interface DisturbanceState {
    * (``deletedElementKey``), each with the place it had in the list.
    */
   removedWith: Record<string, { index: number; disturbance: DisturbanceLocal }[]>;
-  /** True when the local list has changes not yet committed to the substrate. */
+  /** True when the local list has changes not posted to the server yet. */
   dirty: boolean;
   /** True when the current list (or a superset thereof) was committed. */
   committed: boolean;
-  /** True when the session holds disturbances posted to it, or the state a run ended in. */
-  leftovers: boolean;
+  /** True when the session holds disturbances: those of a run before, or of a snapshot. */
+  held: boolean;
   /** True once the disturbances a snapshot or a bundle brought are on the list. */
   adopted: boolean;
 
@@ -247,8 +115,8 @@ export interface DisturbanceState {
    */
   adopt: (specs: readonly DisturbanceSpec[]) => void;
 
-  /** Note what the session holds of a run before, or that it holds none any more. */
-  setLeftovers: (leftovers: boolean) => void;
+  /** Note that the session holds disturbances, or that it holds none any more. */
+  setHeld: (held: boolean) => void;
 
   /** Drop one disturbance by id. */
   removeDisturbance: (id: string) => void;
@@ -281,11 +149,11 @@ export interface DisturbanceState {
   /** Put back the list a reload of the page interrupted. Returns how many came back. */
   restoreAfterReload: () => number;
 
-  /** Mark the current list as committed (called from Unit 7 on commit success). */
+  /** Mark the current list as committed (the server took it). */
   markCommitted: () => void;
 
   /**
-   * Force the dirty flag. Used by Unit 7 if a commit fails partway
+   * Force the dirty flag. Used if posting it fails partway
    * through and the local list needs to be flagged dirty again so the UI
    * doesn't show "all synced".
    */
@@ -312,7 +180,17 @@ export function __setUuidFactoryForTests(fn: (() => string) | null): void {
   uuidFactory = fn ?? (() => uuidv4());
 }
 
-export const DISTURBANCES_STORAGE_KEY = 'tensa:disturbances-v1';
+export const DISTURBANCES_STORAGE_KEY = 'tensa:disturbances-v2';
+
+const KINDS: ReadonlySet<string | undefined> = new Set<DisturbanceSpec['kind']>([
+  'bus_fault',
+  'branch_trip',
+  'branch_close',
+  'gen_trip',
+  'load_step',
+  'setpoint',
+  'set',
+]);
 
 type KeptDisturbances = Pick<DisturbanceState, 'disturbances' | 'removedWith'>;
 
@@ -322,7 +200,7 @@ function readKept(): KeptDisturbances | null {
     if (raw === null) return null;
     const { disturbances, removedWith } = JSON.parse(raw) as Partial<KeptDisturbances>;
     const whole = (d: Partial<DisturbanceLocal> | null) =>
-      typeof d?.id === 'string' && ['fault', 'toggle', 'alter'].includes(d.spec?.kind ?? '');
+      typeof d?.id === 'string' && KINDS.has(d.spec?.kind);
     if (!Array.isArray(disturbances) || !disturbances.every(whole)) return null;
     return { disturbances, removedWith: removedWith ?? {} };
   } catch {
@@ -343,7 +221,7 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
   removedWith: {},
   dirty: false,
   committed: false,
-  leftovers: false,
+  held: false,
   adopted: false,
 
   addDisturbance: (spec) => {
@@ -375,20 +253,20 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
   adopt: (specs) => {
     const list = get().disturbances;
     const added = specs
-      .filter((spec) => !list.some((d) => sameSpec(d.spec, spec)))
+      .filter((spec) => !list.some((d) => sameDisturbance(d.spec, spec)))
       .map((spec) => ({ id: generateId(), spec }));
     set({
       ...(added.length === 0 ? {} : { disturbances: [...list, ...added] }),
       dirty: true,
       committed: false,
-      leftovers: true,
+      held: true,
       adopted: true,
     });
   },
 
-  // What was adopted is the session's own until the leftovers are taken back,
+  // What was adopted is the session's own until they are taken off,
   // and from then on it is only on the list.
-  setLeftovers: (leftovers) => set(leftovers ? { leftovers } : { leftovers, adopted: false }),
+  setHeld: (held) => set(held ? { held } : { held, adopted: false }),
 
   removeDisturbance: (id) => {
     const list = get().disturbances;
@@ -407,7 +285,7 @@ export const useDisturbanceStore = create<DisturbanceState>((set, get) => ({
       removedWith: {},
       dirty: false,
       committed: false,
-      leftovers: false,
+      held: false,
       adopted: false,
     });
   },
@@ -499,8 +377,7 @@ useDisturbanceStore.subscribe((state, before) => {
 /**
  * Sort disturbances by (time ascending, insertion order). Pure helper —
  * the store's array is in insertion order; consumers that want display
- * order call this. Two disturbances at the exact same ``t`` keep their
- * insertion-order ordering, mirroring ANDES's tie-break behavior.
+ * order call this. Two at the exact same time keep the order they were added in.
  */
 export function sortedDisturbances(list: DisturbanceLocal[]): DisturbanceLocal[] {
   // Tag with original index, sort stably by time, then drop the tag.

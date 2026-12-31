@@ -212,12 +212,14 @@ def event_devices(document: CaseDocument, handles: Mapping[str, Handle]) -> list
     }
     kind_of = {record.key: record.kind for record in document.devices}
     net = network_of(document)
-    full = {
+    # What each load draws by then. One that varies with the voltage starts from what it draws at
+    # the voltage of the power flow, which is not known here, so any step of it is a change.
+    draws = {
         load.key: (drawn["p0"] * base, drawn["q0"] * base)
         for load in document.loads
+        if load.zip is None or not any((*load.zip.p[:2], *load.zip.q[:2]))
         for drawn in (params_of(load, net)[1],)
     }
-    draws = dict(full)
     unit_source: dict[str, str] = {}
     for record in document.devices:
         unit = record.refs.get("gen")
@@ -255,7 +257,7 @@ def event_devices(document: CaseDocument, handles: Mapping[str, Handle]) -> list
             if wanted == (0.0, 0.0):
                 return switch(key, False, t)
             back = switch(key, True, t).devices
-            stands, draws[key] = draws.get(key, full.get(key)), wanted
+            stands, draws[key] = draws.get(key), wanted
             changes = [
                 (source, power)
                 for source, power, before in zip(("Ppf", "Qpf"), wanted, stands or (None, None), strict=True)

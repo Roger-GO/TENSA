@@ -50,7 +50,7 @@ def test_what_an_engine_would_pass_over_is_refused(
 
 def test_a_run_of_veragrid_has_its_words() -> None:
     assert arguments_for("veragrid", "run_tds", {"tf": 2.0, "h": 0.01, "integrator": "trapezoidal"}) == {
-        "t_end": 2.0, "step": 0.01, "load_model": "impedance",
+        "t_end": 2.0, "step": 0.01, "load_model": None,
     }  # fmt: skip
     args = {"tf": 2.0, "ext_sienna": _EXT}
     assert arguments_for("sienna", "run_tds", args) == args

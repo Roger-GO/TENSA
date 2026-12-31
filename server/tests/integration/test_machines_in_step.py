@@ -173,3 +173,52 @@ def test_every_engine_says_when_and_which_machines_lost_step(tmp_path: Path) -> 
         ended = one["document"]["status"] != "completed"
         assert ("The run ended there" in one["notes"][0]) is ended
     assert [one["out_of_step"] for one in still["outcomes"]] == [None] * len(engines)
+
+
+def test_the_angles_of_a_run_that_was_streamed_are_judged_by_the_same_rule(tmp_path: Path) -> None:
+    """Whichever engine names them, and with the branches the session's disturbances open."""
+    _two_islands(tmp_path, joined=True, second="PV").save_case("xlsx", str(tmp_path / "two.xlsx"))
+    app = make_app(
+        workspace=tmp_path,
+        bind_host="127.0.0.1",
+        bind_port=8000,
+        extra_allowed_hosts=frozenset({"testserver"}),
+        extra_allowed_origins=frozenset({"http://testserver"}),
+    )
+    times = [0.0, 1.0, 2.0, 3.0]
+    with TestClient(app) as client:
+        at = f"/api/sessions/{client.post('/api/sessions').json()['session_id']}"
+        assert client.post(f"{at}/case", json={"primary_path": "two.xlsx"}).is_success
+
+        def judged(engine: str, names: tuple[str, str], ahead: list[float]) -> Any:
+            columns = [
+                {"name": names[0], "values": ahead},
+                {"name": names[1], "values": [0.0] * 4},
+            ]
+            traces = {"t": times, "variables": columns, "truncated": False}
+            answer = client.post(f"{at}/tds/in-step", json={"engine": engine, "traces": traces})
+            assert answer.is_success, answer.text
+            return answer.json()["out_of_step"]
+
+        parting, together = [0.0, 1.0, 3.5, 9.0], [0.0, 1.0, 2.0, 3.0]
+        own = ("Gen_GA_delta", "Gen_GB_delta")
+        keys = ("rotor_angle|gen:1-1", "rotor_angle|gen:3-1")
+        for engine, names in (("andes", own), ("sienna", keys)):
+            assert judged(engine, names, together) is None
+            assert judged(engine, names, parting) == {
+                "t": 2.0,
+                "ahead": "gen:1-1",
+                "behind": "gen:3-1",
+            }
+        # Two networks once the tie is open, and each may drift.
+        trip = {"kind": "branch_trip", "target": "branch:1-3-1", "t": 1.0}
+        assert client.post(f"{at}/disturbances", json={"disturbances": [trip]}).is_success
+        assert judged("sienna", keys, parting) is None
+        refused = client.post(
+            f"{at}/tds/in-step",
+            json={
+                "engine": "sienna",
+                "traces": {"t": times, "variables": [{"name": "x", "values": times}], "truncated": False},
+            },
+        )
+        assert refused.status_code == 422

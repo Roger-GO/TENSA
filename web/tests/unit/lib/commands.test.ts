@@ -350,7 +350,7 @@ describe('useCommandRegistry — when() filter', () => {
     expect(ids).not.toContain('export.snapshot');
   });
 
-  it('has "Run EIG" to run on a dynamic case, with a power flow solved or not', () => {
+  it('has "Run eigenvalues" to run on a dynamic case, with a power flow solved or not', () => {
     MOCK_TOPOLOGY = dynamicTopology();
     const { result } = renderHook(() => useCommandRegistry(), { wrapper });
     expect(result.current.map((c) => c.id)).toContain('run.eig');

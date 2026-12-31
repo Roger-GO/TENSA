@@ -219,6 +219,25 @@ def _numbered(
     return numbered
 
 
+def _with_free_balance(ss: Any, document: CaseDocument, book: KeyBook) -> CaseDocument:
+    """``document`` without the output of a ``Slack`` that has a ``PV`` beside it.
+
+    ANDES starts from that value and has the ``Slack`` alone meet the balance, so it is no output
+    the unit is to give. Two of a kind on a bus share the balance, as two units with one do.
+    """
+    given = {ss.PV.bus.v[at] for at in range(ss.PV.n) if ss.PV.u.v[at] != 0}
+    free = {
+        book.key_of("Slack", ss.Slack.idx.v[at])
+        for at in range(ss.Slack.n)
+        if ss.Slack.bus.v[at] in given
+    }
+    units = [
+        unit.model_copy(update={"p_mw": None}) if unit.key in free else unit
+        for unit in document.generators
+    ]
+    return document.model_copy(update={"generators": units}) if free else document
+
+
 def case_of_system(
     ss: Any, case_path: Path | None = None, addfiles: Sequence[Path] = (), book: KeyBook | None = None
 ) -> ReadCase:
@@ -244,7 +263,7 @@ def case_of_system(
         angles=_angles_of(case_path, book),
         voltages=_voltages_found(ss, case_path, addfiles),
     )
-    document = network_document(loaded)
+    document = _with_free_balance(ss, network_document(loaded), book)
     keys: dict[tuple[str, int | str], str] = {}
     handles: dict[str, Handle] = {}
     for name, model in ss.models.items():

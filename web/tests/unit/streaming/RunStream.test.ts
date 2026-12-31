@@ -12,6 +12,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Mock } from 'vitest';
 import { RunStream, loadArrowDecoder } from '@/streaming/RunStream';
 import { useRunsStore, DEFAULT_MEMORY_BUDGET_BYTES } from '@/store/runs';
+import * as outOfStep from '@/lib/outOfStep';
+import * as runAbout from '@/lib/runAbout';
 import { arrowFrame } from '../helpers/frames';
 
 // The decoder is a lazily loaded chunk that a run waits for before it sends its
@@ -229,6 +231,11 @@ describe('RunStream — frames name no columns', () => {
       ],
       'The machines fell out of step.',
     );
+    const read = vi.spyOn(outOfStep, 'readInStep').mockResolvedValue();
+    const states: (string | undefined)[] = [];
+    vi.spyOn(runAbout, 'recordKeys').mockImplementation((_, runId) => {
+      states.push(useRunsStore.getState().runs[runId]?.state);
+    });
 
     const stream = new RunStream(
       { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, onDone, onError },
@@ -246,6 +253,9 @@ describe('RunStream — frames name no columns', () => {
     expect(Array.from(r.columns.Gen_1_omega!.subarray(0, 3))).toEqual([1.0, 1.001, 1.002]);
     // What the engine says of the end of the run is kept with it.
     expect(useRunsStore.getState().runs['r1']?.endMessage).toBe('The machines fell out of step.');
+    expect(read).toHaveBeenCalledWith(SESSION_ID, 'r1');
+    // The session is asked for its keys once it is free to answer.
+    expect(states).toEqual(['done']);
   });
 
   it('asks for ANDES variables by name and files their columns under those names', async () => {
@@ -430,7 +440,7 @@ describe('RunStream — frames name no columns', () => {
     const bases = { busKv: { '1': 230 }, freqHz: 50 };
 
     const stream = new RunStream(
-      { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, bases, onDone },
+      { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, about: { bases }, onDone },
       { webSocketCtor: MockWebSocket as unknown as typeof WebSocket },
     );
     stream.start();
@@ -463,7 +473,7 @@ describe('RunStream — frames name no columns', () => {
         sessionId: SESSION_ID,
         wsUrl: WS_URL,
         tdsArgs: { tf: 0.2 },
-        scenario: 'fault bus 7',
+        about: { scenario: 'fault bus 7' },
         onDone,
       },
       { webSocketCtor: MockWebSocket as unknown as typeof WebSocket },
@@ -494,7 +504,13 @@ describe('RunStream — frames name no columns', () => {
     serveRun(['Bus_1_v'], [batch([0.0], { Bus_1_v: [1.0] })]);
 
     const stream = new RunStream(
-      { sessionId: SESSION_ID, wsUrl: WS_URL, tdsArgs: { tf: 0.2 }, caseName: 'ieee14', onDone },
+      {
+        sessionId: SESSION_ID,
+        wsUrl: WS_URL,
+        tdsArgs: { tf: 0.2 },
+        about: { caseName: 'ieee14' },
+        onDone,
+      },
       { webSocketCtor: MockWebSocket as unknown as typeof WebSocket },
     );
     stream.start();

@@ -4,7 +4,7 @@ import { fetchResponseMetrics } from '@/api/queries';
 import type { MetricExtremum, SeriesMetrics } from '@/api/types';
 import { useRunsStore } from '@/store/runs';
 import type { RunState } from '@/store/runs';
-import { usePlotStore } from '@/store/plot';
+import { columnLabel, usePlotStore } from '@/store/plot';
 import { useUnitsStore } from '@/store/units';
 import { formatSignificant } from '@/lib/series';
 import {
@@ -141,7 +141,7 @@ function MetricsRow({ result, unit }: { result: SeriesMetrics; unit: string }) {
   if (result.error) {
     return (
       <tr data-testid={`response-metrics-row-${id}`}>
-        <td className="px-2 py-1 text-left align-top font-mono">{id}</td>
+        <td className="px-2 py-1 text-left align-top font-mono">{columnLabel(id)}</td>
         <td
           colSpan={9}
           data-testid={`response-metrics-error-${id}`}
@@ -155,7 +155,7 @@ function MetricsRow({ result, unit }: { result: SeriesMetrics; unit: string }) {
   return (
     <tr data-testid={`response-metrics-row-${id}`}>
       <td className="px-2 py-1 text-left align-top">
-        <span className="font-mono">{id}</span>
+        <span className="font-mono">{columnLabel(id)}</span>
         {unit === '' ? null : <span className="text-muted-foreground"> · {unit}</span>}
       </td>
       <td className={cell} data-testid={`response-metrics-initial-${id}`}>

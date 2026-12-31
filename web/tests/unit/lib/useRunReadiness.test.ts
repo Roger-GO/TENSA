@@ -13,7 +13,7 @@
  * ``useEnginesSync``), so the engine-gate tests seed it with ``setEngines``.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import type { TopologySummary } from '@/api/types';
 
 // Unit 24's dynamic-content gate reads `case.topology` (the store mirror of
@@ -54,6 +54,9 @@ import { useRunsStore } from '@/store/runs';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { EigResult, PflowResult } from '@/api/types';
 import { useAnalysesStore } from '@/store/analyses';
+import { CHOICE_FIRST } from '@/lib/leaveOutUnsupported';
+import { analysis, engineOf } from '../helpers/analyses';
+import { need } from '../helpers/analysisNeeds';
 import { engineEntry, engineList, forgetEngines } from '../helpers/engines';
 
 const ALL_ROUTINES: RunRoutine[] = ['pflow', 'tds', 'eig', 'cpf', 'se', 'sweep'];
@@ -537,6 +540,42 @@ describe('useRunReadiness — engine gate', () => {
     useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
     useAnalysesStore.setState({ engines: { cpf: ['sienna'] } });
     expect(renderReadiness('cpf').result.current.ready).toBe(true);
+  });
+
+  it('waits until the models an engine lacks are left out or another one is chosen', () => {
+    useSessionStore
+      .getState()
+      .setEngines(
+        engineList(
+          engineEntry('full', { routines: ['tds'] }),
+          engineEntry('plain', { routines: ['tds'] }),
+        ),
+      );
+    const lacks = need('models-lacking', [], {
+      engines: ['full'],
+      when: 'unless those models are left out',
+      settled_by: 'leave_out_unsupported',
+    });
+    const engines = [engineOf('full'), engineOf('plain')];
+    useAnalysesStore.setState({
+      engines: { tds: ['full'] },
+      forms: {},
+      listed: [analysis('tds', 'Time domain', 'Dynamics', engines, { conditional: [lacks] })],
+    });
+    const { result } = renderReadiness('tds');
+    expect(result.current).toEqual({ ready: false, disabledReason: CHOICE_FIRST });
+    expect(runReadinessNow('tds').disabledReason).toBe(CHOICE_FIRST);
+
+    act(() => useAnalysesStore.getState().setEngines('tds', ['plain']));
+    expect(result.current.ready).toBe(true);
+    act(() => {
+      useAnalysesStore.getState().setEngines('tds', ['full']);
+      useAnalysesStore
+        .getState()
+        .setForm('tds', { engineOptions: { full: { leave_out_unsupported: true } } });
+    });
+    expect(result.current.ready).toBe(true);
+    useAnalysesStore.setState({ engines: {}, forms: {}, listed: null });
   });
 
   it('does not fire while the engines are not known, nor where one has the routine', () => {

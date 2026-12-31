@@ -2,7 +2,7 @@
  * A case is changed at any time, and no run locks it.
  *
  *   open a case -> run the power flow -> change a load in its table -> the result
- *   says it is of the case before the change, with Run PF beside it -> run it ->
+ *   says it is of the case before the change, with Run power flow beside it -> run it ->
  *   the load draws what was typed -> run a fault in time -> it starts at 0 s ->
  *   change the load again, schedule a second fault, run -> the session holds the
  *   two faults once each and both changes -> delete a line -> Undo -> run the
@@ -60,8 +60,8 @@ async function scheduleFault(page: Page, bus: string, on: string, off: string): 
   await openAnalysis(page, 'tds');
   await page.getByTestId('scheduled-disturbances-add').click();
   await page.getByTestId('bus-idx-select').selectOption(bus);
-  await page.getByTestId('field-fault-tf').fill(on);
-  await page.getByTestId('field-fault-tc').fill(off);
+  await page.getByTestId('field-fault-on').fill(on);
+  await page.getByTestId('field-fault-clear').fill(off);
   await page.getByTestId('add-event-save').click();
   await expect(page.getByTestId('add-event-save')).toBeHidden();
 }
@@ -79,7 +79,7 @@ async function runTds(page: Page): Promise<void> {
   const socket = await stream;
   if (!socket.isClosed()) await socket.waitForEvent('close', { timeout: 120_000 });
   await expect(done).toBeVisible();
-  await expect(page.getByTestId('run-tds-button')).toHaveText('Run TDS');
+  await expect(page.getByTestId('run-tds-button')).toHaveText('Run time domain');
 }
 
 for (const study of STUDIES) {
@@ -130,7 +130,9 @@ for (const study of STUDIES) {
     await page.getByTestId('run-pflow-button').click();
     await showResults(page, 'pf');
     await expect(page.getByTestId('stale-results-pflow')).toHaveCount(0);
-    await expect(page.getByTestId('run-pflow-button')).toHaveText('Run PF', { timeout: 60_000 });
+    await expect(page.getByTestId('run-pflow-button')).toHaveText('Run power flow', {
+      timeout: 60_000,
+    });
     await setLoad(page, cellId, String(first));
     const stale = page.getByTestId('stale-results-pflow');
     await expect(stale).toContainText('Results of the case before you changed active power of');
@@ -150,10 +152,10 @@ for (const study of STUDIES) {
     await expect(page.getByTestId('stale-results-tds')).toHaveCount(0);
     await expect
       .poll(async () => {
-        const list = (await held('/disturbances')) as { disturbances: { bus_idx: string }[] };
-        return list.disturbances.map((d) => String(d.bus_idx));
+        const list = (await held('/disturbances')) as { disturbances: { bus: string }[] };
+        return list.disturbances.map((d) => d.bus);
       })
-      .toEqual(study.faults);
+      .toEqual(study.faults.map((bus) => `bus:${bus}`));
     expect(await power()).toBeCloseTo(second!, 9);
 
     // ---- A line deleted and brought back ---------------------------------------
