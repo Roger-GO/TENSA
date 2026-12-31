@@ -12,10 +12,9 @@ from __future__ import annotations
 
 import logging
 import math
-import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -29,6 +28,9 @@ from tensa.engines.routines import run_routine
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.ext import SiennaExtSpec
 from tensa.engines.sienna.state import SiennaState
+
+if TYPE_CHECKING:
+    from tensa.engines.case_doc import CaseDocument
 
 log = logging.getLogger("tensa.sienna")
 
@@ -374,44 +376,55 @@ def _dispatch(
     return _HANDLERS[op](state, args)
 
 
-def _warm_up() -> None:
-    """Start the bridge and run a small case through load, topology and power
-    flow, so the first op pays for neither Julia's start nor the compilation of
-    the code paths it uses.
+def _smallest_case() -> CaseDocument:
+    """Two buses with a line between them, a unit on the one and a load on the other."""
+    from tensa.engines.case_doc import validate_case_document
 
-    The case is ANDES's own ``kundur.raw``, found without importing ANDES and
-    copied into a temporary directory so the Julia session the warm-up opens is
-    released with it and never becomes the user's case. When the file is not
-    found, the warm-up only starts Julia, as before. Best effort: any failure
-    is logged and ends the warm-up; the first op then reports the real error
-    itself, as the ANDES warm-up treats one.
+    return validate_case_document(
+        {
+            "tensa_case": 1,
+            "name": "warm-up",
+            "base_mva": 100.0,
+            "freq_hz": 60.0,
+            "buses": [
+                {"key": "bus:1", "number": 1, "type": "ref", "vn_kv": 110.0, "v_pu": 1.0, "angle_deg": 0.0},
+                {"key": "bus:2", "number": 2, "type": "pq", "vn_kv": 110.0, "v_pu": 1.0, "angle_deg": 0.0},
+            ],
+            "lines": [
+                {"key": "branch:1-2-1", "from": 1, "to": 2, "ckt": "1", "r_pu": 0.01, "x_pu": 0.1, "b_pu": 0.02}
+            ],
+            "generators": [
+                {"key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 50.0, "q_mvar": 0.0, "v_set_pu": 1.0}
+            ],
+            "loads": [{"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 50.0, "q_mvar": 10.0}],
+        }
+    )
+
+
+def _warm_up() -> None:
+    """Start the bridge and run a small case through its load and a power flow, so the first op
+    pays for neither Julia's start nor the compilation of the code paths it uses.
+
+    The case is a document made here and given to ``load_document``, as every case an engine runs
+    is. Best effort: any failure is logged and ends the warm-up; the first op then reports the
+    real error itself, as the ANDES warm-up treats one.
     """
     try:
         bridge = JuliaBridge()
         bridge.start()
-        from tensa.core.examples import _andes_cases_dir
-        from tensa.engines.open_file import read_case_file
-
-        cases = _andes_cases_dir()
-        raw = cases / "kundur" / "kundur.raw" if cases is not None else None
-        if raw is None or not raw.is_file():
-            return
-        # The warm-up case's own notes (its slack bus, its setpoints) are about a
-        # case the user never opened, and the notice logger is what the worker's
-        # capture hands to the first reply; so it is off while the case runs.
-        # Julia can still hold a file of the folder open when it is removed,
+        # The warm-up case's own notes are about a case the user never opened, and the notice
+        # logger is what the worker's capture hands to the first reply; so it is off while the
+        # case runs. Julia can still hold a file of the folder open when it is removed,
         # which Windows refuses; that is no reason to call the warm-up failed.
         notices = logging.getLogger(NOTICE_LOGGER)
         was_disabled = notices.disabled
         notices.disabled = True
         try:
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-                copy = Path(tmp) / "kundur.raw"
-                shutil.copyfile(raw, copy)
                 state = SiennaState(
                     workspace=tmp, session_id="warmup", owner_pid=None, bridge=bridge
                 )
-                state.load_document(read_case_file(copy).held.document)
+                state.load_document(_smallest_case())
                 state.run_pflow()
         finally:
             notices.disabled = was_disabled
