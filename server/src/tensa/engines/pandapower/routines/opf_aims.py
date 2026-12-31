@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import copy
 import math
+from dataclasses import replace
 from typing import Any
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower import powermodels
+from tensa.engines.pandapower.convert import pflow_result
+from tensa.engines.pandapower.network import BuiltNetwork, follow_the_case
 from tensa.engines.routines import Answer
 
 _FORMULATIONS = {
@@ -63,6 +67,39 @@ def _targets(problem: powermodels.Problem, asked: float | None) -> dict[str, flo
     return targets
 
 
+def _schedule(built: BuiltNetwork, *, dc: bool) -> tuple[dict[str, float | None], str]:
+    """The planned output of each unit in MW, and a note on those the case plans none for.
+
+    That is the unit of a reference bus as a rule, which meets what the others leave: its plan is
+    what the power flow of the case gives it. None where there is no such power flow.
+    """
+    import pandapower as pp
+    from pandapower.powerflow import LoadflowNotConverged
+
+    planned = {unit.key: unit.p_mw for unit in built.document.generators}
+    open_ones = [row.key for row in built.generators if row.in_service and planned[row.key] is None]
+    if not open_ones:
+        return dict(planned), ""
+    named = powermodels.named(open_ones)
+    net = copy.deepcopy(built.net)
+    follow_the_case(built, net, dc=dc)
+    try:
+        if dc:
+            pp.rundcpp(net, trafo_model="pi", numba=False)
+        else:
+            pp.runpp(net, calculate_voltage_angles=True, trafo_model="pi", numba=False)
+    except LoadflowNotConverged:
+        return dict(planned), (
+            f"The case plans no output for {named}, and its power flow has no solution that "
+            "would give one, so no change is told for it."
+        )
+    solved = pflow_result(replace(built, net=net), dc=dc).generator_outputs
+    planned |= {key: float(solved[key].p) for key in open_ones}
+    return planned, (
+        f"The case plans no output for {named}: the change is from what the power flow gives it."
+    )
+
+
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Set the generators for the aim asked for, within the limits of the case."""
     aim, formulation = options["aim"], options["formulation"]
@@ -86,6 +123,9 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         ),
     }
     notes = problem.notes
+    planned, said = _schedule(problem.built, dc=dc)
+    if said:
+        notes.append(said)
     if aim == "loading":
         request["ratings"] = problem.ratings()
         if not request["ratings"]:
@@ -100,7 +140,16 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         if options["v_target_pu"] is None:
             notes.append("The voltages held are the set points of the generators, at their buses.")
     elif aim == "redispatch":
-        request["schedule"] = {i: unit["pg"] for i, unit in problem.data["gen"].items()}
+        unplanned = [key for key in problem.generators if planned[key] is None]
+        if unplanned:
+            raise ElementValidationError(
+                f"the case plans no output for {powermodels.named(unplanned)}, and its power flow "
+                "has no solution that would give one; give it an active power"
+            )
+        request["schedule"] = {
+            str(index): float(planned[key] or 0.0) / problem.base
+            for key, index in problem.generators.items()
+        }
     if dc and (options["v_min_pu"] is not None or options["v_max_pu"] is not None):
         notes.append("The DC equations have no voltages, so the voltage limits have no effect.")
 
@@ -152,7 +201,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
                 {
                     "key": row["key"],
                     "p_mw": row["p_mw"],
-                    "change_mw": row["p_mw"] - row["schedule_mw"],
+                    "change_mw": _change(row["p_mw"], planned[row["key"]], row["key"] in problem.generators),
                     "q_mvar": None if dc else row["q_mvar"],
                 }
                 for row in generators
@@ -166,6 +215,13 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         },
         notes=notes,
     )
+
+
+def _change(output: float, planned: float | None, running: bool) -> float | None:
+    """What a unit gives more than planned; one that is out of service has no plan to leave."""
+    if not running:
+        return 0.0
+    return None if planned is None else output - planned
 
 
 def _note_extra_losses(problem: powermodels.Problem, solution: dict[str, Any]) -> None:

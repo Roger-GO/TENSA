@@ -173,7 +173,7 @@ def test_a_step_past_the_limit_is_told_and_left_out() -> None:
 
 
 @pytest.mark.parametrize(("shares", "options", "message"), [
-    ({"load:3-1": (0.5, 0.3, 0.3)}, {}, "not 1 within 1e-6"),
+    ({"load:3-1": (0.5, 0.3, 0.3)}, {}, "sum to 1.1, not 1"),
     ({"load:9-9": (0.5, 0.3, 0.2)}, {}, "unknown load 'load:9-9'"),
     (_SHARES, {"transformer_connection": "YNd"}, "has no YNd transformers"),
     (_SHARES, {"load_profile": []}, "load_profile"),

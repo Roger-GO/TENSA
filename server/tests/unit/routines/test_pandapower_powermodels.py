@@ -203,6 +203,30 @@ def test_the_ratings_are_no_limit_where_the_loading_is_the_aim(monkeypatch: pyte
     assert "rate_a" not in sent[0]["data"]["branch"]["1"]
 
 
+@pytest.mark.parametrize("formulation", ["dc", "ac_polar"])
+def test_a_unit_without_a_plan_keeps_to_what_the_power_flow_gives_it(
+    monkeypatch: pytest.MonkeyPatch, formulation: str
+) -> None:
+    """The unit of a reference bus often has no active power in a case. Taken as a plan of 0,
+    the least change of schedule moved every other unit to take its place."""
+    sent = _capture(monkeypatch)
+    document = two_units(None)
+    demand = math.fsum(one["p_mw"] for one in document["loads"])
+    first, second = document["generators"]
+    first["p_mw"], second["p_mw"] = None, 0.3 * demand
+    asked = {"aim": "redispatch", "formulation": formulation}
+    answer = study(open_case(document), "opf_aims", **asked, **_LIMITS)
+    planned = [value * document["base_mva"] for value in sent[0]["schedule"].values()]
+    assert planned[1] == pytest.approx(0.3 * demand)
+    # What the other unit leaves of the load, and with the AC equations the losses.
+    assert planned[0] == pytest.approx(0.7 * demand, rel=1e-9 if formulation == "dc" else 0.05)
+    assert any("plans no output for gen:1-1" in note for note in answer["notes"])
+    first["p_mw"] = 5.0
+    answer = study(open_case(document), "opf_aims", **asked, **_LIMITS)
+    assert list(sent[1]["schedule"].values())[0] * document["base_mva"] == pytest.approx(5.0)
+    assert not any("plans no output" in note for note in answer["notes"])
+
+
 def test_switching_bounds_the_angles_by_the_ratings(monkeypatch: pytest.MonkeyPatch) -> None:
     sent = _capture(monkeypatch)
     document = braess()
