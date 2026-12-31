@@ -104,7 +104,7 @@ def test_kundur_has_its_three_swings(kundur: dict[str, Any]) -> None:
     # The step on one side of the tie moves the areas against each other the most.
     assert rows[0]["frequency_hz"] == min(row["frequency_hz"] for row in rows)
     assert [float(load.P) for load in state.grid.loads] == before
-    assert any("ConstantImpedance" in note for note in answer["notes"])
+    assert any("each is a constant impedance" in note for note in answer["notes"])
 
 
 def test_ieee14_damped_swings_are_those_of_the_eigenvalues(tmp_path: Path) -> None:

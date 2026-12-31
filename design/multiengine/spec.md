@@ -179,7 +179,7 @@ The Sienna power flow result is read back from the system after `solve_and_store
 
 ### 6.3 `load_model`
 
-`impedance`, `power` or `as-case`. It states how loads behave in `tds` and `eig`. Default `impedance`, converted at the solved voltage. That is ANDES's own default (`PQ.config.p2z = q2z = 1`), so ANDES behaves as it does by itself, and it is what the spike needed for the engines to agree at all (spike items 1, 2). The Sienna adapter represents converted loads as `FixedAdmittance`.
+`impedance`, `power` or `as-case`. It states how loads behave in `tds` and `eig`. `as-case` is the default and the same as nothing asked: a load with a `zip` follows its shares, and one with none is a constant impedance. `impedance` and `power` make that of every load. The shares are of the power each load draws at the solved voltage, so the power flow does not change and a run starts from it. The rule is one for every engine (`engines/load_shares.py`, which also words the note of the result). The Sienna adapter represents a load that is a constant impedance as a `FixedAdmittance`.
 
 ### 6.4 Disturbances
 

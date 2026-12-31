@@ -13,7 +13,15 @@ from typing import Any
 import pytest
 
 from tensa.core.andes_models import ANDES_MODELS
-from tensa.engines.andes.bases import CURRENT, IMPEDANCE, NONE, POWER, QUANTITY, convert_at_setup
+from tensa.engines.andes.bases import (
+    CURRENT,
+    IMPEDANCE,
+    NONE,
+    POWER,
+    QUANTITY,
+    RATES,
+    convert_at_setup,
+)
 from tensa.engines.language import kinds, unit_text
 from tensa.engines.language.workbook import _device_columns, _split_header
 from tests._repo import REPO_ROOT
@@ -120,7 +128,7 @@ CASES = (
 @pytest.mark.parametrize("case", CASES)
 def test_a_base_is_the_one_andes_converts_from(case: str) -> None:
     """The factor each value gets is the rating the catalogue names over the system base, whether
-    ANDES converts it or TENSA's adapter does."""
+    ANDES converts it or TENSA's adapter does, and for a rate the time constant of its lag as well."""
     andes = pytest.importorskip("andes")
     system = andes.load(andes.get_case(case), setup=False, no_output=True, default_config=True)
     ratings = {"SynGen": 137.0, "RenGen": 83.0, "DG": 59.0, "Motor": 41.0, "StaticShunt": 31.0, "ACLine": 71.0}
@@ -159,6 +167,9 @@ def test_a_base_is_the_one_andes_converts_from(case: str) -> None:
             ]
             if item["per_unit_of"].startswith("1 / "):
                 ratio = [1 / value for value in ratio]
+            if (lag := RATES.get((kind, name))) is not None:
+                held = model.params[lag].v if lag in model.params else [getattr(model.config, lag)] * model.n
+                ratio = [value * time for value, time in zip(ratio, held, strict=True)]
             assert list(param.pu_coeff) == pytest.approx(ratio), f"{case}: {kind}.{name}"
             checked[" ".join(base)] += 1
     assert checked

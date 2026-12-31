@@ -109,7 +109,7 @@ def test_kundur_streams_the_batch_runs_rows_under_neutral_names(
         assert separator and quantity and key.split(":")[0] in ("bus", "gen"), name
     assert metadata["vars"] == []
     assert metadata["dae_vars"] == []
-    assert metadata["load_model"] == "impedance"
+    assert metadata["load_model"] == "as-case"
     assert done["converged"] is True
     assert done["final_t"] == pytest.approx(2.0)
 

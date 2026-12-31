@@ -156,14 +156,14 @@ def _no_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[st
 
 def _eig_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     del options
-    return {"load_model": load_model or "impedance"}
+    return {"load_model": load_model}
 
 
 def _tds_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     return {
         "tf": options["t_end"],
         "h": options["step"],
-        "load_model": load_model or "impedance",
+        "load_model": load_model,
     }
 
 
@@ -171,7 +171,7 @@ def _veragrid_tds(options: Mapping[str, Any], load_model: str | None) -> dict[st
     return {
         "t_end": options["t_end"],
         "step": options["step"],
-        "load_model": load_model or "impedance",
+        "load_model": load_model,
     }
 
 
@@ -297,7 +297,7 @@ def _tds_args(study: StudyDocument, engine: str) -> dict[str, Any]:
     args: dict[str, Any] = {"tf": options["t_end"]}
     if "step" in options:
         args["h"] = options["step"]
-    args["load_model"] = study.load_model or "impedance"
+    args["load_model"] = study.load_model
     method = options.get("method")
     if method is not None and engine == "andes":
         if method == "adaptive":

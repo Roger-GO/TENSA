@@ -267,6 +267,7 @@ class TdsBatchResult:
     integrator: str = "trapezoidal"  # the integrator the run used, by its API name
     aborted: bool = False  # it was asked to stop, and did before its end time
     message: str | None = None  # why it ended early, where that is known
+    notes: list[str] = field(default_factory=list)  # what the loads were in the run
 
 
 @dataclass

@@ -29,12 +29,12 @@ def test_the_request_refuses_another_load_model() -> None:
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_the_andes_engine_refuses_a_load_model_it_does_not_do(
+def test_the_andes_engine_refuses_a_load_model_there_is_none_of(
     stream: bool, tmp_path: Path) -> None:
     """Refused first: no case is loaded here, and a run would say that instead."""
-    with pytest.raises(TdsRequestError, match="load_model 'as-case' is not available"):
+    with pytest.raises(TdsRequestError, match="unknown load_model 'zip'"):
         worker._handle_run_tds(  # noqa: SLF001
             Wrapper(workspace=tmp_path),
-            {"tf": 1.0, "load_model": "as-case", "stream": stream},
+            {"tf": 1.0, "load_model": "zip", "stream": stream},
             threading.Event(),
         )

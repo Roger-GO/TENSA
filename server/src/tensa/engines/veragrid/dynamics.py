@@ -15,23 +15,26 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
-from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord
+from tensa.engines.case_doc import BusRecord, CaseDocument, DeviceRecord, GeneratorRecord
 from tensa.engines.doc_raw import with_raw_ids
+from tensa.engines.fidelity import difference_entry, model_notes
 from tensa.engines.keys import named
 from tensa.engines.language import kinds
 from tensa.engines.language.psse import write_records
 from tensa.engines.veragrid.beside import (
     CONVERTERS,
     carriers,
-    incomplete_units,
+    taken_as,
     with_own_values,
 )
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.veragrid.stand_ins import STAND_INS, injects_at_rest, notes_of
 
 #: The releases whose records the reader knows, in the order they are tried.
 _RELEASES = (33, 35, 34, 36)
@@ -335,7 +338,8 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     equations than the case has. ``keys.left_out`` says of each that has no models why, and a
     study in time refuses the case for it.
     """
-    document = with_raw_ids(document)
+    taken = taken_as(with_raw_ids(document))
+    document = taken.document
     written = write_records(document)
     notes = written.said()
     on = carriers(document)
@@ -395,7 +399,7 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     ]
     incomplete = {
         place: unit.detail
-        for place, unit in incomplete_units(document).items()
+        for place, unit in taken.incomplete.items()
         if place not in refused
     }
     records = {
@@ -421,7 +425,46 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     for place, said in incomplete.items():
         keys.left_out[place] = said
         notes.append(f"VeraGrid left out the dynamic models of {place}: {said}.")
-    return notes
+    left = {key for key in devices if on.get(key, key) in keys.left_out}
+    differing: list[Mapping[str, Any]] = []
+    for key, device in devices.items():
+        if key in left or not device.in_service:
+            continue
+        kind = taken.stood_in[key][0] if key in taken.stood_in else device.kind
+        if kind in CONVERTERS and device.params.get("Lvplsw", 1) == 1:
+            differing.append(difference_entry("regca1-lvpl-lag", key))
+        elif kind in STAND_INS:
+            differing.append(difference_entry("reecb1-measured-voltage", key))
+    return [
+        *notes_of(taken.stood_in, taken.idle, left),
+        *_injecting_at_rest(document, _Point(document, grid, keys), taken.stood_in, on, left),
+        *notes,
+        *model_notes("VeraGrid", differing),
+    ]
+
+
+def _injecting_at_rest(
+    document: CaseDocument,
+    point: _Point,
+    stood_in: Mapping[str, tuple[str, DeviceRecord]],
+    on: Mapping[str, str],
+    left: set[str],
+) -> list[str]:
+    """The controls whose reference is not the voltage the unit starts from, by more than their
+    dead band. The case then has no state of rest, and a run moves before anything happens."""
+    buses = {bus.number: bus for bus in document.buses}
+    at = {unit.key: buses[unit.bus] for unit in document.generators}
+    keys = [
+        key
+        for key, (_kind, record) in stood_in.items()
+        if key not in left and injects_at_rest(record, point.voltage(at[on[key]])[0])
+    ]
+    if not keys:
+        return []
+    return [
+        f"{named(keys)}: Vref0 is further from the voltage of the power flow than the dead band, so "
+        "reactive current is injected from the start and a run moves before anything happens."
+    ]
 
 
 def _each_once(model: Any) -> str | None:

@@ -89,7 +89,7 @@ def _veragrid_run(args: dict[str, Any]) -> dict[str, Any]:
     return {
         "t_end": args["tf"],
         "step": step,
-        "load_model": args.get("load_model") or "impedance",
+        "load_model": args.get("load_model"),
     }
 
 

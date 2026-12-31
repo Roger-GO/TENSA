@@ -92,7 +92,8 @@ runs on any engine that has it: TENSA translates the case, so there is nothing t
                                              engine or an analysis that is not comparable). One engine's failure is its own "problem"
                                              and hides no other answer. Elements are named by key in every engine. Results are in
                                              document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
-                                             curves). For eig and tds also "load_model" impedance|power; for tds also "disturbances"
+                                             curves). For eig and tds also "load_model" impedance|power for every load (left out: by the shares the
+                                             case gives each, and a constant impedance without any; the notes say which); for tds also "disturbances"
                                              (null keeps the events of the open case). 422 with "missing" when the case is not ready.
                                              A request that cannot run is a 422 before any engine starts, and says what to send: an
                                              unknown analysis or engine names the ones there are, a missing option comes with its kind,
@@ -331,8 +332,10 @@ Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /s
                  paths of the server are not in the text (the workspace is written relative to itself, the home directory as ~, any other absolute path as <path>);
                  pass next_after back as after to read on; a read does not wait for a run in progress)
 Eigenanalysis:   POST /sessions/{id}/eig (optional body {"engine", "load_model": "impedance" | "power" | "as-case",
-                 "leave_out_unsupported"}: load_model is how loads behave in the analysis. sienna takes all three and its result
-                 echoes "load_model" and carries "notes"; andes takes it left out or "impedance" and refuses the other two with 422.
+                 "leave_out_unsupported"}. load_model is how the loads behave:
+                 left out, or "as-case", a load follows the shares of constant impedance, current and power
+                 the case gives it, and one with none is a constant impedance; "impedance" and "power" make
+                 that of every load. "notes" say what the loads were; sienna's result echoes "load_model".
                  The power flow it starts from is solved first)
 Where they start: an answer depends on the case and the request, never on what ran before. /eig, /eig/sweep, /tds, /tds/init, the
                  start_tds frame, /cpf, /cpf/qv and /se/measurements/generate take "pflow": the settings of the power flow they

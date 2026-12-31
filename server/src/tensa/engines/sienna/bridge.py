@@ -617,7 +617,7 @@ class JuliaBridge(JuliaHost):
             _module=self._ts_ops,
         )
 
-    def dyn_plan(self, session: Any, load_model: str = "impedance") -> dict[str, Any]:
+    def dyn_plan(self, session: Any, load_model: str = "as-case") -> dict[str, Any]:
         """What a dynamic run of this session would be made of.
 
         A ``ready: false`` answer (no power flow solved, no dynamic models) is
@@ -632,7 +632,7 @@ class JuliaBridge(JuliaHost):
     def eig(
         self,
         session: Any,
-        load_model: str = "impedance",
+        load_model: str = "as-case",
         matrix_file: Path | None = None,
     ) -> dict[str, Any]:
         """Small-signal analysis at the solved operating point.
@@ -648,7 +648,7 @@ class JuliaBridge(JuliaHost):
             "eig_json", self._call("eig_json", session, _module=self._ts_dyn, **keywords)
         )
 
-    def tds_init(self, session: Any, load_model: str = "impedance") -> dict[str, Any]:
+    def tds_init(self, session: Any, load_model: str = "as-case") -> dict[str, Any]:
         """Build the simulation and report the initialisation without stepping.
 
         An ``initialized: false`` answer is returned, not raised: it is an
@@ -666,7 +666,7 @@ class JuliaBridge(JuliaHost):
         tf: float,
         step: float | None = None,
         disturbances: Sequence[Mapping[str, Any]] | None = None,
-        load_model: str = "impedance",
+        load_model: str = "as-case",
         ext: Mapping[str, Any] | None = None,
         on_step: Callable[[float, Any], bool] | None = None,
     ) -> dict[str, Any]:

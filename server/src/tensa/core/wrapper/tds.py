@@ -18,13 +18,19 @@ from tensa.core.sound_steps import keep_voltages_sound
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
 from tensa.core.wrapper.base import WrapperBase
-from tensa.core.wrapper.load_model import aim_load_steps, check_load_model, set_load_model
+from tensa.core.wrapper.load_model import (
+    aim_load_steps,
+    check_load_model,
+    notes_on_loads,
+    set_load_model,
+)
 from tensa.core.wrapper.results import (
     TdsBatchResult,
     TdsInitClamp,
     TdsInitResidual,
     TdsInitResult,
 )
+from tensa.engines.andes.loads import let_events_reach_zip
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -359,6 +365,7 @@ class TdsMixin(WrapperBase):
             controllers.rebind(ss)
             controllers.begin_run()
         aim_load_steps(ss)
+        let_events_reach_zip(ss)
         start_from_before_the_fault(ss)
         keep_voltages_sound(ss)
         self._andes_ran_last = True
@@ -384,6 +391,7 @@ class TdsMixin(WrapperBase):
             integrator=integrator,
             aborted=stopped,
             message=fell_out(ss),
+            notes=notes_on_loads(ss, self.held.document),
         )
 
 

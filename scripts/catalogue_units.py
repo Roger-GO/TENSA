@@ -1079,8 +1079,8 @@ Lvpnt0 | p.u. | | Voltage below which no active current is delivered.
 Iolim | p.u. | | Lowest reactive current at a high terminal voltage.
 Tfltr | s | | Time constant of the voltage filter of the low voltage logic.
 Khv | p.u. | mI | Gain that cuts back the reactive current at a high terminal voltage.
-Iqrmax | p.u./s | | Highest rate at which the reactive current rises.
-Iqrmin | p.u./s | | Highest rate at which the reactive current falls, as a negative number.
+Iqrmax | p.u./s | mI | Highest rate at which the reactive current rises.
+Iqrmin | p.u./s | mI | Highest rate at which the reactive current falls, as a negative number.
 Accel | - | | Acceleration factor of the network solution, for the reactive current at a high voltage.
 
 [REGCV1 REGCV2]
@@ -1160,8 +1160,8 @@ Kqi | p.u./s | 1/mP | Integral gain of the reactive power control.
 Kvp | p.u. | mI | Proportional gain of the voltage control.
 Kvi | p.u./s | mI | Integral gain of the voltage control.
 Tiq | s | | Time constant of the reactive current reference when the voltage control is off.
-dPmax | p.u./s | | Highest rate at which the active power reference rises.
-dPmin | p.u./s | | Highest rate at which the active power reference falls, as a negative number.
+dPmax | p.u./s | mP | Highest rate at which the active power reference rises.
+dPmin | p.u./s | mP | Highest rate at which the active power reference falls, as a negative number.
 PMAX | p.u. | | Highest active power reference.
 PMIN | p.u. | | Lowest active power reference.
 Imax | p.u. | | Highest current of the converter.

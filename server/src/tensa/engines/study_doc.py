@@ -191,7 +191,11 @@ class StudyDocument(BaseModel):
         default_factory=dict, description="The neutral options of section 6.2."
     )
     load_model: Literal["impedance", "power", "as-case"] | None = Field(
-        default=None, description="How loads behave in ``tds`` and ``eig``."
+        default=None,
+        description=(
+            "How loads behave in ``tds`` and ``eig``. Null, or ``as-case``: by the shares the case "
+            "gives each, and as a constant impedance where it gives none."
+        ),
     )
     disturbances: list[Disturbance] = Field(
         default_factory=list, description="What happens in a ``tds`` study."

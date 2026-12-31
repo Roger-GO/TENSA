@@ -12,15 +12,19 @@ import pytest
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
 from tensa.engines.language import kinds
+from tensa.engines.needs import needs_of, view_of
 from tensa.engines.veragrid import dynamics
 from tensa.engines.veragrid.beside import (
     VALUES,
+    Taken,
     Takes,
     constants_of,
     incomplete_units,
     lacking,
     needed_beside,
+    refused_units,
     roles,
+    taken_as,
 )
 from tests._dynamic_constants import KINDS
 from tests._dynamic_kinds import FAULT, network, opened, simulate
@@ -58,8 +62,8 @@ def _set(document: CaseDocument, kind: str, **values: float) -> CaseDocument:
 
 @pytest.fixture
 def reader_alone(monkeypatch: pytest.MonkeyPatch) -> None:
-    """VeraGrid's own reader, asked without the table."""
-    monkeypatch.setattr(dynamics, "incomplete_units", lambda _document: {})
+    """VeraGrid's own reader, asked without the table and with the case as it is."""
+    monkeypatch.setattr(dynamics, "taken_as", lambda document: Taken(document, {}, {}, {}))
 
 
 def _refused(document: CaseDocument) -> bool:
@@ -133,7 +137,7 @@ def test_a_value_the_table_does_not_take_veragrid_does_not_take_either(
     row: Takes, kind: str, reader_alone: None
 ) -> None:
     document, _here = _unit_for(row, kind)
-    assert not incomplete_units(document)
+    assert not refused_units(document)
     names = [name for name in row.names if name not in ("busr", "line")]
     if names != list(row.names):
         # A bus or a branch of another place is a reference and not a value.
@@ -147,7 +151,7 @@ def test_a_value_the_table_does_not_take_veragrid_does_not_take_either(
         tried = product((-1.0, 0.0, 1.0, 2.0, 5.0), repeat=len(names))
         bad = next(values for values in tried if not row.holds(*values) and set(values[1:]) <= {0.0, 1.0})
         other = _set(document, kind, **dict(zip(names, bad, strict=True)))
-    said = incomplete_units(other)[UNIT]
+    said = refused_units(other)[UNIT]
     assert (kind, row.names[0]) in {(value.kind, value.name) for value in said.values}
     assert _refused(other)
 
@@ -162,17 +166,130 @@ def test_a_plant_control_beside_a_solar_control_is_run() -> None:
 
 
 def test_the_refusal_names_the_parameter_and_leaves_the_case_as_it_is() -> None:
-    document = _set(_solar_plant(), "REECB1", VFLAG=1)
+    document = _set(_solar_plant(), "REECB1", QFLAG=1, VFLAG=1, Vref0=0.95)
     control = next(device for device in document.devices if device.kind == "REECB1")
-    del control.params["Kvp"]
+    del control.params["Imax"]
+    document = _set(document, "REPCA1", VCFlag=1)
     state = opened(document)
     with pytest.raises(AndesAppError) as refused:
         state.run_eig(load_model="impedance")
     text = str(refused.value)
-    assert "REECB1 VFLAG = 1 (it takes 0 beside a plant control)" in text
-    assert "REECB1 Kvp = 1 by default (it takes 0 where QFLAG is 0)" in text
-    assert "ambiguous" not in text
-    assert control.params["VFLAG"] == 1 and "Kvp" not in control.params
+    # The control is named as the case has it, also where VeraGrid would be given another model.
+    assert "REECB1 QFLAG = 1 (it takes 0 beside a plant control)" in text
+    assert "REPCA1 VCFlag = 1 (it takes 0)" in text
+    assert "REECA1" not in text and "ambiguous" not in text
+    assert control.kind == "REECB1" and control.params["Vref0"] == 0.95
+    assert "Imax" not in control.params
+
+
+def _record(document: CaseDocument, kind: str) -> DeviceRecord:
+    return next(device for device in document.devices if device.kind == kind)
+
+
+#: What the catalogue has for a solar plant that says nothing but its flags.
+_PLAIN = {
+    "REECB1": {"PFFLAG": 0, "VFLAG": 1, "QFLAG": 0, "PQFLAG": 1},
+    "REPCA1": {"VCFlag": 0, "RefFlag": 0, "Fflag": 0, "Rc": 0.0, "Xc": 0.0},
+}
+
+
+def _plain_plant() -> CaseDocument:
+    document = _solar_plant()
+    devices = [
+        device.model_copy(update={"params": _PLAIN[device.kind]}) if device.kind in _PLAIN else device
+        for device in document.devices
+    ]
+    return document.model_copy(update={"devices": devices})
+
+
+def test_a_plant_with_its_defaults_is_run_and_what_is_run_is_said() -> None:
+    """VeraGrid's reader refuses nine of its values, and nobody is asked for others."""
+    document = _plain_plant()
+    before = document.model_copy(deep=True)
+    assert len(refused_units(document)[UNIT].values) == 9
+    assert not incomplete_units(document)
+    given = taken_as(document)
+    assert document == before
+    assert [kind for kind, _ in given.stood_in.values()] == ["REECB1"]
+    control = next(record for _, record in given.stood_in.values())
+    assert control.kind == "REECA1" and control.key == _record(document, "REECB1").key
+    assert control.params["PFLAG"] == control.params["Thld"] == control.params["Iqfrz"] == 0
+    assert {control.params[f"{axis}{at}"] for axis in ("Iq", "Ip") for at in (1, 2, 3, 4)} == {999.0}
+
+    state = opened(document)
+    assert state.keys is not None and not state.keys.left_out
+    said = [note for note in state.keys.dynamics_notes if "REECA1 with the same ones" in note]
+    assert len(said) == 1 and control.key in said[0]
+    assert any("Fflag 0 leaves the active power alone" in note for note in state.keys.dynamics_notes)
+    assert any("divides by the measured voltage" in note for note in state.keys.dynamics_notes)
+    # Nor does the page ask for anything.
+    found = needs_of(view_of(document), "tds", ("veragrid",))
+    asked = {row.id for row in (*found.missing, *found.conditional)}
+    assert "veragrid-unfinished" not in asked
+    refused = needs_of(view_of(_set(document, "REPCA1", VCFlag=1)), "tds", ("veragrid",))
+    assert "veragrid-unfinished" in {row.id for row in (*refused.missing, *refused.conditional)}
+    _t, series = simulate(state, FAULT, until=1.0)
+    voltage = series["voltage|bus:2"]
+    assert voltage.min() < 0.95 and voltage[-1] == pytest.approx(voltage[0], abs=0.02)
+
+
+def test_a_control_veragrid_takes_stays_what_it_is() -> None:
+    given = taken_as(_solar_plant())
+    assert not given.stood_in and not given.idle and not given.incomplete
+    assert given.document == _solar_plant()
+
+
+def test_a_constant_in_no_equation_is_no_reason_for_another_model() -> None:
+    """With QFLAG 0 the PI controllers are off, so VeraGrid's own REECB1 does what the case says."""
+    document = _set(_solar_plant(), "REECB1", VFLAG=1, Kqp=0.4, Kqi=3.0, Kvp=2.0, Kvi=20.0)
+    document = _set(document, "REPCA1", Kpg=0.5, Kig=0.1)
+    given = taken_as(document)
+    assert not given.stood_in and not given.incomplete
+    assert set(given.idle.values()) == {"REECB1", "REPCA1"}
+    assert _record(given.document, "REECB1").params["Kvi"] == 0.0
+    assert _record(document, "REECB1").params["Kvi"] == 20.0
+    # With the flag on they act, and none of them is touched.
+    acting = _set(document, "REECB1", QFLAG=1)
+    key = _record(acting, "REECB1").key
+    given_it = next(device for device in taken_as(acting).document.devices if device.key == key)
+    assert given_it.params["Kvi"] == 20.0 and given_it.params["Kqp"] == 0.4
+
+
+def test_a_record_with_constants_by_position_is_run_as_one_with_names() -> None:
+    document = network("REECBU1")
+    control = _record(document, "REECBU1")
+    assert control.values is not None
+    names = constants_of("REECBU1")
+    other = _set(document, "REECBU1", QFLAG=0, VFLAG=1, Kqv=2.0, Vref0=1.0, Kvi=20.0, Imax=1.25)
+    ((kind, record),) = taken_as(other).stood_in.values()
+    assert (kind, record.kind, record.values) == ("REECBU1", "REECA1", None)
+    assert record.params["Kqv"] == 2.0 and record.params["Kvi"] == 0.0 and record.params["Iq3"] == 1.25
+    state = opened(other)
+    assert state.keys is not None and not state.keys.left_out
+    assert state.run_eig(load_model="impedance")["mode_count"] > 0
+    # The number of another bus is refused as it was, and not lost on the way.
+    row = list(_record(other, "REECBU1").values or [])
+    row[names.index("busr")] = 3.0
+    devices = [d.model_copy(update={"values": row}) if d.key == control.key else d for d in other.devices]
+    elsewhere = other.model_copy(update={"devices": devices})
+    assert "busr" in {value.name for value in incomplete_units(elsewhere)[UNIT].values}
+
+
+@pytest.mark.parametrize("name", ["Imax", "Vdip"])
+def test_a_value_that_means_nothing_is_refused_and_not_carried_over(name: str) -> None:
+    document = _set(_plain_plant(), "REECB1", **{name: 0.0 if name == "Imax" else 1.3})
+    assert name in {value.name for value in incomplete_units(document)[UNIT].values}
+
+
+def test_a_reference_that_is_not_the_voltage_at_rest_is_said() -> None:
+    document = _set(_plain_plant(), "REECB1", Vref0=1.2)
+    keys = opened(document).keys
+    assert keys is not None
+    assert any("injected from the start" in note for note in keys.dynamics_notes)
+    level = _set(document, "REECB1", dbd1=-0.5, dbd2=0.5)
+    keys = opened(level).keys
+    assert keys is not None
+    assert not any("injected from the start" in note for note in keys.dynamics_notes)
 
 
 def _converter_alone() -> CaseDocument:
