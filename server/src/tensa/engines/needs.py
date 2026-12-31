@@ -41,7 +41,15 @@ from tensa.engines.costs import convex_polynomial, convex_segments
 from tensa.engines.distributed_slack import islands
 from tensa.engines.language import kinds
 from tensa.engines.language.fill import CLASSICAL, SYSTEM_KEY, FilledKind, field_text, value_of
-from tensa.engines.sienna.dyr_models import lacking_models
+from tensa.engines.roles import IN_A_UNIT
+from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
+from tensa.engines.unit_models import (
+    Unfinished,
+    overtaken,
+    stands_for_unit,
+    unfinished_in_veragrid,
+    unit_name,
+)
 from tensa.engines.zero_sequence import case_power_factor, has_reactance
 
 Branch = LineRecord | TransformerRecord
@@ -133,6 +141,9 @@ class CaseView:
         """The generators in service."""
         return [unit for unit in self.document.generators if unit.in_service]
 
+    def unit(self, key: str) -> GeneratorRecord:
+        return next(unit for unit in self.document.generators if unit.key == key)
+
     @cached_property
     def branches(self) -> list[Branch]:
         """The branches in service."""
@@ -157,17 +168,22 @@ class CaseView:
 
     @cached_property
     def modelled(self) -> set[str]:
-        """The units with a dynamic model: a machine, or a plant that stands for one."""
+        """The units with a dynamic model of any kind that has a part in a unit."""
         return set(self.machines) | {
             record.unit
             for record in self.document.dynamics
-            if record.unit is not None and record.role == "plant"
+            if record.unit is not None and kinds().get(record.model, {}).get("group") in IN_A_UNIT
         }
 
     @cached_property
     def plants(self) -> set[str]:
         """The units that are converters, which have no reactance behind which they feed a fault."""
-        return self.modelled - set(self.machines)
+        converters = {
+            record.unit
+            for record in self.document.dynamics
+            if record.unit is not None and record.model in kinds() and stands_for_unit(record.model)
+        }
+        return converters - set(self.machines)
 
     @cached_property
     def given_voltages(self) -> dict[int, Suggestion]:
@@ -183,8 +199,9 @@ class CaseView:
         if isinstance(record, LineRecord | TransformerRecord):
             kind = "Line" if isinstance(record, LineRecord) else "Transformer"
             return f"{kind} {self._bus(record.from_bus)} to {self._bus(record.to_bus)}, circuit {record.ckt}"
-        kind = "Generator" if isinstance(record, GeneratorRecord) else "Load"
-        return f"{kind} {record.id} at {self._bus(record.bus)}"
+        if isinstance(record, GeneratorRecord):
+            return unit_name(record, self.buses)
+        return f"Load {record.id} at {self._bus(record.bus)}"
 
     def _bus(self, number: int) -> str:
         bus = self.buses.get(number)
@@ -501,13 +518,46 @@ def _every_machine(view: CaseView) -> Missing | None:
 
 
 def _sienna_models(view: CaseView) -> Missing | None:
-    lacking = lacking_models(record.model for record in view.document.dynamics)
+    told = {key for one in unfinished_units(view.document) for key, _ in one.models}
+    lacking = lacking_models(
+        record.model for record in view.document.dynamics if record.key not in told
+    )
     if not lacking:
         return None
     return Missing(
         "dynamics",
         f"Sienna does not have {', '.join(lacking)}, which this case has.",
         "models-lacking",
+    )
+
+
+def _unfinished(
+    id_: str, find_in: Callable[[CaseDocument], list[Unfinished]]
+) -> Callable[[CaseView], Missing | None]:
+    """The units that have a model and lack another one an engine puts a unit together with."""
+
+    def find(view: CaseView) -> Missing | None:
+        twice = overtaken(view.document)
+        said = [one.said for one in find_in(view.document) if one.unit.key not in twice]
+        return Missing("dynamics", ". ".join(said) + ".", id_) if said else None
+
+    return find
+
+
+def _one_for_a_unit(view: CaseView) -> Missing | None:
+    twice = overtaken(view.document)
+    if not twice:
+        return None
+    said = "; ".join(
+        f"{view.name_of(view.unit(key))} has {' and '.join(f'{m.kind} ({m.key})' for m in models)}"
+        for key, models in twice.items()
+    )
+    return Missing(
+        "dynamics",
+        "More than one dynamic model takes over the whole output of a generator, so it would be "
+        f"there more than once: {said}. Delete one of them, or give each its share of the power "
+        "where its kind has one (gammap and gammaq, which add up to 1).",
+        "models-twice",
     )
 
 
@@ -1046,7 +1096,11 @@ RULES: tuple[Rule, ...] = (
     Rule(_reference, _SOLVED),
     Rule(_dynamics, _DYNAMIC - {"ring_down"}),
     Rule(_every_machine, _DYNAMIC, _SIENNA | _VERAGRID),
+    Rule(_one_for_a_unit, _DYNAMIC),
     Rule(_sienna_models, _DYNAMIC - {"ring_down"}, _SIENNA, "unless those models are left out"),
+    Rule(_unfinished("sienna-unfinished", unfinished_units), _DYNAMIC - {"ring_down"}, _SIENNA,
+         "unless those models are left out"),
+    Rule(_unfinished("veragrid-unfinished", unfinished_in_veragrid), _DYNAMIC, _VERAGRID),
     Rule(_drawing_load, frozenset({"ring_down"})),
     Rule(_costs, _DISPATCH),
     Rule(_costs, frozenset({"opf_aims"}), when="for the least cost"),

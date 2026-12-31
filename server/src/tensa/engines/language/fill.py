@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, Literal
 
-from tensa.core.errors import FillError, FillProblem
+from tensa.core.errors import ElementValidationError, FillError, FillProblem
 from tensa.engines.andes.elements import with_operation
 from tensa.engines.case_doc import (
     BusRecord,
@@ -44,6 +44,7 @@ from tensa.engines.language.workbook import (
     TRANSFORMERS,
     column_text,
 )
+from tensa.engines.unit_models import require_room
 
 #: The kinds of element a value belongs to, in the words the page uses, and the whole system.
 FilledKind = Literal["system", "bus", "line", "transformer", "generator", "load"]
@@ -409,6 +410,11 @@ class _Filling:
                     f"{field_text('generator', f'{CLASSICAL}.{name}').label} of {unit.key} is missing: "
                     "a classical machine is given by its inertia and its reactance together",
                 )
+        try:
+            require_room(self.document, unit.key, CLASSICAL, params)
+        except ElementValidationError as exc:
+            self._refuse(unit.key, f"{CLASSICAL}.{next(iter(params))}", str(exc))
+            return
         bus = next(bus for bus in self.document.buses if bus.number == unit.bus)
         rating = unit.mbase_mva or self.document.base_mva
         ratings = {"Sn": rating, "Vn": bus.vn_kv or None}

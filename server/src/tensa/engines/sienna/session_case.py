@@ -282,7 +282,11 @@ class SiennaCase(CaseBundles):
             del session
             self._refuse(
                 name,
-                [{field: str(row.get(field)) for field in ("model", "bus", "id")} for row in unsupported],
+                [
+                    {field: str(row.get(field)) for field in ("model", "bus", "id")}
+                    | {"why": f"{row['key']} ({row['model']}): {row['reason']}"}
+                    for row in unsupported
+                ],
             )
         report = bridge.report(session)
         topology = bridge.topology(session)

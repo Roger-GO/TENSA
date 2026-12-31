@@ -49,6 +49,7 @@ from tensa.engines.angle_limits import branches_of
 from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord, LoadRecord
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.language import kinds
+from tensa.engines.roles import SHARES
 
 if TYPE_CHECKING:
     from tensa.core.case_events import CaseEvent
@@ -376,6 +377,7 @@ def _check_new(held: HeldCase, kind: str, params: dict[str, Any]) -> None:
         require_unsplit(held, params["pq"])
         require_whole(params)
     _require_only_one(held, kind, params, None)
+    _require_room(held, kind, params, None)
 
 
 def _usual(kind: str, names: Iterable[str]) -> dict[str, Any]:
@@ -409,6 +411,17 @@ def _require_only_one(
             )
 
 
+def _require_room(held: HeldCase, kind: str, params: Mapping[str, Any], own: str | None) -> None:
+    """Refuse a model in service that takes over what another one of its generator has already."""
+    from tensa.engines.unit_models import require_room, stands_for_unit
+
+    if not stands_for_unit(kind) or params.get("u") == 0:
+        return
+    unit = held.key_of("StaticGen", params.get("gen"))
+    if unit is not None:
+        require_room(held.document, unit, kind, params, own)
+
+
 # ----- an edit -----
 
 
@@ -438,6 +451,8 @@ def edit_op(held: HeldCase, kind: str, idx: int | str, params: Mapping[str, Any]
             _require_own_bus(held, kind, after)
     if "syn" in checked:
         _require_only_one(held, kind, after, key)
+    if {"gen", "u", *SHARES} & checked.keys():
+        _require_room(held, kind, after, key)
     return EditOp(model=kind, idx=held.handles[key][1], params=checked)
 
 

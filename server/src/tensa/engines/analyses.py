@@ -25,7 +25,7 @@ from tensa.engines.routines import (
     cost_pieces_option,
     kinds_text,
 )
-from tensa.engines.sienna.dyr_models import lacking_models
+from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
 
 
 @dataclass(frozen=True)
@@ -188,8 +188,12 @@ ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
 
 #: What only one engine can be asked, beside the options every engine of a routine takes.
 def _models_sienna_lacks(document: CaseDocument) -> str:
-    named = lacking_models(record.model for record in document.dynamics)
-    return f"Sienna does not have {', '.join(named)}, which this case has." if named else ""
+    unfinished = unfinished_units(document)
+    told = {key for one in unfinished for key, _ in one.models}
+    named = lacking_models(record.model for record in document.dynamics if record.key not in told)
+    said = [f"Sienna does not have {', '.join(named)}, which this case has"] if named else []
+    said += [one.said for one in unfinished]
+    return f"{'. '.join(said)}." if said else ""
 
 
 ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
@@ -261,7 +265,8 @@ ENGINE_OPTIONS.update(
                 "Leave out models Sienna lacks",
                 "flag",
                 default=False,
-                help="Off, a case with a dynamic model Sienna does not have is refused by name.",
+                help="Off, a case with a dynamic model Sienna cannot simulate is refused by name. On, "
+                     "a generator left without any gives in the run the power it starts from.",
                 case_help=_models_sienna_lacks,
             ),
         )

@@ -352,6 +352,49 @@ function _unsimulated_static(sys)
     ]
 end
 
+# How the name of a unit begins that runs as a source of constant power.
+const CONSTANT_POWER = "tensa-power-"
+
+# Whether every dynamic model of a unit was left out of the System when it was built, which the
+# user asked for. Such a unit gives in a run the power it starts from.
+function _is_left_out(s::TS.Session, g)
+    at = (string(_bus_number(g)), _gen_id(g))
+    return any(row -> (string(row["bus"]), string(row["id"])) == at, s.unsupported)
+end
+
+# Put a source of constant power in the place of each of `units` in the copy, by their names. PSID
+# has none, and a load that draws the opposite of it is one.
+function _constant_powers_in_place!(sys, units)
+    said = String[]
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        base = PSY.get_base_power(sys)
+        for name in units
+            g = PSY.get_component(PSY.StaticInjection, sys, name)
+            p, q, bus = PSY.get_active_power(g), PSY.get_reactive_power(g), PSY.get_bus(g)
+            push!(
+                said,
+                "The generator at bus $(_bus_number(g)), id $(_gen_id(g)) runs as a source of constant power, " *
+                "$(round(p * base; digits = 3)) MW and $(round(q * base; digits = 3)) MVAr, because its dynamic models are left out.",
+            )
+            PSY.remove_component!(sys, g)
+            PSY.add_component!(sys, PSY.StandardLoad(;
+                name = CONSTANT_POWER * name, available = true, bus = bus, base_power = base,
+                constant_active_power = -p, constant_reactive_power = -q,
+            ))
+        end
+    end
+    return said
+end
+
+# The buses of the units that would give a constant power in a part of the network where no unit
+# has a dynamic model: nothing sets the frequency there.
+function _without_a_machine(s::TS.Session, left_out)
+    isempty(left_out) && return Int[]
+    part = _parts_of_buses(s.sys, [br for br in PSY.get_components(PSY.ACBranch, s.sys) if PSY.get_available(br)])
+    driven = Set(part[_bus_number(g)] for (g, _) in _generators(s.sys) if !(g in left_out))
+    return sort!(unique(_bus_number(g) for g in left_out if !(part[_bus_number(g)] in driven)))
+end
+
 # What must hold before anything is built: a solved power flow, at least one
 # dynamic injector, and no generator in service that PSID cannot simulate.
 # `covered` is the set of (bus, id) addresses an ext.sienna document's
@@ -366,6 +409,11 @@ function _readiness(s::TS.Session, covered = Set{Tuple{Int, String}}())
         return "the case has no dynamic models"
     end
     static = [g for g in _unsimulated_static(s.sys) if !((_bus_number(g), _gen_id(g)) in covered)]
+    left_out = filter(g -> _is_left_out(s, g), static)
+    alone = _without_a_machine(s, left_out)
+    isempty(alone) || return "no generator in the part of the network with bus $(join(alone, ", ")) " *
+                             "has a dynamic model that Sienna has, so nothing sets its frequency"
+    filter!(g -> !(g in left_out), static)
     if !isempty(static)
         names = join(["bus $(_bus_number(g)) id $(_gen_id(g))" for g in first(static, 10)], ", ")
         more = length(static) > 10 ? " and $(length(static) - 10) more" : ""
@@ -392,7 +440,8 @@ function _load_action(load)
 end
 
 _loads(sys) = sort(
-    [l for l in PSY.get_components(PSY.ElectricLoad, sys) if TS._is_load(l) && PSY.get_available(l)];
+    [l for l in PSY.get_components(PSY.ElectricLoad, sys) if
+     TS._is_load(l) && PSY.get_available(l) && !startswith(PSY.get_name(l), CONSTANT_POWER)];
     by = l -> (_bus_number(l), PSY.get_name(l)),
 )
 
@@ -605,8 +654,12 @@ end
 
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.
-function _prepared_copy(s::TS.Session, load_model; for_modes = false)
+function _prepared_copy(s::TS.Session, load_model; for_modes = false, covered = Set{Tuple{Int, String}}())
     sys = deepcopy(s.sys)
+    constant = [
+        PSY.get_name(g) for g in _unsimulated_static(sys) if
+        _is_left_out(s, g) && !((_bus_number(g), _gen_id(g)) in covered)
+    ]
     _without_isolated_buses!(sys)
     TS._fix_switched_shunts!(sys)
     _turn_phase_shifts!(sys)
@@ -619,6 +672,7 @@ function _prepared_copy(s::TS.Session, load_model; for_modes = false)
     _place_stabilisers!(sys)
     changed = _give_blocks_a_lag!(sys, !for_modes)
     loads = _apply_load_model!(sys, load_model)
+    append!(changed, _constant_powers_in_place!(sys, constant))
     return sys, loads, changed
 end
 
@@ -1079,29 +1133,32 @@ const _KINDS = ("branch_trip", "branch_close", "branch_change", "gen_trip", "bus
 const _SIGNALS = Dict("p_ref" => :P_ref, "v_ref" => :V_ref, "q_ref" => :Q_ref, "omega_ref" => :ω_ref, "angle_ref" => :θ_ref)
 
 # Number of connected parts of the network with the branches of `closed`.
-function _network_parts(sys, closed)
+_network_parts(sys, closed) = length(unique(values(_parts_of_buses(sys, closed))))
+
+# The part of the network each bus is in with the branches of `closed`, by the bus number.
+function _parts_of_buses(sys, closed)
     adj = Dict{Int, Vector{Int}}()
     for br in closed
         f, t = TS._arc_numbers(br)
         push!(get!(adj, f, Int[]), t)
         push!(get!(adj, t, Int[]), f)
     end
-    seen = Set{Int}()
+    part = Dict{Int, Int}()
     parts = 0
     for b in PSY.get_components(PSY.ACBus, sys)
         n = PSY.get_number(b)
-        n in seen && continue
+        haskey(part, n) && continue
         parts += 1
         stack = [n]
-        push!(seen, n)
+        part[n] = parts
         while !isempty(stack)
             u = pop!(stack)
             for v in get(adj, u, Int[])
-                v in seen || (push!(seen, v); push!(stack, v))
+                haskey(part, v) || (part[v] = parts; push!(stack, v))
             end
         end
     end
-    return parts
+    return part
 end
 
 _branch_text(c) = "branch $(c.from)-$(c.to) circuit $(c.ckt)"
@@ -1788,7 +1845,7 @@ function tds_run_json(
 
         logger = TS._NoteLogger()
         _quietly(logger) do
-            sys, loads, changed = _prepared_copy(s, String(load_model))
+            sys, loads, changed = _prepared_copy(s, String(load_model); covered = _ext_coverage(ext_doc))
             ext_state = nothing
             if ext_doc !== nothing
                 ext_state, ext_notes, ext_err = _apply_ext!(sys, ext_doc)

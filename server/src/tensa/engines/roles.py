@@ -6,10 +6,23 @@ plant controller; anything else is ``other``. The group the catalogue has it in 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Final
+
 from tensa.engines.language import kinds
 
 ROLES: tuple[str, ...] = ("machine", "exciter", "governor", "pss", "renewable", "other")
 
+#: What a model of each group is in its unit, in the order the models act on one another.
+IN_A_UNIT: Final[Mapping[str, str]] = {
+    "SynGen": "machine", "DG": "distributed source", "Exciter": "exciter", "TurbineGov": "governor",
+    "PSS": "stabiliser", "RenGen": "converter", "RenExciter": "electrical control",
+    "RenPlant": "plant control", "RenGovernor": "drive train", "RenAerodynamics": "aerodynamic model",
+    "RenPitch": "pitch control", "RenTorque": "torque control", "RenMechanical": "mechanical model",
+}  # fmt: skip
+
+#: The parameters that say which part of the active and of the reactive power a model takes over.
+SHARES: Final = {"gammap": "active", "gammaq": "reactive"}
 #: The role of each group of the catalogue that is part of a generating unit.
 _BY_GROUP = {
     "SynGen": "machine",
