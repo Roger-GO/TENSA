@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import copy
 import math
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -51,6 +54,24 @@ def ieee14(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         # 110 kV the document gives the windings of the transformers then.
         record["vn_kv"] = record["vn_kv"] or 110.0
     return document
+
+
+def test_andes_solves_in_a_process_that_ran_a_study(tmp_path: Path) -> None:
+    """The test process does both, in the order the files come in. In a process of its own here,
+    since what was wrong ended the process (``tests/conftest.py``)."""
+    code = (
+        "import sys; from pathlib import Path; import tests.conftest;"
+        "from tests._load_laws import modes, system;"
+        "from tests._powermodels_cases import open_case, study, two_units;"
+        "assert study(open_case(two_units()), 'opf_aims', aim='cost', formulation='dc')['converged'];"
+        "print(len(modes('andes', system(), Path(sys.argv[1]), None)[0]))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        capture_output=True, text=True, check=False, cwd=Path(__file__).parents[2],
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert int(done.stdout.split()[-1]) > 0
 
 
 # -- opf_aims -------------------------------------------------------------------------
