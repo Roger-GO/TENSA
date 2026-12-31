@@ -49,7 +49,7 @@ export type StaticElementKind = 'bus' | 'line' | 'transformer' | 'generator' | '
 
 /**
  * A handle to one element on the SLD canvas. Written by `SldCanvas`
- * (Unit 8) on node click; read by `ElementInspector` (Unit 9) to drive
+ * (Unit 8) on node click; read by `RightInspector` to drive
  * the right-dock inspector.
  *
  * `kind` mirrors the topology bucket name; `idx` is the ANDES idx as a

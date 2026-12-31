@@ -9,8 +9,7 @@ import { RouteSection } from './RouteSection';
  * PropertiesAccordion (v3 Unit 8).
  *
  * The Properties section of the RightInspector accordion. Wraps the
- * ``ElementFormFields`` component (extracted from ``ElementInspector``)
- * so the existing form-by-type rendering body is reused as-is.
+ * ``ElementFormFields`` component, which draws the form for each kind of element.
  *
  * Empty state: when no element is selected the section shows brief
  * placeholder text. The accordion shell itself only mounts when there's
@@ -33,9 +32,9 @@ export function PropertiesAccordion({ className }: PropertiesAccordionProps) {
               its machine and their controllers, each one press away. */}
           {selectedElement.kind === 'generator' || selectedElement.kind === 'controller' ? (
             <GeneratingUnitSection />
+          ) : null}
           {/* A load and the record of how it varies with the voltage. */}
           {selectedElement.kind === 'load' ? <LoadDependenceSection /> : null}
-          ) : null}
           {/* How the line is drawn on the diagram, and its route moved by hand or reset. */}
           {selectedElement.kind === 'line' || selectedElement.kind === 'transformer' ? (
             <RouteSection />

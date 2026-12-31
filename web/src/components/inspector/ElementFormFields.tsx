@@ -27,12 +27,10 @@ import { formatLoading, loadingCheckText } from '@/components/sld/loading';
 import { ModifiedFromOriginalDot } from './ModifiedFromOriginalDot';
 
 /**
- * ElementFormFields (v3 Unit 8 — extracted from ElementInspector).
+ * ElementFormFields.
  *
  * Renders the per-element-kind property form for the currently selected
- * element. Mounted by both the legacy ``ElementInspector`` (back-compat
- * wrapper) and the new v3 ``PropertiesAccordion`` section so the v3
- * inspector accordion shares behaviour with the v2 tabbed inspector.
+ * element. Mounted by the ``PropertiesAccordion`` section of the Inspector.
  *
  * Three render branches:
  *
@@ -361,14 +359,13 @@ export interface ElementFormFieldsProps {
  * Renders the form-by-type body for the currently selected element.
  * Self-contained — reads topology, selection, and pflow state directly
  * from the relevant stores. Renders nothing when no case is loaded or no
- * selection exists; the parent (PropertiesAccordion or
- * ElementInspector) surfaces empty-state copy in those cases.
+ * selection exists; the parent (PropertiesAccordion) says so in those cases.
  */
 export function ElementFormFields({ className }: ElementFormFieldsProps) {
-  const measurementsNote = useMeasurementsNote();
   const selectedElement = useCaseStore((s) => s.selectedElement);
   const topology = useCurrentTopology();
   const runUnderWay = useRunUnderWay();
+  const measurementsNote = useMeasurementsNote();
   const schema = useTopologySchema();
   const pflow = usePflowStore((s) => s.lastRun);
 
@@ -438,12 +435,12 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
     <div data-testid="element-form-fields" className={cn('flex min-h-0 flex-col gap-2', className)}>
       {hasEditableParams ? (
         <p data-testid="inspector-edit-hint" className="text-muted-foreground text-xs">
+          {runUnderWay ?? editHint(entry.kind)}
+        </p>
+      ) : null}
       {hasEditableParams && runUnderWay === null && measurementsNote !== null ? (
         <p data-testid="inspector-measurements-note" className="text-warning text-xs">
           {measurementsNote}
-        </p>
-      ) : null}
-          {runUnderWay ?? editHint(entry.kind)}
         </p>
       ) : null}
       <PropertiesBody
@@ -462,6 +459,4 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
 }
 
 // PropertiesBody + the helpers above are intentionally
-// kept private. Tests exercise behaviour through the public component
-// shape; the back-compat ``ElementInspector`` wrapper composes
-// ``ElementFormFields`` directly without reaching into helpers.
+// kept private. Tests exercise behaviour through the public component.

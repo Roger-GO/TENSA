@@ -1,9 +1,8 @@
 /**
  * Topology lookup helpers shared by the inspector surfaces.
  *
- * `bucketFor` + `findTopologyEntry` were byte-identical across
- * `ElementFormFields`, `ElementInspector`, and (inline) `RightInspector`;
- * consolidating them here keeps the controller-disambiguation rule in one
+ * `bucketFor` + `findTopologyEntry` are shared by `ElementFormFields` and
+ * `RightInspector`, which keeps the controller-disambiguation rule in one
  * place. ANDES idx is model-local, so two controllers can share an idx —
  * controller selections therefore match on `(modelClass, idx)`, while static
  * elements match on `idx` alone within their bucket (review(phase5)).
