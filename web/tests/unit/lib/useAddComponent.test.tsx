@@ -77,7 +77,12 @@ describe('placing a draft where no diagram is drawn yet', () => {
       callbacks.onSuccess();
       await vi.dynamicImportSettled();
     });
-    expect(useCaseStore.getState().selection).toMatchObject({ blank: true, primaryPath: null });
+    expect(useCaseStore.getState().selection).toMatchObject({
+      blank: true,
+      primaryPath: null,
+      freqHz: 60,
+      baseMva: 100,
+    });
     expect(useDraftsStore.getState().byCase[BLANK_CASE_KEY]).toMatchObject([{ kind: 'Bus' }]);
     expect(useSldStore.getState().selectedNodeId).toBe('draft-1');
     // No form is opened over it: the Inspector has the draft's own.

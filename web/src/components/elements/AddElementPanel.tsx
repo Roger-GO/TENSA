@@ -7,7 +7,10 @@ import { useCaseStore } from '@/store/case';
 import { ProblemDetailsError } from '@/api/client';
 import type { ParamValue } from '@/api/types';
 import { cn } from '@/lib/cn';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
+import { selectAdded } from '@/components/sld/selectAdded';
+import { groupOfKind } from '@/lib/modelGroups';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
 import { elementDefaults } from './elementHelp';
@@ -87,6 +90,7 @@ export interface AddElementPanelProps {
 }
 
 export function AddElementPanel({ className }: AddElementPanelProps) {
+  const measurementsNote = useMeasurementsNote();
   const open = useCaseStore((s) => s.addPanelOpen);
   const requestedKind = useCaseStore((s) => s.addPanelKind);
   const dirty = useCaseStore((s) => s.addPanelDirty);
@@ -161,14 +165,14 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
   const submitModel = kindEntry?.submitModel ?? '';
   const undrawn = isUndrawnGroup(schema.data?.kinds?.[submitModel]?.group);
   const formModel = submitModel; // ElementForm renders fields from this model's schema.
-  // What the kind itself sets (a transformer's tap), then what the model opens
+  // What the kind itself sets (a transformer's tap and its flag), then what the model opens
   // with for this case (a battery's rating is the system base).
   const defaultParams = kindEntry?.defaultParams ?? elementDefaults(submitModel, { baseMva });
 
   const handleSubmit = (params: Record<string, ParamValue>) => {
     if (!sessionId || !submitModel) return;
     setServerError(null);
-    // Merge in default params (e.g., Transformer (2W) auto-sets tap=1.05).
+    // What the kind sets goes with the values of the form (a transformer is marked as one).
     // The user can override by editing the field on the form.
     const finalParams = defaultParams ? { ...defaultParams, ...params } : params;
     addMutation.mutate(
@@ -183,6 +187,8 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
           setDirty(false);
           setLastAdded(describeAdded(kindEntry?.label ?? submitModel, finalParams));
           setAddedCount((c) => c + 1);
+          // Properties shows it once the panel is closed, as after a draft is added.
+          selectAdded(submitModel, groupOfKind(submitModel, schema.data), finalParams);
           // The submit button is at the foot of a long form and the line that
           // confirms the add at its head: bring the head back into view.
           if (panelRef.current) panelRef.current.scrollTop = 0;
@@ -237,6 +243,11 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
             ✕
           </Button>
         </header>
+        {measurementsNote !== null ? (
+          <p data-testid="add-element-measurements-note" className="text-warning text-xs">
+            {measurementsNote}
+          </p>
+        ) : null}
 
         <div className="flex flex-col gap-1">
           {allShown && everyKind.length > ELEMENT_KINDS.length ? (

@@ -28,6 +28,7 @@ import type {
 } from '@/api/types';
 import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/describeError';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { toast } from '@/lib/toast';
 import { selectionOf } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
@@ -153,6 +154,17 @@ type DialogMode =
   | { kind: 'deleting' }
   | { kind: 'blocked'; body: DeleteBlockedResponse }
   | { kind: 'error-other'; message: string };
+
+/** Said in the question, while the delete would take measurements with it. */
+function MeasurementsNote() {
+  const note = useMeasurementsNote();
+  if (note === null) return null;
+  return (
+    <p className="text-warning mt-3 text-xs" data-testid="delete-measurements-note">
+      {note}
+    </p>
+  );
+}
 
 export function DeleteElementButton({
   model,
@@ -498,6 +510,7 @@ function DeleteDialogBody({
             ) : null}
           </>
         ) : null}
+        <MeasurementsNote />
         <p className="text-muted-foreground mt-3 text-xs">
           Deleting them together is one change, which {UNDO} brings back whole.
         </p>
@@ -533,6 +546,7 @@ function DeleteDialogBody({
     <>
       <DialogTitle>Delete {elementTitle(kind, idx, model)}?</DialogTitle>
       <DialogDescription className="mt-2">{UNDO} brings it back.</DialogDescription>
+      <MeasurementsNote />
       {local.length > 0 ? (
         <div className="mt-3" data-testid="delete-timeline-warning">
           <p className="text-warning text-xs">

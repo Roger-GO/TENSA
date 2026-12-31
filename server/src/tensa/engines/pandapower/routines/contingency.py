@@ -19,6 +19,7 @@ from tensa.engines.pandapower.network import (
     leaves_with,
 )
 from tensa.engines.routines import Answer
+from tensa.engines.supply import leave_load_dark, with_supply
 
 
 def _outages(
@@ -182,6 +183,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             continue
         rows.append({**answer[0], "key": key})
         violations.extend({**item, "outage": key} for item in answer[1])
+    rows = with_supply(built.document, rows)
     not_solved = sum(not row["solved"] for row in rows)
     return Answer(
         method=method,
@@ -190,6 +192,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             "studied": len(rows),
             "with_violations": sum(row["violations"] > 0 for row in rows),
             "not_solved": not_solved,
+            "with_load_lost": leave_load_dark(rows),
         },
         tables={"outages": rows, "violations": violations},
         notes=[

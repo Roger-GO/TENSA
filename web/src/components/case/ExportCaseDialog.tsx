@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { engineLabel } from '@/lib/engines';
+import { EXPORT_CASE, EXPORT_CASE_WHAT } from '@/lib/exportWording';
 import { NAME_OF_A_NEW_SYSTEM, suggestedCopyName } from '@/lib/savedCopy';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
@@ -51,7 +52,7 @@ function filesInTheWay(error: Error): string | null {
   return /^(.+) already there;/.exec(error.detail ?? '')?.[1] ?? null;
 }
 
-/** Write the open case into the workspace in a format another engine reads. */
+/** Write the open case into the workspace, in the format that is chosen. */
 export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) {
   const selection = useCaseStore((s) => s.selection);
   const formatsQuery = useExportFormats(open);
@@ -122,9 +123,9 @@ export function ExportCaseDialog({ open, onOpenChange }: ExportCaseDialogProps) 
           filenameInput.current?.select();
         }}
       >
-        <DialogTitle>Export for another engine</DialogTitle>
+        <DialogTitle>{EXPORT_CASE}</DialogTitle>
         <DialogDescription className="mt-2">
-          Writes the case as it is now into the workspace. The case you have open is not changed.
+          {EXPORT_CASE_WHAT} The case you have open is not changed.
         </DialogDescription>
         {/* The formats scroll; the name and the buttons stay in view under them. */}
         <form

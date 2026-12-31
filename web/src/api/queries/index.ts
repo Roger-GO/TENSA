@@ -41,6 +41,7 @@ export * from './examples';
 export * from './models';
 export * from './topology';
 export * from './case';
+export * from './caseDocument';
 export * from './elements';
 export * from './pflow';
 export * from './tds';

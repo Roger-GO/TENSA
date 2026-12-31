@@ -63,7 +63,7 @@ export async function startAfresh(queryClient: QueryClient, sessionId: SessionId
   );
   useDisturbanceStore.getState().setLeftovers(false);
   // The session built its system again, and the measurements were of the one before.
-  useAnalyzeStore.getState().setSeMeasurementsCount(null);
+  useAnalyzeStore.getState().dropSeMeasurements('run');
   queryClient.setQueryData(queryKeys.topology(sessionId), data);
   useCaseStore.getState().setTopology(data);
 }

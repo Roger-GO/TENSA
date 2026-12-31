@@ -93,14 +93,14 @@ describe('what a draft still lacks', () => {
     expect(draftSummary(status)).toBe('Missing p0 and q0; check idx, bus and Vn');
   });
 
-  it('sends what the kind itself sets: a transformer keeps its tap', () => {
+  it('sends what the kind itself sets: a transformer keeps its nominal tap', () => {
     const status = draftStatus(
       draft('Transformer2W', { name: 'T9', bus1: '1', bus2: '2', r: '0', x: '0.1' }),
       TOPOLOGY_SCHEMA,
       IEEE14,
     );
     expect(status?.ready).toBe(true);
-    expect(status?.params).toMatchObject({ tap: 1.05, bus1: '1', bus2: '2' });
+    expect(status?.params).toMatchObject({ tap: 1, bus1: '1', bus2: '2' });
   });
 
   it('is not known while the schema is not in, or for a kind the app has no form for', () => {
@@ -456,7 +456,7 @@ describe('what a draft becomes once it is added', () => {
     expect(addedElement('Bus', modelGroup('Bus'), {})).toBeNull();
   });
 
-  it('is listed with the transformers for a line with a tap or a phase shift', () => {
+  it('is listed with the transformers for a line marked as one, or with a tap or a phase shift', () => {
     expect(addedElement('Line', modelGroup('Line'), { idx: 'L1' })).toEqual({
       kind: 'line',
       idx: 'L1',
@@ -464,6 +464,11 @@ describe('what a draft becomes once it is added', () => {
     expect(addedElement('Line', modelGroup('Line'), { idx: 'L1', tap: 1 })).toEqual({
       kind: 'line',
       idx: 'L1',
+    });
+    // One at its nominal ratio is told by the flag alone.
+    expect(addedElement('Line', modelGroup('Line'), { idx: 'T1', tap: 1, trans: 1 })).toEqual({
+      kind: 'transformer',
+      idx: 'T1',
     });
     expect(addedElement('Line', modelGroup('Line'), { idx: 'T1', tap: 1.05 })).toEqual({
       kind: 'transformer',

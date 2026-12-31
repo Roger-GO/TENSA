@@ -10,6 +10,7 @@ import { andesClient, ProblemDetailsError } from '@/api/client';
 import type { AnalysisReadiness, RunAnalysisRequest } from '@/api/analysisTypes';
 import type { CaseEvent, TopologySummary } from '@/api/types';
 import { AnalysisPanel } from '@/components/analyses/AnalysisPanel';
+import { useEditJournalStore } from '@/store/editJournal';
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
@@ -659,7 +660,9 @@ describe('a run', () => {
     // It has started by now, and an edit made while it runs is after its case.
     await userEvent.click(runButton());
     expect(runStatus()).toHaveTextContent('Sienna: calculating');
-    useAnalysesStore.getState().markStale();
+    useEditJournalStore
+      .getState()
+      .record({ op: 'edit', model: 'PQ', idx: 'PQ_1', params: { p0: 1 } });
     answer({ routine: 'contingency', outcomes: [], comparisons: [] });
     await waitFor(() => expect(runButton()).toBeEnabled());
     expect(useAnalysesStore.getState().runs.contingency?.stale).toBe(true);

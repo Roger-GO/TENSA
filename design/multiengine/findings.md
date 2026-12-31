@@ -52,6 +52,17 @@ Size: S is a day or less, M a few days, L a week or more.
 | E44 | The note on old results does not name the change they are older than, and stays when the change is undone. | Results section | Name the change, and take the note away once the case is again what the results are of. | S |
 | E45 | A small system opens at a third of its size, with a note that it is too small to read. | Diagram | Lay a small system out wide, and open it at full size where it fits. | M |
 | E46 | Running several analyses again after a change takes one press each. | Results section | Run again everything that is older than the case. | S |
+| E47 | Building a feeder by hand, the forms ask in per unit of 100 MVA under short names (p0, q0, Vn), where the case holds MW, MVAr and kV. | Add element, drafts, Properties | Ask in the words and units of the TENSA case. Planned as unit page3. | L |
+| E48 | A line is known by its ohms per km and its length, and has to be worked out in per unit. | Add line | Take ohm/km and km, and show the per unit. Planned as page3. | M |
+| E49 | A new transformer starts with a tap of 1.05, which moves the voltage by 5 %. | Add transformer | Start at 1. Being fixed. | S |
+| E50 | Results list the key of an element (bus:3) and not the name it was given (Mill). | Every table of results | Show the name beside the key. Planned as page3. | M |
+| E51 | The diagram rearranges itself at each branch added, so the bus one was about to click has moved. | Diagram | Leave what has a place where it is. Planned as page3. | M |
+| E52 | Searching for "power flow" leaves the list scrolled past the analysis of that name. | Analysis tab | Go to the best match. Planned as page3. | S |
+| E53 | A system built from scratch stays "Blank system" after it is saved, and its file is a copy. | Save | Make the saved file the open case. Planned as page3. | M |
+| E54 | The suggestions for missing values are taken one column at a time, and the second column is out of sight, so a filled form still reads "Needs 2 values". | What an analysis needs | One button that takes every suggestion, and no column out of sight. Planned as page3. | S |
+| E55 | When one engine stops early the page still reads "agrees within the tolerances", without saying up to when. | Comparison of time-domain runs | Say up to which time the two were compared. Planned as page3. | S |
+| E56 | An outage that leaves the whole load without supply was listed as solved with no violations. | Contingency analysis | Done: the load and the buses each outage leaves without supply are in the table. A next step is to sort by them and to draw them on the diagram. | S |
+| E57 | A dispatch with no solution says "did not converge", and nothing says which limit stands in the way. | Optimal power flow | Name the limits that cannot all be kept, from the solution of the relaxed problem. | M |
 
 ## Faster
 
@@ -79,3 +90,4 @@ Size: S is a day or less, M a few days, L a week or more.
 | D3 | Unit commitment and the day in two stages leave shunt conductance and phase shifters out in Sienna. | Sienna | Add them to the network of the template, or say so before the run. | M |
 | D4 | Sienna has one row for two circuits between the same buses in its PTDF and LODF. | Network matrices | Split the row by the susceptance of each circuit. | S |
 | D5 | An IEEEST on anything but the rotor speed runs in ANDES and is refused in Sienna, whose stabiliser does not start from it or measures something else. | Dynamics | Report it to PowerSimulationsDynamics. | S |
+| D6 | ANDES by itself stops when some faults clear, and after others leaves a bus at zero volts and reports the run as solved. On IEEE 39 a fault of three cycles at bus 19 is enough. | Time domain | Done in TENSA: every step is checked and solved again. Report it to ANDES with the two cases of `test_faults_that_clear.py`. | S |

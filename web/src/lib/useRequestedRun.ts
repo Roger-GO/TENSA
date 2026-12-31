@@ -19,7 +19,7 @@ import { useRunModeStore } from '@/store/runMode';
 
 export function useRequestedRun(
   routines: readonly RunRoutine[],
-  start: (routine: RunRoutine) => void,
+  start: (routine: RunRoutine, again: boolean) => void,
 ): void {
   const request = useRunModeStore((s) => s.runRequest);
   // The handler of the render that is on screen: it reads the form as it stands.
@@ -27,9 +27,7 @@ export function useRequestedRun(
   const routinesKey = routines.join(',');
   useEffect(() => {
     if (request === null) return;
-    const routine = useRunModeStore
-      .getState()
-      .takeRunRequest(routinesKey.split(',') as RunRoutine[]);
-    if (routine !== null) startRef.current(routine);
+    const taken = useRunModeStore.getState().takeRunRequest(routinesKey.split(',') as RunRoutine[]);
+    if (taken !== null) startRef.current(taken.routine, taken.again);
   }, [request, routinesKey, startRef]);
 }

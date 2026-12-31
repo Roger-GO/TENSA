@@ -5,6 +5,7 @@ import { ProblemDetailsError } from '@/api/client';
 import type { ParamValue, TopologyParamMeta } from '@/api/types';
 import { announceEdit } from '@/lib/announceEdit';
 import { cn } from '@/lib/cn';
+import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 
 /**
@@ -33,6 +34,8 @@ export interface EditElementButtonProps {
   idx: string;
   meta: TopologyParamMeta;
   value: ParamValue;
+  /** Whether the case leaves the value out: `value` is then what an engine takes for it. */
+  notGiven?: boolean;
   /** Whether the surrounding state allows editing. */
   enabled: boolean;
   onUpdated?: (newValue: ParamValue) => void;
@@ -44,6 +47,7 @@ export function EditElementButton({
   idx,
   meta,
   value,
+  notGiven = false,
   enabled,
   onUpdated,
   className,
@@ -129,12 +133,18 @@ export function EditElementButton({
     );
   }
 
+  const isNotGiven = notGiven || (value === '' && meta.group === 'operation');
+
   if (!editing) {
     return (
       <span className={cn('group flex items-center gap-1', className)}>
-        <span className="text-foreground font-mono text-xs">
-          {value === '' && meta.group === 'operation' ? 'not given' : String(value)}
-        </span>
+        {isNotGiven ? (
+          <span className="text-muted-foreground font-mono text-xs" title={notGivenTitle(value)}>
+            {NOT_GIVEN}
+          </span>
+        ) : (
+          <span className="text-foreground font-mono text-xs">{String(value)}</span>
+        )}
         {meta.unit ? <span className="text-muted-foreground text-[10px]">{meta.unit}</span> : null}
         <button
           type="button"

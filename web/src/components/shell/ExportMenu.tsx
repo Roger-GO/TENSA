@@ -14,7 +14,7 @@
  * the dialog with ANDES's plain-text reports, is a Workspace command and is
  * listed here as well, under the HTML report: a report is something to take
  * out of the app, and this is the menu a first-time user opens to find one.
- * Export for another engine is a Workspace command too, and comes first here:
+ * Export the case (`lib/exportWording.ts`) is a Workspace command too, and comes first here:
  * the case itself is the first thing someone opens an Export menu for.
  *
  * Note on naming: there's an existing `<ExportMenu />` at

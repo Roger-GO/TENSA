@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
@@ -22,7 +22,9 @@ vi.mock('@/store/editJournal', async () => {
   return { ...actual, journalBeforeReload: () => kept.journal };
 });
 
+import { andesClient, TIMEOUTS } from '@/api/client';
 import { makeQueryClient } from '@/api/queries';
+import { replayEditsInto } from '@/api/restoreEdits';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { toast } from '@/lib/toast';
@@ -243,6 +245,19 @@ describe('useReopenAfterReload', () => {
     expect(hasUnsavedEdits()).toBe(true);
   });
 
+  it('reads again what was read of the case while its edits were on their way', async () => {
+    const client = new QueryClient();
+    // What each analysis still needs is asked for as the case opens, before every edit is back.
+    const session = parseSessionId('s-new');
+    client.setQueryData(['analyses', session, 'ieee14.raw 2'], { analyses: [] });
+    client.setQueryData(['analyses', parseSessionId('s-other'), 'ieee14.raw 2'], { analyses: [] });
+    await replayEditsInto(session, client, BUILD);
+    const stale = (id: string) =>
+      client.getQueryState(['analyses', parseSessionId(id), 'ieee14.raw 2'])?.isInvalidated;
+    expect(stale('s-new')).toBe(true);
+    expect(stale('s-other')).toBe(false);
+  });
+
   it('replays what it can of the edits an earlier version kept, and says what is left out', async () => {
     kept.journal = journal(BUILD, { incomplete: true });
     reloaded({ primaryPath: 'ieee14.raw', addfiles: [] });
@@ -276,6 +291,25 @@ describe('useReopenAfterReload', () => {
     expect(success).toHaveBeenCalledWith('Edits restored', {
       description: 'The page was reloaded. 3 changes replayed onto a new blank system.',
     });
+  });
+
+  it('starts a system built from scratch again on the frequency and the base it had', async () => {
+    kept.journal = journal(BUILD);
+    reloaded({ primaryPath: null, addfiles: [], blank: true, freqHz: 50, baseMva: 250 });
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(bodies['POST /api/sessions/s-new/blank']).toEqual({ freq_hz: 50, base_mva: 250 });
+    // And the next reload finds them again.
+    expect(useCaseStore.getState().selection).toMatchObject({ freqHz: 50, baseMva: 250 });
+    expect(readOpenCaseMark()).toMatchObject({ freqHz: 50, baseMva: 250 });
+  });
+
+  it('waits for the engine of the new session as long as a case load does', async () => {
+    const post = vi.spyOn(andesClient, 'post');
+    kept.journal = journal(BUILD);
+    reloaded(FROM_SCRATCH);
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    const blank = post.mock.calls.find(([path]) => path.endsWith('/blank'));
+    expect(blank?.[1]?.timeoutMs).toBe(TIMEOUTS.caseLoad);
   });
 
   it('leaves it to the case the user picked while the page waited for its session', async () => {

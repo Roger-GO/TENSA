@@ -18,7 +18,7 @@ import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology } from '@/api/queries';
+import { useCurrentTopology, useNotGiven } from '@/api/queries';
 import { useSldStore } from '@/store/sld';
 import { useCaseStore } from '@/store/case';
 import type { TopologyEntry } from '@/api/types';
@@ -27,6 +27,7 @@ import { isFiniteNumber } from '@/lib/finite';
 
 interface ShuntRow {
   rowId: string;
+  entry: TopologyEntry;
   idx: string;
   /** The ANDES model (`Shunt`, `ShuntTD`, `ShuntSw`). */
   kind: string;
@@ -81,6 +82,7 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const editing = useGridEditing(EDIT_TARGET);
+  const notGiven = useNotGiven();
 
   const rows = useMemo<ShuntRow[]>(() => {
     if (!topology) return [];
@@ -89,6 +91,7 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
       const idx = String(sh.idx);
       return {
         rowId: `shunt-${idx}`,
+        entry: sh,
         idx,
         kind: sh.kind,
         bus: paramString(sh, 'bus'),
@@ -118,6 +121,7 @@ export function ShuntsGrid({ className }: ShuntsGridProps) {
       filterable
       copyable
       editing={editing}
+      notGiven={(row, column) => notGiven(row.entry, column.edit?.param ?? column.key)}
       className={className}
     />
   );

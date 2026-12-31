@@ -90,10 +90,10 @@ def test_dc_outage_matches_hand_calculation(small_exchange: dict[str, Any]) -> N
         "max_loading_pct": pytest.approx(80.0, abs=1e-6),
         "max_loading_key": "branch:1-2-1",
         "v_min_pu": None, "v_min_key": None, "v_max_pu": None, "v_max_key": None,
-        "violations": 0,
+        "violations": 0, "load_lost_mw": 0.0, "buses_without_supply": 0,
     }
     assert answer["tables"]["violations"] == []
-    assert answer["summary"] == {"studied": 1, "with_violations": 0, "not_solved": 0}
+    assert answer["summary"] == {"studied": 1, "with_violations": 0, "not_solved": 0, "with_load_lost": 0}
 
 
 def test_islands_unrated_and_out_of_service_branches(small_exchange: dict[str, Any]) -> None:

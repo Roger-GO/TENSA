@@ -10,25 +10,30 @@ import { queryKeys } from './queries';
 import { replayJournal, retryWhileBusy } from './replayJournal';
 import type { ReplayOutcome } from './replayJournal';
 import type { BlankSystemResponse, SessionId } from './types';
+import { blankBody, baseOf } from '@/lib/blankSystem';
 import { useCaseStore } from '@/store/case';
+import type { CaseSelection } from '@/store/case';
 import { isWorkOp, useEditJournalStore, withoutKeeping } from '@/store/editJournal';
 import type { JournalEntry } from '@/store/editJournal';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { toast } from '@/lib/toast';
 
 /**
- * ``POST /sessions/{id}/blank`` into the replacement session, seeding the topology
- * cache with the empty system the way the New system button does. Throws when the
- * substrate refuses.
+ * ``POST /sessions/{id}/blank`` into the replacement session, with the frequency and the
+ * base power ``held`` (the open case, or the mark of it) says the system was started with,
+ * seeding the topology cache with the empty system the way the New system button does.
+ * Throws when the substrate refuses.
  */
 export async function recreateBlankSystem(
   sessionId: SessionId,
   queryClient: QueryClient,
+  held: Pick<CaseSelection, 'freqHz' | 'baseMva'>,
 ): Promise<void> {
   const response = await retryWhileBusy(() =>
     andesClient.post<BlankSystemResponse>(`/sessions/${encodeURIComponent(sessionId)}/blank`, {
-      body: {},
-      timeoutMs: TIMEOUTS.workspace,
+      body: blankBody(baseOf(held)),
+      // The first request of a new session waits for its engine to start.
+      timeoutMs: TIMEOUTS.caseLoad,
     }),
   );
   queryClient.setQueryData(queryKeys.topology(sessionId), response.topology);
@@ -39,7 +44,7 @@ export async function recreateBlankSystem(
  * Replay ``entries`` into the replacement session, then bring the client in line
  * with what the session now holds: the journal is cut back to the entries that
  * were applied (a refused one ends the replay, and later entries would build on a
- * session that lacks it), and the topology is read again.
+ * session that lacks it), and what the page has read of the session is read again.
  *
  * A replay that ends without an answer (the connection, a timeout, a page that
  * is going away) was not refused. The page goes on with what was applied, and
@@ -57,7 +62,11 @@ export async function replayEditsInto(
     if (outcome.error instanceof ProblemDetailsError) cut();
     else withoutKeeping(cut);
   }
-  void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
+  // What was read of the session while the edits were on their way (the topology, what each
+  // analysis still needs) is of a case that had only some of them.
+  void queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey.includes(sessionId),
+  });
   return outcome;
 }
 

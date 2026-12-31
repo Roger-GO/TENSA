@@ -629,7 +629,7 @@ export function useSessionRecovery(): void {
           let recreated = journal.replayable;
           if (recreated) {
             try {
-              await recreateBlankSystem(sessionId, queryClient);
+              await recreateBlankSystem(sessionId, queryClient, caseSelection);
             } catch {
               recreated = false;
             }

@@ -103,7 +103,7 @@ test('rate a line in its table, run PF, the loading is judged against the rating
   await expect(rating).toHaveText('1000');
   await page.getByTestId('results-drawer-tab-pf').click();
   const stale = page.getByTestId('stale-results-pflow');
-  await expect(stale).toContainText('Results of the case before your last change');
+  await expect(stale).toContainText('Results of the case before you changed rate_a of Line_1');
   await page.getByTestId('stale-results-run-pflow').click();
   await expect(stale).toBeHidden({ timeout: 90_000 });
   await expect(rating).toHaveText('1000');

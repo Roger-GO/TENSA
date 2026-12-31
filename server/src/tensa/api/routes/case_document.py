@@ -1,8 +1,8 @@
 """The neutral case document of a session's case: ``GET /sessions/{id}/case/neutral``.
 
 The document of section 5 of ``design/multiengine/spec.md``: what the system
-is, in terms that belong to TENSA, the same for every engine. There is no web
-surface for it yet; one comes with the editing unit of Phase 8.
+is, in terms that belong to TENSA, the same for every engine. The tables
+and the Inspector of the page read it for the values the case does not give.
 """
 
 from __future__ import annotations
@@ -36,11 +36,7 @@ def _manager(request: Request) -> SessionManager:
 @router.get(
     "/sessions/{session_id}/case/neutral",
     openapi_extra={
-        "x-tensa-gui-location": "none",
-        "x-tensa-parity-deferred": (
-            "no web surface reads the case document yet; the Phase 8 editing "
-            "unit that builds a session from one adds it"
-        ),
+        "x-tensa-gui-location": "data-grid",
     },
     operation_id="getCaseDocument",
     summary="The loaded case in the engine-neutral form of section 5.",

@@ -129,7 +129,7 @@ for (const study of STUDIES) {
     await expect(page.getByTestId('run-pflow-button')).toHaveText('Run PF', { timeout: 60_000 });
     await setLoad(page, cellId, String(first));
     const stale = page.getByTestId('stale-results-pflow');
-    await expect(stale).toContainText('Results of the case before your last change');
+    await expect(stale).toContainText('Results of the case before you changed p0 of');
     await page.getByTestId('stale-results-run-pflow').click();
     await expect(stale).toBeHidden({ timeout: 60_000 });
     expect(await p0()).toBeCloseTo(first!, 9);
@@ -139,7 +139,7 @@ for (const study of STUDIES) {
     await runTds(page);
     await setLoad(page, cellId, String(second));
     await expect(page.getByTestId('stale-results-tds')).toContainText(
-      'Results of the case before your last change',
+      'Results of the case before you changed p0 of',
     );
     await scheduleFault(page, study.faults[1], '1', '1.05');
     await runTds(page);

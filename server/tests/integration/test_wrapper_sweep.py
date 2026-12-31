@@ -42,12 +42,13 @@ def _wrapper_with_snapshot(tmp_path: Path, specs: list[FaultSpec], name: str) ->
 
 
 def _count_andes_work(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    """Count ``andes.load`` calls and ``PFlow.run`` solves from here on."""
-    import andes
+    """Count the Systems built from a case and the ``PFlow.run`` solves from here on."""
     from andes.routines.pflow import PFlow
 
+    from tensa.engines.andes import build
+
     counts = {"loads": 0, "pflow_runs": 0}
-    real_load = andes.load
+    real_load = build.build_system
     real_run = PFlow.run
 
     def _load(*args: Any, **kwargs: Any) -> Any:
@@ -58,7 +59,7 @@ def _count_andes_work(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
         counts["pflow_runs"] += 1
         return real_run(self, *args, **kwargs)
 
-    monkeypatch.setattr(andes, "load", _load)
+    monkeypatch.setattr(build, "build_system", _load)
     monkeypatch.setattr(PFlow, "run", _run)
     return counts
 

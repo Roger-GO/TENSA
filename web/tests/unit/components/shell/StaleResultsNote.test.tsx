@@ -1,7 +1,7 @@
 /**
- * The one line over a result of the case before its last change: it is there after any
- * change and for every kind of result, goes with the next run of that routine and of no
- * other, takes nothing away from the result, and its button starts that routine.
+ * The one line over a result of the case before a change: it is there after any change and
+ * for every kind of result, names the change, goes with the next run of that routine and of
+ * no other and with an undo of the change, takes nothing away from the result, and its button starts that routine.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -21,7 +21,6 @@ import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import type { ResultRoutine } from '@/store/staleResults';
 
-const TEXT = 'Results of the case before your last change';
 const EDIT: JournalOp = { op: 'edit', model: 'PQ', idx: 'PQ_1', params: { p0: 1 } };
 
 const solved = () =>
@@ -90,20 +89,35 @@ describe('<StaleResultsNote />', () => {
     for (const routine of ROUTINES) expect(note(routine), routine).toBeNull();
   });
 
-  it.each<[string, JournalOp]>([
-    ['an edit', EDIT],
-    ['an element added', { op: 'add', model: 'Bus', params: { idx: 9, Vn: 110 } }],
-    ['an undo', { op: 'undo' }],
-    ['going back to the file', { op: 'reload' }],
-  ])('is over every result after %s', (_name, op) => {
+  it.each<[string, JournalOp, string]>([
+    ['an edit', EDIT, 'you changed p0 of PQ_1'],
+    [
+      'an element added',
+      { op: 'add', model: 'Bus', params: { idx: 9, Vn: 110 } },
+      'you added Bus 9',
+    ],
+    ['an undo', { op: 'undo' }, 'your last change'],
+    ['going back to the file', { op: 'reload' }, 'your last change'],
+  ])('is over every result after %s', (_name, op, words) => {
     act(() => ROUTINES.forEach((routine) => PRODUCE[routine]()));
     renderAll();
     change(op);
-    for (const routine of ROUTINES) expect(note(routine), routine).toHaveTextContent(TEXT);
+    for (const routine of ROUTINES)
+      expect(note(routine), routine).toHaveTextContent(`Results of the case before ${words}`);
     // The results themselves are where they were.
     expect(usePflowStore.getState().lastRun).not.toBeNull();
     expect(useAnalyzeStore.getState().eigResult).not.toBeNull();
     expect(useRunsStore.getState().activeRunId).not.toBeNull();
+  });
+
+  it('goes when the change is undone, and is back when it is made again', () => {
+    act(() => ROUTINES.forEach((routine) => PRODUCE[routine]()));
+    renderAll();
+    change();
+    change({ op: 'undo' });
+    for (const routine of ROUTINES) expect(note(routine), routine).toBeNull();
+    change({ op: 'redo' });
+    for (const routine of ROUTINES) expect(note(routine), routine).not.toBeNull();
   });
 
   it.each(ROUTINES)('goes with the next result of %s, and stays over the others', (routine) => {

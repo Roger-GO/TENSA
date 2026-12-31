@@ -2,7 +2,7 @@
  * AddElementPanel — slide-over for adding new topology elements.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -145,6 +145,57 @@ describe('<AddElementPanel />', () => {
     expect(screen.getByTestId('field-name')).toBeInTheDocument();
     // Optional field is collapsed under "More parameters".
     expect(screen.getByTestId('form-advanced-disclosure')).toBeInTheDocument();
+  });
+
+  it('goes by the transformer that was picked, and selects it as one when it is added', async () => {
+    const user = userEvent.setup();
+    const buses = ['1', '2'].map((idx) => ({
+      idx,
+      name: `BUS${idx}`,
+      kind: 'Bus',
+      params: { Vn: 110 },
+    }));
+    MOCK_TOPOLOGY = { ...MOCK_TOPOLOGY!, buses };
+    postResult = () =>
+      Promise.resolve({ element: { idx: 'Line_1', name: 'Line_1', kind: 'Line', params: {} } });
+    useCaseStore.setState({
+      addPanelOpen: true,
+      addPanelKind: 'Transformer2W',
+      selectedElement: { kind: 'bus', idx: '1' },
+    });
+    render(withQueryClient(<AddElementPanel />));
+    const form = await screen.findByTestId('element-form-Line');
+    expect(within(form).getByTestId('element-form-title')).toHaveTextContent('Transformer (2W)');
+    expect(screen.getByTestId('field-help-x')).toHaveTextContent('0.05 to 0.15 on the rating');
+    await user.selectOptions(
+      within(screen.getByTestId('field-bus1')).getByTestId('bus-idx-select'),
+      '1',
+    );
+    await user.selectOptions(
+      within(screen.getByTestId('field-bus2')).getByTestId('bus-idx-select'),
+      '2',
+    );
+    for (const [name, value] of [
+      ['r', '0.005'],
+      ['x', '0.1'],
+    ] as const) {
+      const input = screen.getByTestId(`field-${name}`).querySelector('input')!;
+      await user.clear(input);
+      await user.type(input, value);
+    }
+    await user.click(screen.getByRole('button', { name: 'Add Transformer (2W)' }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalled());
+    expect(postSpy.mock.calls[0]?.[1]).toMatchObject({
+      model: 'Line',
+      params: { tap: 1, trans: 1, bus1: '1', bus2: '2' },
+    });
+    await waitFor(() =>
+      expect(useCaseStore.getState().selectedElement).toMatchObject({ kind: 'transformer' }),
+    );
+    // Between the same buses, a line has the help of a line.
+    act(() => useCaseStore.getState().setAddPanelKind('Line'));
+    expect(screen.getByTestId('element-form-title')).toHaveTextContent('Line');
+    expect(screen.getByTestId('field-help-x')).toHaveTextContent('IEEE 14');
   });
 
   it('submits the Bus form happy path', async () => {

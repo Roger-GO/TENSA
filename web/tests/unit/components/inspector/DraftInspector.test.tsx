@@ -222,7 +222,7 @@ describe('<DraftInspector />', () => {
     );
   });
 
-  it('sends what the kind itself sets with the add: a transformer keeps its tap', async () => {
+  it('sends what the kind itself sets with the add: a transformer is marked as one', async () => {
     const user = userEvent.setup();
     renderDraft([
       {
@@ -232,11 +232,15 @@ describe('<DraftInspector />', () => {
         values: { name: 'T9', bus1: '1', bus2: '2', r: '0', x: '0.1' },
       },
     ]);
+    // The form goes by what was picked and not by the model it is sent as.
+    expect(screen.getByTestId('element-form-title')).toHaveTextContent('Transformer (2W)');
+    expect(screen.getByTestId('field-help-x')).toHaveTextContent('0.05 to 0.15 on the rating');
+    expect(screen.getByTestId('field-help-r')).not.toHaveTextContent('lines');
     await user.click(screen.getByRole('button', { name: 'Add to system' }));
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]?.[1]).toMatchObject({
       model: 'Line',
-      params: { tap: 1.05, bus1: '1', bus2: '2' },
+      params: { tap: 1, trans: 1, bus1: '1', bus2: '2' },
     });
     // A line is drawn between its buses: there is no place to hand on.
     await waitFor(() => expect(screen.getByTestId('gone')).toBeInTheDocument());

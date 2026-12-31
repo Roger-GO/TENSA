@@ -42,6 +42,7 @@ import { WorkspaceDropTarget } from '@/components/shell/WorkspaceDropTarget';
 import '@/store';
 import { useCaseStore } from '@/store/case';
 import { useReloadedCaseStore } from '@/store/reloadedCase';
+import { useRerunStore } from '@/store/rerun';
 import { startResultsPersistence } from '@/store/resultsPersistence';
 import { useSnapshotStore } from '@/store/snapshot';
 import { useExampleCasesStore } from '@/store/exampleCases';
@@ -64,6 +65,7 @@ const AddElementPanel = lazyNamed(
   'AddElementPanel',
   'overlay',
 );
+const RerunHost = lazyNamed(() => import('@/components/shell/RerunHost'), 'RerunHost', 'overlay');
 const SaveSnapshotDialog = lazyNamed(
   () => import('@/components/snapshot/SaveSnapshotDialog'),
   'SaveSnapshotDialog',
@@ -316,6 +318,17 @@ function SnapshotDialogs() {
   );
 }
 
+/** What works off "Run all again", fetched the first time it is pressed. */
+function RunAllAgainHost() {
+  const running = useRerunStore((s) => s.items.length > 0);
+  const stop = useRerunStore((s) => s.stop);
+  return (
+    <LazyMount when={running} onLoadFailed={stop}>
+      <RerunHost />
+    </LazyMount>
+  );
+}
+
 /**
  * The Example cases dialog, opened from the Project tab, the empty states and the
  * command palette through its store flag. Fetched and mounted the first time it is
@@ -452,6 +465,7 @@ export function App() {
                   unreachable). Mount them at the app root so the actions work. */}
               <SnapshotDialogs />
               <ExampleCasesHost />
+              <RunAllAgainHost />
               <YbusDialogHost />
               <NetworkMatrixHost />
               <ModelDocHost />

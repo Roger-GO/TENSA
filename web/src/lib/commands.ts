@@ -94,6 +94,7 @@ import { useSaveOpenCase } from '@/lib/useSaveOpenCase';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { engineHasOp } from '@/lib/engines';
 import { hasDynamicModels, type RunRoutine } from '@/lib/useRunReadiness';
+import { EXPORT_CASE_COMMAND, EXPORT_CASE_WHAT } from '@/lib/exportWording';
 import { FIGURE_FOR_A_PAPER } from '@/lib/figureWording';
 import { TIDY_KEEP_RULE } from '@/lib/tidyWording';
 
@@ -492,11 +493,19 @@ function useCommandSets(): CommandSets {
       },
       {
         id: 'workspace.export-case',
-        label: 'Export for another engine…',
-        description:
-          'Writes the open case into the workspace in a format another engine reads, and lists anything that format leaves out.',
+        label: EXPORT_CASE_COMMAND,
+        description: EXPORT_CASE_WHAT,
         group: 'workspace',
-        keywords: ['export', 'engine', 'psse', 'matpower', 'pandapower', 'veragrid', 'case'],
+        keywords: [
+          'export',
+          'engine',
+          'psse',
+          'matpower',
+          'pandapower',
+          'veragrid',
+          'workbook',
+          'file',
+        ],
         action: () => __requestPaletteDialog('export-case'),
         when: () => sessionId !== null && topology !== null,
       },

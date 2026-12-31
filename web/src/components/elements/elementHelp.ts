@@ -39,6 +39,8 @@ export interface ElementHelp {
 export interface ElementHelpContext {
   /** The system MVA base (`TopologySummary.base_mva`), when the case gives one. */
   baseMva: number | null;
+  /** The ``Line`` that is added is a transformer. */
+  transformer?: boolean;
 }
 
 /** "100 MVA" for a base the case gives; nothing for one it does not. */
@@ -153,10 +155,30 @@ function loadHelp(context: ElementHelpContext): ElementHelp {
  * (`_inject_line_voltage_base`), so what is typed is on the system base; a
  * rating that is typed is the base of the impedance, as on a nameplate, and the
  * form says what each value is on the system base (`branchBaseEquivalent`). The orders of magnitude are those of the
- * lines of the bundled IEEE 14 case, which is on a 100 MVA base.
+ * lines of the bundled IEEE 14 case, which is on a 100 MVA base, and for a transformer
+ * those of a nameplate.
  */
 function lineHelp(context: ElementHelpContext): ElementHelp {
   const base = baseText(context.baseMva);
+  if (context.transformer === true) {
+    return {
+      note: [],
+      fields: {
+        r: `Series resistance, per unit on the rating Sn and Vn1 of this transformer, which are the system base${base} and the rated voltage of bus1 unless you set them under More parameters. Usually a tenth of x or less.`,
+        x: 'Leakage reactance, on the same base. Typically 0.05 to 0.15 on the rating of the transformer itself, so set Sn to that rating when the value is from its nameplate.',
+        b: 'Magnetising susceptance, on the same base. Usually left at 0.',
+        tap: 'Turns ratio off the nominal one: 1 is the nominal ratio.',
+        phi: 'Phase shift. 0 for a transformer that shifts none.',
+        rate_a:
+          'Long-term rating in MVA, which the loading of the transformer is read against. Left empty or 0, it is not checked for overload.',
+        u: 'In service: 1. Set 0 to take the transformer out without deleting it.',
+        trans: 'Marks the branch as a transformer: 1.',
+        Sn: `The MVA base of r, x and b: the nameplate rating of the transformer. Left empty: the system base${base}.`,
+        Vn1: 'Rated voltage of the winding on bus1, the voltage base of r, x and b. Left empty: the rated voltage of bus1.',
+        Vn2: 'Rated voltage of the winding on bus2. Left empty: the rated voltage of bus2.',
+      },
+    };
+  }
   return {
     note: [],
     fields: {
