@@ -26,7 +26,7 @@ import { useSessionStore } from '@/store/session';
 import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
 import { useRunEngine } from '@/lib/chosenEngines';
 import { engineLoadModels, engineTakesTdsField, type TdsField } from '@/lib/engines';
-import type { TdsLoadModel } from '@/lib/engines';
+import { LOAD_MODEL_CHOICES } from '@/lib/loadModel';
 
 /**
  * TdsConfigPanel — compact form for the TDS run parameters.
@@ -88,22 +88,6 @@ const VAR_GROUP_HINTS: Record<TdsVarGroup, string> = {
   gen_power: 'Electrical real + reactive power (MW / MVAr) per synchronous generator.',
   line_flow: 'Real + reactive flow (MW / MVAr) per line. Opt-in for flow studies.',
   load_pq: 'Real + reactive consumption (MW / MVAr) per PQ load.',
-};
-
-/** The wording of one load model choice, by value. */
-const LOAD_MODEL_WORDING: Record<TdsLoadModel, { label: string; hint: string }> = {
-  impedance: {
-    label: 'Constant impedance',
-    hint: "Loads draw power as fixed impedances. The server's default.",
-  },
-  power: {
-    label: 'Constant power',
-    hint: 'Loads draw fixed real and reactive power.',
-  },
-  'as-case': {
-    label: 'As the case defines',
-    hint: 'Each load keeps the model the case gives it.',
-  },
 };
 
 const INTEGRATOR_OPTIONS: ReadonlyArray<{
@@ -374,39 +358,13 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
       {takesLoadModel ? (
         <fieldset className="flex flex-col gap-1.5" data-testid="tds-config-load-model">
           <legend className="text-muted-foreground text-xs font-medium">Load model</legend>
-          <label
-            htmlFor="tds-config-load-model-default"
-            className={cn(
-              'flex items-start gap-2',
-              'cursor-pointer rounded px-1 py-1',
-              'hover:bg-muted/40 transition-colors',
-            )}
-          >
-            <input
-              id="tds-config-load-model-default"
-              data-testid="tds-config-load-model-default"
-              type="radio"
-              name="tds-config-load-model"
-              checked={tdsLoadModel === null}
-              onChange={() => setTdsLoadModel(null)}
-              className={cn(
-                'border-border mt-0.5 h-3.5 w-3.5 border',
-                'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
-              )}
-            />
-            <span className="flex flex-col">
-              <span className="text-foreground text-xs">Server default</span>
-              <span className="text-muted-foreground text-[10px] leading-snug">
-                Send no load model; the run uses the server's choice (constant impedance).
-              </span>
-            </span>
-          </label>
-          {loadModels.map((value) => {
-            const id = `tds-config-load-model-${value}`;
-            const wording = LOAD_MODEL_WORDING[value];
+          {LOAD_MODEL_CHOICES.filter(
+            ({ value }) => value === null || loadModels.includes(value),
+          ).map(({ value, label, hint }) => {
+            const id = `tds-config-load-model-${value ?? 'as-case'}`;
             return (
               <label
-                key={value}
+                key={id}
                 htmlFor={id}
                 className={cn(
                   'flex items-start gap-2',
@@ -419,7 +377,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                   data-testid={id}
                   type="radio"
                   name="tds-config-load-model"
-                  checked={tdsLoadModel === value}
+                  checked={(tdsLoadModel === 'as-case' ? null : tdsLoadModel) === value}
                   onChange={() => setTdsLoadModel(value)}
                   className={cn(
                     'border-border mt-0.5 h-3.5 w-3.5 border',
@@ -427,10 +385,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                   )}
                 />
                 <span className="flex flex-col">
-                  <span className="text-foreground text-xs">{wording.label}</span>
-                  <span className="text-muted-foreground text-[10px] leading-snug">
-                    {wording.hint}
-                  </span>
+                  <span className="text-foreground text-xs">{label}</span>
+                  <span className="text-muted-foreground text-[10px] leading-snug">{hint}</span>
                 </span>
               </label>
             );

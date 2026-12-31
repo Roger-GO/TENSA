@@ -1339,7 +1339,9 @@ describe('<AnalyzePanel /> eigenvalue notes and load model', () => {
       load_model: 'power',
     } as EigResult);
     render(withQueryClient(<AnalyzePanel />));
-    expect(screen.getByTestId('eig-result-load-model')).toHaveTextContent('Load model: power');
+    expect(screen.getByTestId('eig-result-load-model')).toHaveTextContent(
+      'Load model: Constant power',
+    );
     expect(screen.getByTestId('eig-result-note-0')).toHaveTextContent(
       'PSID calls the validation of its small-signal results work in progress.',
     );

@@ -45,6 +45,7 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { useRunEngine } from '@/lib/chosenEngines';
 import { enginesWithOp, takenLoadModel } from '@/lib/engines';
+import { loadModelLabel } from '@/lib/loadModel';
 import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
 import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { RUN_WORDS, RUNNING } from '@/lib/runWords';
@@ -325,7 +326,7 @@ export function EigResults({ className }: { className?: string }) {
               data-testid="eig-result-load-model"
               className="text-muted-foreground text-[10px] leading-snug"
             >
-              Load model: {eigDynamics.load_model}
+              Load model: {loadModelLabel(eigDynamics.load_model!)}
             </span>
           ) : null}
           {(eigDynamics.notes ?? []).map((note, i) => (
