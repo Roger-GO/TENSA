@@ -129,6 +129,34 @@ describe('reloaded case store', () => {
     expect(closed !== null && isOnFile(closed)).toBe(false);
   });
 
+  it('keeps the frequency and the base a system built from scratch was started with', async () => {
+    const started = {
+      primaryPath: null,
+      addfiles: [] as [],
+      blank: true,
+      freqHz: 50,
+      baseMva: 250,
+    };
+    const { readOpenCaseMark, useReloadedCaseStore } = await import('@/store/reloadedCase');
+    useReloadedCaseStore.getState().follow(started);
+    expect(mark()).toEqual(started);
+    expect(readOpenCaseMark()).toEqual(started);
+  });
+
+  it.each([
+    { freqHz: 0, baseMva: 100 },
+    { freqHz: 50, baseMva: -1 },
+    { freqHz: '50', baseMva: 100 },
+    { freqHz: 50 },
+  ])('reads a mark with no usable base (%j) as one without', async (held) => {
+    window.sessionStorage.setItem(
+      KEY,
+      JSON.stringify({ primaryPath: null, addfiles: [], blank: true, ...held }),
+    );
+    const { readOpenCaseMark } = await import('@/store/reloadedCase');
+    expect(readOpenCaseMark()).toEqual({ primaryPath: null, addfiles: [], blank: true });
+  });
+
   it('keeps what the tab holds for a system built from scratch only for that system', async () => {
     // The drafts of such a system are kept in the tab for a reload of it.
     const BLANK_DRAFTS = 'tensa:sld-drafts-blank-v1';

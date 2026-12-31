@@ -185,6 +185,14 @@ describe('useSessionRecovery rebuilds edits from the journal', () => {
     expect(useCaseStore.getState().selection).toBe(BLANK_CASE);
   });
 
+  it('recreates it on the frequency and the base it was started with', async () => {
+    useCaseStore.setState({ selection: { ...BLANK_CASE, freqHz: 50, baseMva: 250 } });
+    record({ op: 'add', model: 'Bus', params: { idx: 1, Vn: 110 } });
+    recover();
+    await recovered();
+    expect(bodies['POST /api/sessions/sess-new/blank']).toEqual({ freq_hz: 50, base_mva: 250 });
+  });
+
   it('recreates an empty blank system without a word', async () => {
     useCaseStore.setState({ selection: BLANK_CASE });
 

@@ -30,6 +30,13 @@ export interface CaseSelection {
    * instead of a filename and reword "Change case" to "Discard system".
    */
   blank?: boolean;
+  /**
+   * The frequency (Hz) and the base power (MVA) a system built here was started with
+   * (`lib/blankSystem.ts`): what it is started with again after a reload of the page or a
+   * lost session, since the edits replayed into it are per unit on that base.
+   */
+  freqHz?: number;
+  baseMva?: number;
 }
 
 /**

@@ -47,6 +47,7 @@ import { isBusyRefusal, RELOAD_RETRY_DELAYS_MS, retryWhileBusy } from './replayJ
 import { recreateBlankSystem, replayEditsInto, reportReplay } from './restoreEdits';
 import { parseWorkspacePath } from './types';
 import type { WorkspacePath } from './types';
+import { baseOf, blankSelection } from '@/lib/blankSystem';
 import { describeError } from '@/lib/describeError';
 import { DEFAULT_ENGINE, engineLabel } from '@/lib/engines';
 import { pageIsLeaving } from '@/lib/pageLeaving';
@@ -184,7 +185,7 @@ export function useReopenAfterReload(): void {
     void (async () => {
       if (!isOnFile(closed)) {
         try {
-          await recreateBlankSystem(sessionId, queryClient);
+          await recreateBlankSystem(sessionId, queryClient, closed);
         } catch (err) {
           // Ended by the page going away: what the tab keeps is for the next page.
           if (pageIsLeaving()) return;
@@ -196,7 +197,7 @@ export function useReopenAfterReload(): void {
           return;
         }
         // Opening it resets the journal (a new selection), so the edits go in after.
-        useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
+        useCaseStore.getState().setCase(blankSelection(baseOf(closed)));
         // The disturbances too: they are of the system before, and it comes back but for `lost`.
         if (!lost) useDisturbanceStore.getState().restoreAfterReload();
         if (lost) {
