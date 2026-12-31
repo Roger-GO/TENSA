@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
+
 
 class UcOverrideSchema(BaseModel):
     """What the request adds to one generator, beyond the case file."""
@@ -35,7 +37,7 @@ class UcOverrideSchema(BaseModel):
     )
 
 
-class UcRequest(BaseModel):
+class UcRequest(RunsInAnEngine):
     """The body of ``POST /sessions/{id}/uc``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -130,11 +132,10 @@ class UcSlackSchema(BaseModel):
     value: float = Field(description="The slack's value, in MW.")
 
 
-class UcResponse(BaseModel):
-    """The result of a unit commitment of a Sienna session."""
+class UcResponse(RanInAnEngine):
+    """The result of a unit commitment."""
 
     status: str = Field(description="completed when the commitment solved.")
-    engine: str = Field(description="The engine that ran the commitment: sienna.")
     network_model: str = Field(description="The network model the commitment used.")
     horizon_h: int = Field(description="The horizon, in hours.")
     resolution_min: int = Field(description="The period length, in minutes.")

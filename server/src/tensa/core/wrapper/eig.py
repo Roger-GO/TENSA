@@ -6,7 +6,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_edits import is_beyond
-from tensa.core.edit_log import EditOp, device_position
+from tensa.core.edit_log import EditOp
 from tensa.core.eig_math import (
     _AXIS_NOISE as _AXIS_NOISE,
 )
@@ -31,9 +31,9 @@ from tensa.core.errors import EigComputationError, EigPrerequisiteError, Element
 from tensa.core.klu_pattern import factorise_new_patterns
 from tensa.core.pflow_options import pflow_options_applied
 from tensa.core.wrapper.base import _sanitize_message
-from tensa.core.wrapper.case import CaseMixin
 from tensa.core.wrapper.load_model import LoadModelMixin
 from tensa.core.wrapper.pflow import solve_pflow
+from tensa.engines.andes.references import device_position
 from tensa.engines.andes.stand_ins import STAND_INS
 from tensa.engines.language import kinds
 
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from tensa.core.pflow_options import PflowSettings
 
 
-class EigMixin(LoadModelMixin, CaseMixin):
+class EigMixin(LoadModelMixin):
     """Eigenvalue analysis: the run, one mode's participation, the state matrix,
     and a sweep of one parameter (root loci data)."""
 
@@ -127,8 +127,8 @@ class EigMixin(LoadModelMixin, CaseMixin):
           ``mode_idx`` is out of range OR EIG has not been run yet
           (``EIG.pfactors`` would be ``None``).
         """
-        ss = self._require_loaded()
-        pfactors = getattr(ss.EIG, "pfactors", None)
+        ss = self._as_it_was_run("eigenvalue analysis")
+        pfactors = None if ss is None else getattr(ss.EIG, "pfactors", None)
         if pfactors is None:
             raise EigPrerequisiteError(
                 "EIG has not been run on this session; run /eig first"
@@ -291,7 +291,9 @@ class EigMixin(LoadModelMixin, CaseMixin):
         if key is None:  # one ANDES adds by itself, such as the frequency measurement of a bus
             raise EigComputationError(f"{model} {idx!r} is ANDES's own and not an element of the case")
         own = self.held.handles[key][1]
-        fresh = self._build_system([*self._edit_log, EditOp(model=model, idx=own, params={param: value})])
+        fresh = self._build_system(
+            self._held_after([*self._edit_log, EditOp(model=model, idx=own, params={param: value})])
+        )
         factorise_new_patterns()
         if not fresh.setup():
             raise EigComputationError("the system did not set up")
@@ -323,9 +325,9 @@ class EigMixin(LoadModelMixin, CaseMixin):
         surface a 409 with the same recovery message as the per-mode
         participation route).
         """
-        ss = self._require_loaded()
-        As = getattr(ss.EIG, "As", None)
-        mu = getattr(ss.EIG, "mu", None)
+        ss = self._as_it_was_run("eigenvalue analysis")
+        eig = None if ss is None else ss.EIG
+        As, mu = getattr(eig, "As", None), getattr(eig, "mu", None)
         if As is None or mu is None:
             raise EigPrerequisiteError(
                 "EIG has not been run on this session; run /eig first"

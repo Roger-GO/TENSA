@@ -11,9 +11,10 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from tensa.api._run_as_job import _run_as_job
+from tensa.api.calculation import calculate, payload_dict
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     AlterableParamsResponse,
@@ -22,6 +23,7 @@ from tensa.api.schemas import (
     TopologyEntry,
     TopologySummary,
 )
+from tensa.api.schemas.engine_choice import EngineQuery, RanInAnEngine
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -35,7 +37,7 @@ from tensa.security.paths import (
 router = APIRouter()
 
 
-class ConnectivityResponse(BaseModel):
+class ConnectivityResponse(RanInAnEngine):
     """Wire shape of ``GET /sessions/{id}/connectivity``.
 
     Mirrors :class:`tensa.core.connectivity_result.ConnectivityResult`
@@ -354,6 +356,7 @@ async def reload_case(
 async def get_connectivity(
     session_id: str,
     request: Request,
+    engine: EngineQuery = None,
 ) -> ConnectivityResponse:
     """Run :meth:`ss.connectivity` on the loaded System and return the
     island summary.
@@ -369,26 +372,13 @@ async def get_connectivity(
     ``run_eig`` behaviour). A ``SetupFailedError`` from the wrapper
     surfaces as 422.
     """
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(session_id, "compute_connectivity", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "compute_connectivity", engine=engine)
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
-
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-dict payload for compute_connectivity: "
-                f"{type(payload).__name__}"
-            ),
-        )
+    payload = payload_dict(ran, "compute_connectivity")
     return ConnectivityResponse(
+        engine=ran.engine,
         island_count=int(payload.get("island_count", 0)),
         islands=[
             [str(idx) for idx in island]

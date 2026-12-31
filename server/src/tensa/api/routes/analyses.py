@@ -76,7 +76,6 @@ from tensa.engines.distributed_slack import island_of_each
 from tensa.engines.language.fill import FIELDS
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.needs import Missing, Place
-from tensa.engines.ops import ENGINE_OPS
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.routines import (
     AREA_OPTIONS,
@@ -313,21 +312,15 @@ async def list_analyses(
         known_routine(routine)
     manager = _manager(request)
     document = await case_document_of(manager, session_id)
-    return await asyncio.to_thread(
-        listing_of, document, manager.engine_of(session_id), routine
-    )
+    return await asyncio.to_thread(listing_of, document, routine)
 
 
-def listing_of(document: CaseDocument, engine: str, routine: str | None) -> AnalysisListResponse:
-    """The listing of a case that is open in ``engine``: every analysis, or one with its places."""
+def listing_of(document: CaseDocument, routine: str | None) -> AnalysisListResponse:
+    """The listing of an open case: every analysis, or one with its places."""
     states = {row.routine: row for row in readiness(document)}
-    can_fill = "fill_values" in ENGINE_OPS[engine]
     return AnalysisListResponse(
-        can_fill=can_fill,
-        can_fill_reason=None
-        if can_fill
-        else "Values cannot be filled into a case that was opened in Sienna. Open its file in a "
-        "session of ANDES: every engine runs from there.",
+        can_fill=True,
+        can_fill_reason=None,
         analyses=[
             _listing(item, document, states[item.routine], places=routine is not None)
             for item in ANALYSES
@@ -676,18 +669,18 @@ STOP_GRACE_SECONDS: Final = 8.0
 
 
 async def _stop_sides(
-    manager: SessionManager, home_id: str, engines: Iterable[str], *, cooperative: bool
+    manager: SessionManager, owner_id: str, engines: Iterable[str], *, cooperative: bool
 ) -> None:
     """Stop what the side workers of ``engines`` are doing, and start none."""
     for engine in engines:
         with contextlib.suppress(Exception):
-            await manager.stop_side_session(home_id, engine, cooperative=cooperative)
+            await manager.stop_side_session(owner_id, engine, cooperative=cooperative)
 
 
 #: The folders of the runs that go now, by name.
 async def _run_engines(
     manager: SessionManager,
-    home_id: str,
+    owner_id: str,
     body: AnalysisRunRequest,
     exchange: dict[str, Any],
     request: Request,
@@ -701,13 +694,13 @@ async def _run_engines(
     """
 
     async def one(engine: str) -> EngineAnalysisOutcome:
-        outcome = await run_on_engine(manager, home_id, engine, body, exchange)
+        outcome = await run_on_engine(manager, owner_id, engine, body, exchange)
         going.done[engine] = outcome
-        registry = manager.session_job_registry(home_id)
+        registry = manager.session_job_registry(owner_id)
         registry.update_progress(job_id, len(going.done) / len(body.engines))
         record = registry.get_job(job_id)
         if record is not None and record.status == "running":
-            manager.broadcast_job_event(home_id, record)
+            manager.broadcast_job_event(owner_id, record)
         return outcome
 
     runs = asyncio.gather(*(one(engine) for engine in body.engines))
@@ -717,7 +710,7 @@ async def _run_engines(
 
     async def stop(*, ask: bool) -> None:
         going_on = [engine for engine in body.engines if engine not in going.done]
-        await _stop_sides(manager, home_id, going_on, cooperative=ask)
+        await _stop_sides(manager, owner_id, going_on, cooperative=ask)
 
     try:
         while not runs.done():
@@ -728,7 +721,7 @@ async def _run_engines(
                 if cooperative:
                     await stop(ask=time.monotonic() - stopped_at < STOP_GRACE_SECONDS)
                 continue
-            record = manager.session_job_registry(home_id).get_job(job_id)
+            record = manager.session_job_registry(owner_id).get_job(job_id)
             if (record is not None and record.status == "cancelled") or await request.is_disconnected():
                 stopped_at = time.monotonic()
                 # The outcomes still come: each engine says it was stopped, and a
@@ -750,7 +743,7 @@ async def _run_engines(
     response_model=AnalysisRunResponse,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
-        409: {"model": ProblemDetails, "description": "No case is loaded, or the home session is busy."},
+        409: {"model": ProblemDetails, "description": "No case is loaded, or the session is busy."},
         422: {
             "model": ProblemDetails,
             "description": "Unknown routine or engine, invalid options, or an unready case; missing lists its needs.",
@@ -760,7 +753,7 @@ async def _run_engines(
 async def run_analyses(
     session_id: str, body: AnalysisRunRequest, request: Request
 ) -> AnalysisRunResponse:
-    """Read the open case once on the home worker, then run all side engines on it at once."""
+    """Read the open case once, then run every engine on it at once."""
     manager = _manager(request)
     item, checked = _checked(body)
     document = await case_document_of(manager, session_id)

@@ -2,7 +2,7 @@
 
 "A client asks for neutral names with ``"names": "neutral"`` in the
 ``start_tds`` frame or the batch request, and then each entry is
-``<quantity>|<key>``, with the relative quantities available. A Sienna session
+``<quantity>|<key>``, with the relative quantities available. Sienna
 always uses neutral names."
 
 The quantity catalogue of section 6.5, verbatim:

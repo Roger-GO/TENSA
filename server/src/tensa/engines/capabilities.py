@@ -1,8 +1,8 @@
 """What ``GET /engines`` reports for each engine.
 
 The shapes of section 7 of ``design/multiengine/spec.md``, first scope: name,
-availability, versions, the formats it reads and writes, its routines, the ops its
-worker answers, and whether it edits a case. The section-7 object shape (an
+availability, versions, the files its own package writes, its routines and the ops its
+worker answers. A case is opened, edited and saved without any of them. The section-7 object shape (an
 object keyed by routine name) is the target; the first-scope form is the flat
 list plus a ``routine_options`` sibling on the Sienna block, which is additive.
 This module imports only ``importlib.metadata`` for the ANDES version, never
@@ -15,21 +15,19 @@ import importlib.metadata
 from typing import Any
 
 from tensa.core.pflow_options import METHODS
+from tensa.engines.export_formats import EXPORT_FORMATS
 from tensa.engines.fidelity import models_map
-from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS, HOME_ENGINES
+from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS
 from tensa.engines.registry import engine_unavailable_reason
 
 #: The fields of a time-domain request that ANDES takes and another engine may not. The page
-#: offers a control for each only where the session's engine lists it.
+#: offers a control for each only where the engine of the run lists it.
 _ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides")
 
 
-#: The files a session opens and saves, which are those of TENSA's own case and the same on
-#: every engine.
-_HOME_FORMATS = {
-    "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
-    "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
-}
+def _formats(name: str) -> dict[str, list[str]]:
+    """The files an engine has a part in. TENSA reads every file itself."""
+    return {"read": [], "write": [item.format for item in EXPORT_FORMATS if item.written_by == name]}
 
 
 def engine_capabilities(name: str) -> dict[str, Any]:
@@ -38,7 +36,6 @@ def engine_capabilities(name: str) -> dict[str, Any]:
     if reason is not None:
         return {
             "name": name,
-            "home": name in HOME_ENGINES,
             "available": False,
             "unavailable_reason": reason,
             "versions": {},
@@ -46,7 +43,6 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "routines": [],
             "ops": [],
             "models": {},
-            "editing": False,
         }
     if name in ("pandapower", "veragrid"):
         package = "pandapower" if name == "pandapower" else "VeraGridEngine"
@@ -65,19 +61,14 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         )
         return {
             "name": name,
-            "home": False,
             "available": True,
             "unavailable_reason": None,
             "versions": {package: importlib.metadata.version(package)},
-            "formats": {
-                "read": [],
-                "write": ["pandapower-json" if name == "pandapower" else "veragrid"],
-            },
+            "formats": _formats(name),
             "routines": routines,
             "routine_options": {},
             "ops": sorted(ENGINE_OPS[name]),
             "models": {},
-            "editing": False,
         }
     if name == "sienna":
         # Imported lazily, as ``registry.engine_unavailable_reason`` imports the
@@ -88,12 +79,11 @@ def engine_capabilities(name: str) -> dict[str, Any]:
 
         return {
             "name": name,
-            "home": True,
             "available": True,
             "unavailable_reason": None,
             "slow_start": True,
             "versions": sienna_versions(),
-            "formats": _HOME_FORMATS,
+            "formats": _formats(name),
             "routines": ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"],
             "routine_options": {
                 "pflow": {
@@ -145,15 +135,13 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             },
             "ops": sorted(ENGINE_OPS[name]),
             "models": models_map(name),
-            "editing": True,
         }
     return {
         "name": name,
-        "home": True,
         "available": True,
         "unavailable_reason": None,
         "versions": {"andes": importlib.metadata.version("andes")},
-        "formats": _HOME_FORMATS,
+        "formats": _formats(name),
         "routines": ["pflow", "tds", "eig", "cpf", "se"],
         "routine_options": {
             "pflow": {
@@ -167,7 +155,6 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         },
         "ops": sorted(ENGINE_OPS[name]),
         "models": models_map(name),
-        "editing": True,
     }
 
 

@@ -6,11 +6,13 @@ import contextlib
 import dataclasses
 import io
 import logging
+import math
 import weakref
 from typing import TYPE_CHECKING, Any
 
+from tensa.core.case_files import Solution
 from tensa.core.cpf_options import generators_past_limits
-from tensa.core.errors import AndesAppError
+from tensa.core.errors import AndesAppError, NoOperatingPointError, RunOutdatedError
 from tensa.core.messages import NOTICE_LOGGER
 from tensa.core.pflow_options import pflow_options_applied, validate_pflow_options
 from tensa.core.wrapper.base import WrapperBase
@@ -23,9 +25,12 @@ from tensa.core.wrapper.pflow_extract import (
 )
 from tensa.core.wrapper.results import PflowResult
 from tensa.engines.andes.loads import solve_with_voltage_loads
+from tensa.engines.ops import ENGINE_LABELS
 
 if TYPE_CHECKING:
     from andes.system import System
+
+    from tensa.engines.language.held import HeldCase
 
 _log = logging.getLogger(NOTICE_LOGGER)
 _debug = logging.getLogger(__name__)
@@ -68,6 +73,51 @@ def _hold_past_limits(ss: System) -> bool:
         limiter.zi[at] = 0.0
         held = True
     return held
+
+
+def solution_of(ss: System, held: HeldCase) -> Solution | None:
+    """The power flow ``ss`` stands at, by the keys of the case it was made of; ``None`` where it
+    stands at none. After a time-domain run a System is at the end of it, and its static
+    generators have given way to the machines."""
+    from tensa.core.case_files import Solution
+    from tensa.engines.andes.case_doc import at_power_flow
+
+    if not at_power_flow(ss):
+        return None
+    base = float(ss.config.mva)
+    models = ss.models
+
+    def by_key(names: tuple[str, ...], first: str, second: str) -> dict[str, tuple[Any, Any]]:
+        values = {
+            (name, str(idx)): (one, other)
+            for name in names
+            if models[name].n
+            for idx, on, one, other in zip(
+                models[name].idx.v,
+                models[name].u.v,
+                getattr(models[name], first).v,
+                getattr(models[name], second).v,
+                strict=True,
+            )
+            if on or name == "Bus"
+        }
+        keys = held.keys
+        return {keys[handle]: pair for handle, pair in values.items() if handle in keys}
+
+    return Solution(
+        volts={
+            key: (float(v), math.degrees(float(a)))
+            for key, (v, a) in by_key(("Bus",), "v", "a").items()
+        },
+        output={
+            key: (float(p) * base, float(q) * base)
+            for key, (p, q) in by_key(("PV", "Slack"), "p", "q").items()
+        },
+        blocks={
+            key: (float(g) * base, float(b) * base)
+            for key, (g, b) in by_key(("ShuntSw",), "geff", "beff").items()
+        },
+    )
 
 
 def solve_pflow(ss: System, method: str = "NR") -> None:
@@ -267,7 +317,35 @@ class PflowMixin(WrapperBase):
             ),
         )
         result.keys = _result_keys(self, result)
+        if converged:
+            self._keep_solution(ss)
+        self._andes_ran_last = True
         return result
+
+    def keep_solution(self, found: Solution) -> None:
+        super().keep_solution(found)
+        self._andes_ran_last = found.engine == "andes"
+
+    def _point_of(self, solution: Solution) -> PflowResult:
+        """A power flow another engine found, as an operating point by the ids of the case."""
+        idx = {key: self.held.handles[key][1] for key in solution.volts if key in self.held.handles}
+        result = PflowResult(
+            converged=True,
+            iterations=0,
+            mismatch=0.0,
+            bus_voltages={idx[key]: solution.volts[key][0] for key in idx},
+            bus_angles={idx[key]: math.radians(solution.volts[key][1]) for key in idx},
+        )
+        result.keys = _result_keys(self, result)
+        return result
+
+    def _keep_solution(self, ss: System) -> None:
+        """Keep the power flow ``ss`` stands at as that of the case."""
+        if self._held is None:
+            return
+        found = solution_of(ss, self._held)
+        if found is not None:
+            self.keep_solution(found)
 
     def _solved(self, refusal: type[AndesAppError]) -> System:
         """The System with its power flow solved, for an analysis that starts from one.
@@ -296,31 +374,38 @@ class PflowMixin(WrapperBase):
             "start from"
         )
 
-    def operating_point(self) -> PflowResult:
-        """Read the System's CURRENT operating point WITHOUT running anything.
+    def ran_last(self) -> str:
+        """The engine that left the operating point last: ANDES, or the one whose power flow was
+        kept since ANDES ran."""
+        found = self._solved_case
+        return found[1].engine if found is not None and not self._andes_ran_last else "andes"
 
-        The data grid shows solved bus V/θ from the last ``PflowResult``. A
-        PF run sets that; a TDS run does NOT — so after a TDS-only run the
-        grid sat empty even though ``ss.Bus.v``/``ss.Bus.a`` hold the
-        final-time operating point. This read-only accessor reads the same
-        ``Bus.v``/``Bus.a`` arrays ``run_pflow`` reads so the client can
-        refresh the grid after TDS (and any routine that leaves a solved
-        state) — no re-solve, no dae mutation.
+    def operating_point(self, engine: str = "andes") -> PflowResult:
+        """The voltages the last run of ``engine`` left at the buses, without running anything.
 
-        ``converged`` here means "a finite solution is present" (Bus.v set),
-        not a fresh PF convergence; before any run it is false, with no
-        voltages. Non-finite entries (e.g. a dae left
-        dirty by a prior EIG run) are skipped so JSON encoding never sees
-        NaN/Inf. Line/generator/load flows are intentionally omitted: this
-        read targets the Buses grid (V/θ), and deriving the rest from a
-        possibly-dirty dae risks non-finite values; the PF path still
-        populates them.
+        ANDES keeps the
+        state a time-domain run ends in, so what is read after one is that; of every other engine
+        it is the last power flow that converged. ``converged`` means that a finite solution is
+        present, and before any run it is false, with no voltages. The flows are left out: the
+        state after a run is no solution of a power flow they could be read of.
+
+        Raises :class:`RunOutdatedError` where the case has been changed since the run.
         """
-        ss = self._require_loaded()
+        found = self._solved_case
+        if engine != "andes":
+            label = ENGINE_LABELS[engine]
+            if found is None or found[1].engine != engine:
+                raise NoOperatingPointError(
+                    f"there is no power flow of {label} to read: run one in it first"
+                )
+            if (solution := self.solution()) is None:
+                raise RunOutdatedError(f"power flow of {label}")
+            return self._point_of(solution)
+        ss = self._as_it_was_run("run")
         bus_voltages: dict[int | str, float] = {}
         bus_angles: dict[int | str, float] = {}
         # Before setup the buses have no values yet, so there is no point to read.
-        if ss.is_setup and hasattr(ss, "Bus") and getattr(ss.Bus, "v", None) is not None:
+        if ss is not None and ss.is_setup and hasattr(ss, "Bus") and getattr(ss.Bus, "v", None) is not None:
             bus_voltages, bus_angles = _bus_solution(ss)
         result = PflowResult(
             converged=len(bus_voltages) > 0,

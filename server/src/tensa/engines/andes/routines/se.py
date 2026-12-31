@@ -10,7 +10,6 @@ import numpy as np
 
 from tensa.core.errors import SeNonConvergentError, SePrerequisiteError, SeUnderDeterminedError
 from tensa.core.open_lines import ends_out_of_service_count
-from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.estimation import (
     BUS_QUANTITIES,
     Estimate,
@@ -174,7 +173,7 @@ def _estimated(state: Any, options: dict[str, Any], method: str) -> Answer:
             status="the power flow of ANDES has no finite voltages"
             + (f"; {len(network.dark)} buses are joined to no reference ({dark})" if dark else ""),
         )
-    document = build_case_document(state)
+    document = state.case_document()
     rows = given_or_made(
         document, options, lambda asked: network.values(angle, magnitude, asked),
         network.supplied, engine="ANDES",

@@ -6,8 +6,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
 
-class SimRequest(BaseModel):
+
+class SimRequest(RunsInAnEngine):
     """The body of ``POST /sessions/{id}/sim``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -93,11 +95,10 @@ class SimSlackSchema(BaseModel):
     value: float = Field(description="The slack's value, in MW.")
 
 
-class SimResponse(BaseModel):
-    """The result of a two-stage simulation of a Sienna session."""
+class SimResponse(RanInAnEngine):
+    """The result of a two-stage simulation."""
 
     status: str = Field(description="completed when the simulation solved.")
-    engine: str = Field(description="The engine that ran the simulation: sienna.")
     network_model: str = Field(description="The network model both stages used.")
     base_mva: float = Field(description="The system MVA base.")
     interval_minutes: int = Field(

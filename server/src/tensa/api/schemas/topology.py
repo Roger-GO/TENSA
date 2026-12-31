@@ -17,7 +17,7 @@ class TopologyEntry(BaseModel):
     idx: int | str = Field(
         ...,
         description=(
-            "ANDES idx of the element (its public identifier in ANDES). "
+            "What the element goes by in the case, beside its ``key``. "
             "Used as the stable handle in subsequent operations (e.g., "
             "Fault.bus references this idx)."
         ),
@@ -26,16 +26,16 @@ class TopologyEntry(BaseModel):
     kind: str = Field(
         ...,
         description=(
-            "ANDES model class name (e.g., ``Bus``, ``Line``, ``GENROU``, "
+            "The kind of the element in TENSA's catalogue (e.g., ``Bus``, ``Line``, ``GENROU``, "
             "``PV``, ``Slack``, ``PQ``)."
         ),
     )
     group: str | None = Field(
         default=None,
         description=(
-            "The ANDES group of the model (``Exciter``, ``TurbineGov``, ``RenGen``, "
+            "The group of the kind (``Exciter``, ``TurbineGov``, ``RenGen``, "
             "``Motor``), which says what the element is without a list of models. "
-            "``null`` for a model ANDES does not have."
+            "``null`` for a kind that is in no group."
         ),
     )
     params: dict[str, ParamValue] = Field(
@@ -46,8 +46,17 @@ class TopologyEntry(BaseModel):
             "limits, ``area``, ``zone``; for a Line: ``r``, ``x``, ``b``, "
             "``g``, ``tap``, ``phi``; for a generator: ``Sn`` rated MVA, "
             "``Vn``, ``bus``, plus model-specific params). The Inspector "
-            "Properties tab in the v0.1 UI consumes this dict; absent params "
-            "(None or unavailable on a given model) are omitted."
+            "Properties tab in the v0.1 UI consumes this dict. Only what the case "
+            "states is here; ``defaults`` has the rest."
+        ),
+    )
+    defaults: dict[str, ParamValue] = Field(
+        default_factory=dict,
+        description=(
+            "What a run takes for each parameter the case does not give, by name: the value the "
+            "case itself settles (its frequency, the rated voltage of the bus of a branch) or "
+            "else the usual value of TENSA's catalogue. A parameter with no usual value is in "
+            "neither dict."
         ),
     )
     key: str | None = Field(
@@ -57,7 +66,7 @@ class TopologyEntry(BaseModel):
             "engine that loads the case (``bus:7``, ``branch:7-8-1``, "
             "``gen:1-1``, ``gen:1-1/exciter``), built from the case by the "
             "rule of section 4 of ``design/multiengine/spec.md``. ``idx`` "
-            "stays the engine's own handle. ``null`` where the entry was "
+            "stays the handle of the routes. ``null`` where the entry was "
             "built away from the key book."
         ),
     )

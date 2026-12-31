@@ -54,7 +54,7 @@ class EditElementRequest(BaseModel):
 
     Updates one or more parameters on an existing element. The same
     whitelist as for ``AddElementRequest`` applies. ``idx`` and
-    ``name`` cannot be edited (they would desync ANDES's internal indexes);
+    ``name`` cannot be edited (what names the element would be left with the old one);
     create a new element if you need to reassign topology references.
     """
 
@@ -83,7 +83,7 @@ class ElementCreated(BaseModel):
         ...,
         description=(
             "The element that was just added, with its assigned idx + the "
-            "parameters as ANDES read them back."
+            "parameters the case has of it."
         ),
     )
     job_id: str | None = Field(

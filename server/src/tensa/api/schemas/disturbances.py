@@ -42,8 +42,7 @@ class DisturbanceAck(BaseModel):
     idx: int | str = Field(
         ...,
         description=(
-            "ANDES idx assigned to the created disturbance device. Use this "
-            "to reference the disturbance in subsequent operations."
+            "The idx the disturbance goes by."
         ),
     )
 

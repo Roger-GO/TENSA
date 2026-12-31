@@ -20,18 +20,15 @@ completeness, the verbatim text is the source of truth.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.calculation import calculate, payload_dict
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import ProblemDetails
-from tensa.core.session import (
-    SessionExpiredError,
-    SessionManager,
-    WorkerError,
-)
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunEngineQuery
+from tensa.core.session import WorkerError
 
 router = APIRouter()
 
@@ -86,7 +83,7 @@ class ReportStructured(BaseModel):
     )
 
 
-class ReportResponse(BaseModel):
+class ReportResponse(RanInAnEngine):
     """Wire shape of ``GET /sessions/{id}/report``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -114,17 +111,6 @@ class ReportResponse(BaseModel):
 # ---- helpers --------------------------------------------------------------
 
 
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
 # ---- routes ---------------------------------------------------------------
 
 
@@ -139,9 +125,9 @@ def _manager(request: Request) -> SessionManager:
         409: {
             "model": ProblemDetails,
             "description": (
-                "The routine pre-condition is not met — for ``pflow``, no "
-                "converged PFlow result; for ``tds``, no completed TDS run; "
-                "for ``eig``, EIG has not been run yet on this session."
+                "There is no such run of the case as it stands to report on: no converged "
+                "power flow, no completed time-domain run or no eigenvalue analysis since "
+                "the case was opened or last changed."
             ),
         },
         422: {
@@ -172,31 +158,19 @@ async def get_report(
             "eigenvalue vector."
         ),
     ),
+    engine: RunEngineQuery = None,
 ) -> ReportResponse:
     """Produce a routine report and return ``{plain_text, structured}``.
 
     Routines: ``pflow``, ``tds``, ``eig``.
     """
-    mgr = _manager(request)
-    args: dict[str, Any] = {"routine": routine.value}
     try:
-        payload = await mgr.invoke(session_id, "generate_report", args)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(
+            request, session_id, "generate_report", {"routine": routine.value}, engine=engine
+        )
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
-
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-dict payload for generate_report: "
-                f"{type(payload).__name__}"
-            ),
-        )
+    payload = payload_dict(ran, "generate_report")
 
     tables_raw = payload.get("tables") or []
     structured_tables = [
@@ -208,6 +182,7 @@ async def get_report(
         for t in tables_raw
     ]
     return ReportResponse(
+        engine=ran.engine,
         routine=routine,
         plain_text=str(payload.get("plain_text", "")),
         structured=ReportStructured(tables=structured_tables),

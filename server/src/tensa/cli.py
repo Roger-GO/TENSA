@@ -1287,7 +1287,7 @@ def warm_cache(
         tensa warm-cache --engine sienna
 
     Run it again after an upgrade of TENSA that ships another Manifest; until
-    then a Sienna session says so. ``tensa serve`` never starts it on its own,
+    then a run in Sienna says so. ``tensa serve`` never starts it on its own,
     since it downloads.
     """
     if engine is _Engine.sienna:

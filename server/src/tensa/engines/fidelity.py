@@ -20,11 +20,14 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from tensa.engines.keys import generator_key, unit_model_key
 from tensa.engines.ops import ENGINE_NAMES
 from tensa.engines.roles import role_of_model
+
+if TYPE_CHECKING:
+    from tensa.engines.case_doc import CaseDocument
 
 EXACT: Final = "exact"
 KNOWN_DIFFERENCE_PREFIX: Final = "known-difference:"
@@ -272,6 +275,28 @@ def difference_entry(difference_id: str, key: str) -> dict[str, Any]:
         "state": f"{KNOWN_DIFFERENCE_PREFIX}{known.id}",
         "detail": known.summary,
     }
+
+
+def other_model_entries(document: CaseDocument) -> list[dict[str, Any]]:
+    """The fidelity entries of the devices of a case ANDES has no model of their kind for: run as
+    another model, which no audit has compared, or left out."""
+    from tensa.engines.andes.stand_ins import STAND_INS, runs_as
+    from tensa.engines.lacking import is_studied
+
+    entries: list[dict[str, Any]] = []
+    for device in document.devices:
+        kind = device.kind
+        if runs_as(kind) == kind or not is_studied(kind):
+            continue
+        entry = {"key": device.key, "model": kind}
+        if kind in STAND_INS:
+            stand_in = STAND_INS[kind]
+            detail = f"ANDES has no {kind} and runs it as {stand_in.model}: {stand_in.difference}"
+            entries.append(entry | {"state": UNVERIFIED, "detail": detail})
+        else:
+            reason = f"ANDES has no model {kind}"
+            entries.append(entry | {"state": UNSUPPORTED, "handling": "dropped", "reason": reason})
+    return entries
 
 
 def _units(entries: list[Mapping[str, Any]]) -> str:

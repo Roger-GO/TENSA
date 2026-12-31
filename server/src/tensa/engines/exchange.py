@@ -22,26 +22,25 @@ from tensa.engines.study_doc import Disturbance
 class Exchange:
     """One case for every engine.
 
-    ``held`` is the case as TENSA holds it, with the ids its elements go by; ``None`` for a
-    session that keeps none. ``document`` is the same case in the form every engine reads, in
+    ``held`` is the case as TENSA holds it, with the ids its elements go by. ``document`` is the same case in the form every engine reads, in
     which what one of them has a device of its own for is folded into the fields of the element
     it acts on. ``acting`` is what a time-domain run of the open case would go through: the
     case's own events and the disturbances added in the session, each as a disturbance of the
     study document. ``acting_notes`` names what is not in it. Neither counts for
     ``fingerprint``, since no engine loads them with the case. ``case_path`` is the file the
     open case was read from and ``folder`` where the data files it names are.
-    ``leave_out_unsupported`` is whether the case was opened without the dynamic models its
-    engine does not have.
+    ``case`` is a mark of the case alone: it stays when a power flow settles which blocks of a
+    switched shunt are in, which changes the document.
     """
 
     document: dict[str, Any]
-    held: dict[str, Any] | None
+    held: dict[str, Any]
     fingerprint: str
     acting: list[dict[str, Any]] = field(default_factory=list)
     acting_notes: list[str] = field(default_factory=list)
     case_path: str | None = None
     folder: str | None = None
-    leave_out_unsupported: bool = False
+    case: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         """The wire shape of the exchange."""
@@ -59,9 +58,14 @@ def fingerprint(document: CaseDocument) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def mark_of(held: Mapping[str, Any]) -> str:
+    """Hash a case as it is held, which is the same for the same case."""
+    encoded = json.dumps(held, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def held_case_of(exchange: Mapping[str, Any]) -> HeldCase:
-    """The case of an exchange with the ids its elements go by, given anew where the session
-    keeps none."""
+    """The case of an exchange with the ids its elements go by, given anew where it has none."""
     held = exchange.get("held")
     if held is not None and HELD_MARK in held:
         return from_dict(held)
@@ -87,4 +91,4 @@ def as_disturbance(event: dict[str, Any]) -> dict[str, Any]:
     return told
 
 
-__all__ = ["Exchange", "as_disturbance", "fingerprint", "held_case_of"]
+__all__ = ["Exchange", "as_disturbance", "fingerprint", "held_case_of", "mark_of"]

@@ -91,7 +91,7 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         # and recorded against every iteration (raised inside the per-iteration
         # ``try`` in ``_sweep_iteration``), so the sweep still reports one result
         # per value.
-        snap_log: list[DisturbanceSpec] = []
+        snap_log: list[DisturbanceSpec | dict[str, Any]] = []
         snapshot_error: Exception | None = None
         try:
             snap_log = self._read_sweep_log(
@@ -155,7 +155,7 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         parameter_kind: str,
         expected_kind: str,
         parameter_target: int,
-    ) -> list[DisturbanceSpec]:
+    ) -> list[DisturbanceSpec | dict[str, Any]]:
         """The snapshot's disturbance log, checked against the sweep's target.
 
         Raises what :meth:`_read_snapshot_record` raises for a snapshot that is
@@ -170,12 +170,13 @@ class SweepMixin(SnapshotMixin, TdsMixin):
                 f"sweep target index {parameter_target} out of range; "
                 f"snapshot recorded {len(snap_log)} disturbance(s)"
             )
-        if snap_log[parameter_target].kind != expected_kind:
+        target = snap_log[parameter_target]
+        kind = target["kind"] if isinstance(target, dict) else target.kind
+        if isinstance(target, dict) or kind != expected_kind:
             raise SweepValidationError(
                 f"sweep kind {parameter_kind!r} expects "
                 f"{expected_kind!r} disturbance at target "
-                f"{parameter_target}, found "
-                f"{snap_log[parameter_target].kind!r}"
+                f"{parameter_target}, found {kind!r}"
             )
         return snap_log
 
@@ -184,7 +185,7 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         *,
         idx: int,
         value: float,
-        snap_log: list[DisturbanceSpec],
+        snap_log: list[DisturbanceSpec | dict[str, Any]],
         snapshot_error: Exception | None,
         spec_field: str,
         parameter_target: int,
@@ -208,23 +209,20 @@ class SweepMixin(SnapshotMixin, TdsMixin):
             if snapshot_error is not None:
                 raise snapshot_error
 
-            # 1. reload_case() returns to a clean pre-setup System and
-            #    clears the wrapper's log so we can re-add the mutated
-            #    spec via ``add_disturbance`` (ANDES rejects post-setup
-            #    add(); the only escape is reload).
+            # 1. The case before any run, with nothing pending.
             self.reload_case(keep_edits=True)
             # Build a new spec with the override applied via
             # Pydantic's ``model_copy`` — preserves the discriminator
             # and any unrelated fields, only the target field is
             # replaced. ``model_copy(update={...})`` is Pydantic v2's
             # immutable update API.
-            mutated = snap_log[parameter_target].model_copy(
-                update={spec_field: float(value)}
-            )
-            # 2. Re-add the snapshot's disturbances with the target
-            #    replaced, onto the log the reload left empty.
-            for j, spec in enumerate(snap_log):
-                self.add_disturbance(mutated if j == parameter_target else spec)
+            target = snap_log[parameter_target]
+            if isinstance(target, dict):
+                raise TypeError("a disturbance of a study document has no field to sweep")
+            mutated = target.model_copy(update={spec_field: float(value)})
+            # 2. The disturbances of the snapshot, with the target replaced.
+            for j, one in enumerate(snap_log):
+                self._take_disturbance(mutated if j == parameter_target else one)
 
             # 3. Run TDS. The wrapper's ``run_tds`` invokes
             #    ``_ensure_setup`` + ``ss.PFlow.run`` itself. The
@@ -295,7 +293,9 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         )
         return {
             "source": self.sweep_source(),
-            "specs": [spec.model_dump() for spec in specs],
+            "specs": [
+                {"neutral": one} if isinstance(one, dict) else one.model_dump() for one in specs
+            ],
         }
 
     def sweep_source(self) -> dict[str, Any]:
@@ -320,21 +320,15 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         """Make :meth:`reload_case` reload what another wrapper's does.
 
         ``source`` is that wrapper's :meth:`sweep_source`, which has the case itself, so no
-        file is read here or later. The first ``reload_case`` builds the System. Resets the
-        wrapper's System, as a load would.
+        file is read here or later.
         """
         from tensa.engines.language.held import book_of, from_dict
 
-        self._ss = None
-        self._setup_failed = False
-        self._disturbance_log = []
-        self._client_events = []
-        self._se_measurements = None
+        case = from_dict(source["case"])
+        self._start_from(case, book_of(case))
         case_path, addfiles = source.get("case_path"), source.get("addfiles")
         self._case_path = Path(case_path) if case_path is not None else None
         self._addfiles = [Path(a) for a in addfiles] if addfiles else None
-        self._open(from_dict(source["case"]))
-        self._key_book = book_of(self.held)
         self._read_from = (
             tuple(file_stamp(file) for file in (self._case_path, *(self._addfiles or [])))
             if self._case_path is not None
@@ -346,7 +340,7 @@ class SweepMixin(SnapshotMixin, TdsMixin):
         *,
         index: int,
         value: float,
-        specs: list[DisturbanceSpec],
+        specs: list[DisturbanceSpec | dict[str, Any]],
         parameter_kind: str,
         parameter_target: int,
         tf: float,

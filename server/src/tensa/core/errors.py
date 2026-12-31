@@ -62,17 +62,17 @@ class CaseLoadError(AndesAppError):
         self.message = message
 
 
-class UnsupportedModelsError(CaseLoadError):
-    """Raised when a case has dynamic models the session's engine does not have and the
-    load was not told to leave them out.
+class UnsupportedModelsError(AndesAppError):
+    """Raised when a run uses the dynamic models of a case, its engine does not have them all, and
+    the run was not told to leave those out.
 
     The message is worded for a client of the API. ``models`` holds the records it names
     (``model``, ``bus``, ``id``), which the reply carries as structured extra, so a page
     can word the refusal for its own reader.
     """
 
-    def __init__(self, path: str, message: str, models: list[dict[str, str]]) -> None:
-        super().__init__(path, message)
+    def __init__(self, message: str, models: list[dict[str, str]]) -> None:
+        super().__init__(message)
         self.models = models
 
 
@@ -136,6 +136,24 @@ class PflowRequestError(AndesAppError):
     """
 
     recovery_kind: str | None = "none"
+
+
+class RunOutdatedError(AndesAppError):
+    """Raised when what a run left is read and the case has been changed since."""
+
+    recovery_kind: str | None = "none"
+
+    def __init__(self, what: str) -> None:
+        super().__init__(
+            f"the case was changed since the last {what}, so what it found is of another system. "
+            "Run it again."
+        )
+
+
+class NoOperatingPointError(AndesAppError):
+    """Raised when the operating point of an engine is read and it has solved no power flow."""
+
+    recovery_kind: str | None = "run-pflow"
 
 
 class DisturbanceValidationError(AndesAppError):
@@ -525,6 +543,20 @@ class WorkerDiedError(AndesAppError):
     def __init__(self, detail: str | None = None) -> None:
         super().__init__(detail if detail is not None else self._DEFAULT_DETAIL)
         self.detail = detail if detail is not None else self._DEFAULT_DETAIL
+
+
+class NotStreamedError(AndesAppError):
+    """Raised when a time-domain run is to be streamed by an engine that answers once it has
+    ended."""
+
+    def __init__(self, engine: str) -> None:
+        from tensa.engines.ops import ENGINE_LABELS
+
+        super().__init__(
+            f"{ENGINE_LABELS[engine]} does not tell a time-domain run as it goes: run it in batch "
+            "(POST /sessions/{id}/tds)"
+        )
+        self.engine = engine
 
 
 class SessionBusyError(AndesAppError):

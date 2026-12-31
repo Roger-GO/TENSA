@@ -1,26 +1,20 @@
-"""Disturbances committed to the System, and the Alter sources of a model."""
+"""The change of a unit's reference, on a System of ANDES.
+
+Everything else that happens in a run is made with the System (``tensa.engines.andes.build``). A
+reference is found once its devices are there.
+"""
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from tensa.core.case_edits import is_beyond
-from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
-from tensa.core.errors import (
-    DisturbanceValidationError,
-    ElementValidationError,
-    NoCaseLoadedError,
-)
-from tensa.core.wrapper.base import (
-    WrapperBase,
-    _sanitize_message,
-    changes_the_case,
-    held_text,
-)
-from tensa.core.wrapper.params import _ALTERABLE_SERVICES
+from tensa.core.errors import DisturbanceValidationError
+from tensa.core.wrapper.base import WrapperBase
 from tensa.engines.andes.bases import Ratings
-from tensa.engines.andes.stand_ins import STAND_INS, acting_params, alteration
+
+if TYPE_CHECKING:
+    from andes.system import System
 
 # The value the equations read where a governor's declared ``pref0`` is read by none.
 _POWER_REFERENCE_READ = {"IEEEG1": "tm012", "HYGOV": "q0", "HYGOVDB": "q0"}
@@ -34,161 +28,25 @@ def _is_read(model: Any, name: str) -> bool:
 
 
 class DisturbanceMixin(WrapperBase):
-    """The disturbances committed to the System before ``setup()``, and the log
-    of them that lets a reload add them again."""
+    """Moves the reference of a unit in a run."""
 
-    @staticmethod
-    def _coerce_existing_idx(ss: Any, model_name: str, raw: int | str) -> int | str:
-        """Resolve ``raw`` against a model's actual idx values, tolerating
-        str/int representation differences.
-
-        JSON clients (agents, curl) naturally send idx as strings while xlsx
-        cases commonly carry integer idx — ANDES accepts the mismatched
-        reference at ``add()`` time and only explodes later inside
-        ``setup()`` ("device not exist with idx=7"). Returns the native idx
-        when a stringwise match exists, else ``raw`` unchanged so ANDES
-        produces its own error for genuinely unknown devices.
-        """
-        model = getattr(ss, model_name, None)
-        idx_values = getattr(getattr(model, "idx", None), "v", None)
-        if not idx_values:
-            return raw
-        try:
-            if raw in idx_values:
-                return raw
-        except (TypeError, ValueError):  # pragma: no cover - exotic idx types
-            pass
-        raw_str = str(raw)
-        for candidate in idx_values:
-            if str(candidate) == raw_str:
-                return candidate  # type: ignore[no-any-return]
-        return raw
-
-    @classmethod
-    def _acting_on(cls, ss: Any, model_name: str, raw: int | str) -> int | str:
-        """The idx of the device a disturbance acts on, or the refusal of one that is not
-        there. ANDES would take it and fail in ``setup()``."""
-        held = getattr(getattr(getattr(ss, model_name, None), "idx", None), "v", None)
-        if held is None:
-            raise DisturbanceValidationError(f"there is no model {model_name!r} to disturb")
-        idx = cls._coerce_existing_idx(ss, model_name, raw)
-        if idx not in list(held):
-            raise DisturbanceValidationError(
-                f"no {model_name} with idx {raw!r} to disturb. {held_text(list(held))}"
-            )
-        return idx
-
-    def _in_the_run(self, model: str, idx: int | str) -> tuple[str, int | str]:
-        """What a System has in the place of an element, which is the element itself unless
-        ANDES has no model for its kind."""
-        if not is_beyond(model):
-            return model, idx
-        key = self.held.keys.get((model, str(idx)))
-        if key is None:
-            held = [str(own) for kind, own in self.held.handles.values() if kind == model]
-            raise DisturbanceValidationError(
-                f"no {model} with idx {idx!r} to disturb. {held_text(held)}"
-            )
-        standing = self._stand_ins().get(key)
-        if standing is None:
-            raise DisturbanceValidationError(
-                f"ANDES has no model {model}, so {key} is not in its runs and nothing can happen to it"
-            )
-        return standing
-
-    @changes_the_case
-    def add_disturbance(self, spec: DisturbanceSpec) -> int | str:
-        """Add a disturbance to the next run. Returns the assigned
-        ANDES idx of the created device.
-
-        On success the spec is appended to ``self._disturbance_log``, from which it is put on
-        every System built after this one, so one can be added after a run as before it: the
-        next run has those of the run before and this one. Failures (``ANDES rejected …``)
-        leave the session as it was.
-        """
-        if self._ss is None:
-            raise NoCaseLoadedError("no case has been loaded")
-
-        if isinstance(spec, FaultSpec):
-            kwargs = {
-                "bus": self._acting_on(self._ss, "Bus", spec.bus_idx),
-                "tf": spec.tf,
-                "tc": spec.tc,
-                "xf": spec.xf,
-                "rf": spec.rf,
-            }
-            model_name = "Fault"
-        elif isinstance(spec, ToggleSpec):
-            model, dev = self._in_the_run(spec.model, spec.dev_idx)
-            kwargs = {
-                "model": model,
-                "dev": self._acting_on(self._ss, model, dev),
-                "t": spec.t,
-            }
-            model_name = "Toggle"
-        elif isinstance(spec, AlterSpec):
-            # ANDES Alter has NO ``value`` param — the change is driven by
-            # ``method`` (mandatory: one of + - * / =) applied with ``amount``
-            # to the current value of ``src``. The old code passed ``value`` and
-            # every Alter failed at add() with "Mandatory parameter method
-            # missing", so load-increase / parameter-alter were 100% broken.
-            model, dev = self._in_the_run(spec.model, spec.dev_idx)
-            source, amount = spec.src, spec.amount
-            if model != spec.model:
-                try:
-                    source, amount = alteration(spec.model, source, spec.method, amount)
-                except ValueError as exc:
-                    raise DisturbanceValidationError(str(exc)) from exc
-            if not hasattr(getattr(self._ss, model, None), source):
+    def _move_setpoint(self, ss: System, event: dict[str, Any]) -> None:
+        """Put a ``setpoint`` of a study document on ``ss``, as an ``Alter`` of the value its
+        controller, or its machine, reads the reference from."""
+        unit, signal = str(event["target"]), str(event["signal"])
+        found = self.setpoint_target(ss, unit, signal)
+        per_unit = found.pop("per_unit")
+        method, amount = event.get("method") or "=", float(event["value"])
+        if per_unit is not None:
+            if method not in ("+", "-"):
                 raise DisturbanceValidationError(
-                    f"{spec.model} has no parameter {spec.src!r} to change. It has "
-                    f"{', '.join(self.alterable_params(spec.model))}."
+                    f"the {signal} of {unit} is a flow in {found['model']}, so only "
+                    "a step of it can be told (method + or -)"
                 )
-            kwargs = {
-                "model": model,
-                "dev": self._acting_on(self._ss, model, dev),
-                "src": source,
-                "t": spec.t,
-                "method": spec.method,
-                "amount": amount,
-            }
-            model_name = "Alter"
-        else:  # pragma: no cover — Pydantic discriminator should prevent this
-            raise DisturbanceValidationError(
-                f"unknown disturbance kind: {type(spec).__name__}"
-            )
+            amount *= per_unit
+        ss.add("Alter", {**found, "t": event["t"], "method": method, "amount": amount})
 
-        try:
-            idx: int | str = self._ss.add(model_name, kwargs)
-        except Exception as exc:  # noqa: BLE001
-            # Don't pollute the replay log on rejection — the caller saw
-            # an exception, ``list_disturbances`` must reflect that.
-            raise DisturbanceValidationError(
-                f"ANDES rejected {model_name} spec: {_sanitize_message(str(exc))}"
-            ) from exc
-        self._disturbance_log.append(spec)
-        self._client_events.append((model_name, idx))
-        return idx
-
-    def in_service_at(self, model: str, dev_idx: int | str, t: float) -> bool:
-        """Whether a device is in service just before ``t`` of the next run.
-
-        A ``Toggle`` changes a status whatever it is, so what one does depends on the
-        status the device starts with and on every switch of it that comes before.
-        """
-        ss = self._require_loaded()
-        model, dev_idx = self._in_the_run(model, dev_idx)
-        found = getattr(ss, model)
-        idx = self._coerce_existing_idx(ss, model, dev_idx)
-        on = bool(found.u.v[list(found.idx.v).index(idx)])
-        toggle = ss.Toggle
-        rows = zip(toggle.u.v, toggle.model.v, toggle.dev.v, toggle.t.v, strict=True)
-        flips = sum(
-            1 for u, name, dev, at in rows if u and name == model and str(dev) == str(idx) and at <= t
-        )
-        return on != bool(flips % 2)
-
-    def setpoint_target(self, key: str, signal: str) -> dict[str, Any]:
+    def setpoint_target(self, ss: System, key: str, signal: str) -> dict[str, Any]:
         """The device and the value an ``Alter`` changes to move a unit's reference.
 
         ANDES names the references a model takes (``_setpoints``) and finds the
@@ -205,7 +63,6 @@ class DisturbanceMixin(WrapperBase):
         in ``ANDES_VERSIONS.md``): the value they do read is taken, or the reference is
         refused, so that a step never passes without effect.
         """
-        ss = self._require_loaded()
         for entry in self.keys().entries():
             if not entry.key.startswith(f"{key}/"):
                 continue
@@ -244,104 +101,8 @@ class DisturbanceMixin(WrapperBase):
                 )
             return {
                 "model": found.class_name,
-                "dev_idx": idx,
+                "dev": idx,
                 "src": source,
                 "per_unit": per_unit,
             }
         raise DisturbanceValidationError(f"{key} has no model that takes the reference {signal}")
-
-    def list_disturbances(self) -> list[DisturbanceSpec]:
-        """Return a defensive copy of the currently-recorded disturbance specs.
-
-        The list reflects every spec that was successfully accepted by
-        ``add_disturbance`` since the most recent ``load_case`` /
-        ``reload_case`` / ``clear_disturbances`` call. The route layer
-        consumes this for the ``GET /sessions/{id}/disturbances`` sync
-        endpoint.
-        """
-        return list(self._disturbance_log)
-
-    def clear_disturbances(self) -> None:
-        """Take the disturbances of the session off the next run.
-
-        ANDES has no way to take a device back, so the System is built again without them.
-        """
-        if self._disturbance_log:
-            self._disturbance_log = []
-            self._restored_events = []
-            self._rebuild()
-
-    @changes_the_case
-    def silence_events(self) -> int:
-        """Take every timed event out of service, and answer how many there were.
-
-        For a System that is to go through a list of disturbances and nothing
-        else: the ``Fault``, ``Toggle`` and ``Alter`` devices its file holds stay
-        in it and do nothing. The disturbances added so far are among them, so the
-        log is emptied.
-        """
-        if self._ss is None:
-            raise NoCaseLoadedError("no case has been loaded")
-        silenced = 0
-        for name in ("Fault", "Toggle", "Alter"):
-            status = getattr(self._ss, name).u
-            silenced += sum(1 for value in status.v if value)
-            status.v = [0.0] * len(status.v)
-        self._disturbance_log = []
-        return silenced
-
-    # ----- introspection (Unit 1b of v0.2) -----
-
-    def alterable_params(self, model: str) -> list[str]:
-        """Return the ordered list of parameter names that ANDES will accept
-        as ``src`` for an ``Alter`` disturbance on the given model.
-
-        The rule mirrors ANDES's ``alter()`` contract: a parameter is
-        alterable iff it is a ``NumParam`` instance AND not an ``ExtParam``
-        (which is a derived/external value sourced off another model).
-        Topology refs (``IdxParam``: ``bus``, ``bus1``, ``area``, etc.) and
-        string identifiers (``DataParam``: ``idx``, ``name``) are excluded.
-
-        Raises ``NoCaseLoadedError`` if no case is loaded on the session.
-        Raises ``ElementValidationError`` if the model name is not a known
-        attribute on the loaded ``System`` (404 at the API layer).
-
-        Works pre- or post-setup — ``model.params`` is populated at parse
-        time.
-        """
-        from andes.core.param import ExtParam, NumParam
-
-        ss = self._require_loaded()
-        if is_beyond(model):
-            return acting_params(model) if model in STAND_INS else []
-        model_obj = getattr(ss, model, None)
-        # ANDES populates a ``params`` OrderedDict on every Model instance at
-        # ``__init__``. Reject not-a-model attributes like ``ss.config`` or
-        # ``ss.dae`` (which exist on the System but aren't ANDES models) by
-        # checking that ``params`` exists and is dict-shaped.
-        params_dict: Any = (
-            getattr(model_obj, "params", None) if model_obj is not None else None
-        )
-        if not isinstance(params_dict, dict):
-            raise ElementValidationError(
-                f"unknown model {model!r} on the loaded System"
-            )
-        out: list[str] = []
-        for name, param in params_dict.items():
-            if not isinstance(param, NumParam):
-                continue
-            if isinstance(param, ExtParam):
-                continue
-            out.append(str(name))
-        # ANDES applies time-domain alterations to certain ConstService values,
-        # NOT the NumParam set-points: a PQ load's TDS power is Ppf/Qpf, while
-        # p0/q0 only feed power flow and are silent no-ops in TDS. Those services
-        # are not NumParams so the loop above misses them — surface a small,
-        # conservative whitelist of TDS-relevant services so "increase a load"
-        # offers the source that actually moves the simulation.
-        services: Any = getattr(model_obj, "services", None)
-        if isinstance(services, dict):
-            for svc_name in _ALTERABLE_SERVICES.get(model, ()):
-                if svc_name in services and svc_name not in out:
-                    out.append(svc_name)
-        return out

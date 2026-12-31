@@ -1,4 +1,4 @@
-"""Turn the power flow a Sienna session solves in Julia into the ``PflowResult`` every engine
+"""Turn the power flow Sienna solves in Julia into the ``PflowResult`` every engine
 answers, and read the rows of a JSON answer of Julia.
 
 Nothing here starts Julia: every function takes plain mappings (the parsed JSON) and the book

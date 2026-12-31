@@ -56,7 +56,7 @@ class VeraGridState:
 
     def require(self) -> tuple[dict[str, Any], CaseDocument, Any, KeyMap]:
         if self.exchange is None or self.document is None or self.grid is None or self.keys is None:
-            raise NoCaseLoadedError("no exchange has been loaded in this VeraGrid session")
+            raise NoCaseLoadedError("no case has been handed to VeraGrid")
         return self.exchange, self.document, self.grid, self.keys
 
     def members(self, key: str) -> list[str]:

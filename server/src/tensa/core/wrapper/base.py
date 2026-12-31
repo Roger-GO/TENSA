@@ -1,22 +1,29 @@
-"""The state the Wrapper's parts share, and the scrubber for ANDES messages."""
+"""ANDES on the open case: the System a run needs, and the scrubber for ANDES messages.
+
+The case is TENSA's (``tensa.core.open_case``), and nothing of it is kept in a System. One is made
+of the case when a routine asks for it (:meth:`WrapperBase._require_loaded`), and another once the
+case, or what happens to it, is no longer what the System was made of.
+"""
 
 from __future__ import annotations
 
-import contextlib
-import functools
+import logging
 import re
 import weakref
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Concatenate
+from typing import TYPE_CHECKING, Any
 
-from tensa.core.case_edits import FileStamp
-from tensa.core.case_events import CaseEvent
-from tensa.core.case_files import CaseFiles
-from tensa.core.disturbance import BOLTED_FAULT_PU, DisturbanceSpec
-from tensa.core.edit_log import DeviceRef
-from tensa.core.errors import AndesAppError, NoCaseLoadedError, SetupFailedError
+from tensa.core.codegen_cache import wait_for_background_warm
+from tensa.core.disturbance import BOLTED_FAULT_PU
+from tensa.core.errors import (
+    AndesAppError,
+    DisturbanceValidationError,
+    NoCaseLoadedError,
+    RunOutdatedError,
+    SetupFailedError,
+)
 from tensa.core.klu_pattern import factorise_new_patterns
+from tensa.core.open_case import OpenCase, Stand
 from tensa.core.pflow_options import give_fixed_q
 from tensa.core.tds_controllers import ControllerBank
 from tensa.engines.keys import KeyBook
@@ -25,13 +32,14 @@ if TYPE_CHECKING:
     from andes.system import System
 
     from tensa.core.pflow_options import PflowSettings
-    from tensa.engines.identity import CaseIdentity
+    from tensa.engines.language.held import HeldCase
+
+_log = logging.getLogger("tensa.notice")
 
 
-
-class WrapperBase(CaseFiles):
-    """The state every part of the Wrapper shares, and the two checks that
-    routines begin with: a System is loaded, and ``setup()`` has run.
+class WrapperBase(OpenCase):
+    """The System of the open case, and the two checks that routines begin with: there is one,
+    and ``setup()`` has run.
 
     The routines live in the sibling modules as mixins over this class; ``Wrapper``
     (``tensa.core.wrapper``) puts them together."""
@@ -43,76 +51,25 @@ class WrapperBase(CaseFiles):
         session_id: str | None = None,
         owner_pid: int | None = None,
     ) -> None:
-        self._ss: System | None = None
-        self._case_path: Path | None = None
-        self._addfiles: list[Path] | None = None
-        # The buses the loaded case file gives no ``Vn`` (ANDES fills in 110 kV),
-        # worked out when the case is loaded: ANDES forgets it at ``setup()``.
-        self._buses_without_vn: frozenset[int | str] = frozenset()
-        # The ``Fault`` / ``Toggle`` / ``Alter`` devices the loaded case file
-        # defines, read when it is loaded, before anything is added to the System.
-        self._case_events: list[CaseEvent] = []
-        # The disturbances a bundle import or snapshot restore replayed onto the
-        # System, which the client never scheduled. Emptied with every new System.
-        self._restored_events: list[CaseEvent] = []
+        self._system: System | None = None
+        #: What the System was made of.
+        self._made_of: Stand | None = None
         self._setup_failed: bool = False
-        # ``_workspace`` is the per-launch workspace directory (the same one
-        # the CLI hands the FastAPI app). Snapshot files (Unit 7) live under
-        # ``<workspace>/snapshots/<case_basename>/``. ``None`` is honoured
-        # by the snapshot routes — they 409 with an actionable message —
-        # so the wrapper itself stays usable in pure unit tests that
-        # don't touch the snapshot surface.
-        self._workspace: Path | None = (
-            Path(workspace) if workspace is not None else None
-        )
-        # The open case itself, with the log of its edits (``tensa.core.case_edits``). The
-        # pre-setup System is always built from it: that is how an edit is taken back, how an
-        # element of the case file is deleted, and how a blank session (which has no file)
-        # comes back from ``reload_case``.
-        self._open(None)
-        # The ``Fault`` / ``Toggle`` / ``Alter`` devices ``add_disturbance`` put
-        # on the current System. Every other device of those models came with
-        # the case file, which is what tells the two apart when one is deleted.
-        self._client_events: list[DeviceRef] = []
-        # The disturbances the next run has, in the order they were added. They are put on
-        # every System built from the case, until a load, a reload or
-        # ``clear_disturbances`` empties the list. A snapshot keeps them.
-        self._disturbance_log: list[DisturbanceSpec] = []
+        #: What was said of the System of this case already, so that it is said once.
+        self._said: set[str] = set()
         # ``_se_measurements`` holds the in-memory ``Measurements`` object
         # populated by ``generate_measurements_from_pflow`` (Unit 13). The
         # two-step SE flow (generate → run) keeps the measurement count
         # visible to the UI before the (potentially slow) iteration cost,
         # and lets the user re-run SE against the same measurement set
-        # without regenerating noise. Reset on ``load_case`` /
-        # ``reload_case`` because a new System invalidates the cached
-        # measurement model references.
+        # without regenerating noise. A System built afresh has none, since
+        # they go by the devices of the one before.
         self._se_measurements: object | None = None
-        # The session's scratch folder is ``<workspace>/.sessions/<session_id>``.
-        self._session_id: str | None = session_id
-        self._owner_pid: int | None = owner_pid
         # The controllers of the last time-domain run that had any (see
         # ``tensa.core.tds_controllers``), kept so a run that carries on where
         # that one stopped carries its controllers on too. It holds their state
         # and no reference to the System.
         self._controller_bank: ControllerBank | None = None
-        # The identity of the case file (``tensa.engines.identity``) and the
-        # book of the keys assigned from it (``tensa.engines.keys``): how every
-        # element is named the same in every engine. Both live as long as the
-        # case does: a reload, an undo, a redo and a delete keep them, since a
-        # key never changes within a session; a new case or a blank system
-        # starts a fresh book.
-        self._identity: CaseIdentity | None = None
-        self._key_book: KeyBook = KeyBook()
-        # What the file of the last ``save_case`` does not hold of the case, for the answer
-        # to the save.
-        self.save_notes: list[str] = []
-        # How many of the book's problem notes have been logged already, so a
-        # note is logged once however often ``keys`` is called.
-        self._key_notes_logged: int = 0
-        # The files ``_base``, the identity and the book were read from, each as its path,
-        # its modification time and its size: a load of others, or of these after one changed
-        # on disk, reads them afresh; a reload of the unchanged files does not.
-        self._read_from: tuple[FileStamp, ...] | None = None
         # The settings of the last power flow ``run_pflow`` ran, with the System it
         # ran on (held weakly, so a System that was replaced is not kept alive). An
         # eigenvalue sweep solves the power flow of each System it builds with them,
@@ -121,106 +78,163 @@ class WrapperBase(CaseFiles):
         # The settings of the last power flow the session asked for on this case, whatever
         # System it was solved on: what the next one is solved with where an analysis needs it.
         self._pflow_asked_for: PflowSettings | None = None
+        #: Whether the state the buses were left in last is that of the System, and not the
+        #: power flow another engine found.
+        self._andes_ran_last = True
+        super().__init__(workspace=workspace, session_id=session_id, owner_pid=owner_pid)
+
+    # ---- the System -----
+
+    @property
+    def _ss(self) -> System | None:
+        """The System of the case as it stands, made where there is none; ``None`` with no case."""
+        if self._held is not None and not self._has_system():
+            self._make_system()
+        return self._system
+
+    @_ss.setter
+    def _ss(self, system: System | None) -> None:
+        self._system = system
+        self._made_of = self._stand()
+
+    def _has_system(self) -> bool:
+        """Whether there is a System of the case as it stands."""
+        return self._system is not None and self._stands(self._made_of)
+
+    def _outdated(self) -> bool:
+        """Whether the last System that something ran on was of the case before it was changed.
+
+        A disturbance that was added since changes what the next run goes through, and not the
+        case, so what the last one left can still be read.
+        """
+        ran = self._system is not None and bool(self._system.is_setup)
+        return ran and (self._made_of is None or self._made_of[0] is not self._held)
+
+    def _as_it_was_run(self, what: str) -> System | None:
+        """The System ``what`` was run on, to read what it left there; ``None`` where nothing has
+        run. Never makes one.
+
+        Raises :class:`RunOutdatedError` where the case has been changed since, so that what is
+        read would be of another system.
+        """
+        if self._held is None and self._system is None:
+            raise NoCaseLoadedError("no case has been loaded")
+        if self._outdated():
+            raise RunOutdatedError(what)
+        return self._system
+
+    def _forget_runs(self) -> None:
+        super()._forget_runs()
+        self._system = None
+        self._made_of = None
+        self._setup_failed = False
+        self._said = set()
+        self._se_measurements = None
+        self._pflow_asked_for = None
+        self._solved_case = None
+
+    def _make_system(self) -> None:
+        """Make the System of the case as it stands, with everything a run goes through in it."""
+        held = self.held
+        events, notes = self.happening()
+        if self._pending or not self._events_act:
+            document = held.document.model_copy(update={"events": events})
+            handles = {**held.handles, **{item.key: item.device for item in self._pending}}
+        else:
+            document, handles, notes = held.document, dict(held.handles), []
+        ss = self._system_of(document, handles, notify=True, notes=notes)
+        self._ss = ss
+        self._setup_failed = False
+        self._se_measurements = None
+
+    def _system_of(
+        self,
+        document: Any,
+        handles: Any,
+        *,
+        notify: bool = False,
+        notes: list[str] | None = None,
+    ) -> System:
+        """A new System, before ``setup()``, with what ANDES has a model for in ``document``.
+
+        Raises :class:`SetupFailedError` for a case ANDES cannot build and
+        :class:`DisturbanceValidationError` for a disturbance of the session it cannot make.
+        """
+        from tensa.engines.andes.build import build_system
+
+        # Building the System is what makes ANDES generate code it lacks, so wait for
+        # the server's background generation instead of running a second one.
+        wait_for_background_warm()
+        folder = self._data_folder()
+        given = {item.key for item in self._pending}
+        setpoints = [event for event in document.events if event["kind"] == "setpoint"]
+        document = document.model_copy(
+            update={"events": [event for event in document.events if event["kind"] != "setpoint"]}
+        )
+        try:
+            built = build_system(document, handles, None if folder is None else str(folder))
+        except AndesAppError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - whatever ANDES has against the case
+            raise SetupFailedError(
+                f"ANDES cannot build a system of this case: {_sanitize_message(str(exc))}"
+            ) from exc
+        for text in built.left_out:
+            key, _, why = text.partition(": ")
+            if key in given:
+                raise DisturbanceValidationError(f"ANDES cannot make a disturbance of the run: {why}")
+        left_out = list(built.left_out)
+        for event in setpoints:
+            key = str(event["key"])
+            try:
+                self._move_setpoint(built.system, event)
+            except DisturbanceValidationError as exc:
+                if key in given:
+                    raise
+                left_out.append(f"{key}: {exc}")
+        if notify:
+            for text in (
+                *(f"not in the runs of ANDES: {text}" for text in left_out),
+                *built.notes,
+                *(notes or []),
+            ):
+                if text not in self._said:
+                    self._said.add(text)
+                    _log.warning("%s", text)
+        return built.system
+
+    def _move_setpoint(self, ss: System, event: dict[str, Any]) -> None:
+        """Put a change of a unit's reference on ``ss`` (``DisturbanceMixin`` has it)."""
+        raise NotImplementedError
+
+    def _build_system(self, held: HeldCase) -> System:
+        """A new System of ``held``, with its own events, beside the one of the session."""
+        return self._system_of(held.document, held.handles)
+
+    def _rebuild(self) -> None:
+        """Have the next routine start from a System made afresh of the case as it stands."""
+        self._system = None
+        self._made_of = None
+        self._setup_failed = False
 
     def _require_loaded(self) -> System:
-        if self._ss is None:
+        ss = self._ss
+        if ss is None:
             raise NoCaseLoadedError("no case has been loaded")
-        return self._ss
+        return ss
 
     def keys(self) -> KeyBook:
-        """The keys of the loaded case's elements, assigning any not yet keyed.
-
-        A key names an element the same way in every engine (section 4 of
-        ``design/multiengine/spec.md``). Entries whose element is gone from the
-        System (a delete rebuilt it without them) are dropped first, so a
-        handle that comes back is keyed afresh; every other key is stable, and
-        calling this twice changes nothing. A problem the assignment notes is
-        logged once as a ``tensa.notice`` warning.
-        """
-        import logging
-
-        from tensa.core.wrapper.beyond import handles_in
-        from tensa.engines.andes.keys import assign_andes_keys
-
-        ss = self._require_loaded()
-        handles: set[tuple[str, str]] = set()
-        if self._held is not None:
-            handles.update(handles_in(self._held))
-        models = getattr(ss, "models", None)
-        if models is not None:
-            for model_name, model in models.items():
-                idx_var = getattr(model, "idx", None)
-                values = getattr(idx_var, "v", None)
-                if values is None:
-                    continue
-                try:
-                    for value in list(values):
-                        handles.add((model_name, str(value)))
-                except TypeError:
-                    continue
-        self._key_book.retain(handles)
-        self._key_book.know_also(self._stand_ins())
-        assign_andes_keys(ss, self._identity, self._key_book)
-        problems = self._key_book.problems
-        if len(problems) > self._key_notes_logged:
-            log = logging.getLogger("tensa.notice")
-            for note in problems[self._key_notes_logged :]:
-                log.warning("keys: %s", note)
-            self._key_notes_logged = len(problems)
-        return self._key_book
+        """The keys of the open case's elements, with the model and the idx in the System of each
+        element ANDES runs as another kind."""
+        book = super().keys()
+        book.know_also(self._stand_ins())
+        return book
 
     def _stand_ins(self) -> dict[str, tuple[str, int | str]]:
         """The model and the idx in the System of each element ANDES runs as another kind."""
         from tensa.engines.andes.stand_ins import stand_ins
 
         return {} if self._held is None else stand_ins(self._held.document, self._held.handles)
-
-    def _rebuild(self) -> None:
-        """Put a new System in the place of the session's (``CaseMixin`` has it)."""
-        raise NotImplementedError
-
-    def _state(self) -> dict[str, Any]:
-        """The System and what goes with it, to put back where a change fails half way."""
-        names = (
-            "_ss",
-            "_setup_failed",
-            "_held",
-            "_held_before",
-            "_buses_without_vn",
-            "_edit_log",
-            "_redo_log",
-            "_case_events",
-            "_disturbance_log",
-            "_client_events",
-            "_restored_events",
-            "_se_measurements",
-        )
-        return {name: getattr(self, name) for name in names}
-
-    def _put_back(self, state: Mapping[str, Any]) -> None:
-        for name, value in state.items():
-            setattr(self, name, value)
-
-    @contextlib.contextmanager
-    def _open_to_changes(self) -> Iterator[System]:
-        """The System as it was before any run, for a change of the case or of what acts on it.
-
-        ANDES takes nothing more on a System that a run has set up. The case is TENSA's own
-        document, so another System is built from it, with the disturbances the session has,
-        and the change is made there. A change that is refused leaves the session with the
-        System of the run, results and all.
-        """
-        ss = self._require_loaded()
-        if not (ss.is_setup or self._setup_failed):
-            yield ss
-            return
-        before = self._state()
-        self._rebuild()
-        try:
-            yield self._require_loaded()
-        except Exception:
-            self._put_back(before)
-            raise
 
     def _solved(self, refusal: type[AndesAppError]) -> System:
         """The System with its power flow solved (``PflowMixin`` has it)."""
@@ -255,20 +269,7 @@ class WrapperBase(CaseFiles):
             self._setup_failed = True
             raise SetupFailedError("setup() returned False")
         give_fixed_q(ss)
-
-
-def changes_the_case[**P, R](
-    method: Callable[Concatenate[Any, P], R],
-) -> Callable[Concatenate[Any, P], R]:
-    """For a method of the wrapper that changes the case or what acts on it, which can be
-    called whether or not something has run (:meth:`WrapperBase._open_to_changes`)."""
-
-    @functools.wraps(method)
-    def changed(self: Any, /, *args: P.args, **kwargs: P.kwargs) -> R:
-        with self._open_to_changes():
-            return method(self, *args, **kwargs)
-
-    return changed
+        self.note_run()
 
 
 # Filesystem path patterns to strip from ANDES exception messages before
@@ -276,19 +277,6 @@ def changes_the_case[**P, R](
 # structure; the andes install path leaks the wheel layout. Both add noise
 # without giving the client actionable detail.
 _PATH_PATTERN = re.compile(r"/[\w./\-_]+(?:\.py|\.raw|\.dyr|\.xlsx|\.json|\.m)\b")
-
-
-#: How many of what a system holds a refusal names.
-_HELD_SHOWN = 10
-
-
-def held_text(held: Sequence[Any]) -> str:
-    """What the system does hold, for the refusal of a name it does not."""
-    if not held:
-        return "It has none."
-    shown = ", ".join(str(idx) for idx in held[:_HELD_SHOWN])
-    more = f" and {len(held) - _HELD_SHOWN} more" if len(held) > _HELD_SHOWN else ""
-    return f"It has {shown}{more}."
 
 
 def _sanitize_message(message: str) -> str:

@@ -22,6 +22,8 @@ class TopologyEntry:
     name: str
     kind: str  # ANDES model class name (e.g., "Bus", "Line", "GENROU")
     params: dict[str, Any] = field(default_factory=dict)
+    # What a run takes for each param the case does not give.
+    defaults: dict[str, Any] = field(default_factory=dict)
     # The element's key (section 4 of ``design/multiengine/spec.md``): the same
     # in every engine that loads the case. ``None`` where the entry was built
     # away from the key book.
@@ -153,7 +155,7 @@ class LineFlow:
     rating (a ``rate_a`` of zero).
     """
 
-    # ``q`` and ``q_to`` are ``None`` for a DC power flow (a Sienna session's
+    # ``q`` and ``q_to`` are ``None`` for a DC power flow (Sienna's
     # ``method`` dc or ptdf-dc), which computes no reactive power; an AC power
     # flow, and every ANDES one, fills them.
     p: float

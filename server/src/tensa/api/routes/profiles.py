@@ -48,7 +48,6 @@ from tensa.core.session import (
     SessionManager,
     WorkerError,
 )
-from tensa.core.wrapper import ParamValue
 
 router = APIRouter()
 
@@ -241,19 +240,7 @@ def _entry_from_payload(payload: object) -> TopologyEntry:
                 f"{type(payload).__name__}"
             ),
         )
-    raw_params = payload.get("params") or {}
-    if not isinstance(raw_params, dict):
-        raw_params = {}
-    coerced: dict[str, ParamValue | None] = {}
-    for k, v in raw_params.items():
-        if v is None or isinstance(v, (bool, int, float, str)):
-            coerced[str(k)] = v
-    return TopologyEntry(
-        idx=str(payload.get("idx", "")),
-        name=str(payload.get("name", "")),
-        kind=str(payload.get("kind", "TimeSeries")),
-        params=coerced,  # type: ignore[arg-type]
-    )
+    return TopologyEntry(**{**payload, "idx": str(payload["idx"])})
 
 
 # ---- routes ---------------------------------------------------------------

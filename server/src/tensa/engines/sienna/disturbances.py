@@ -1,60 +1,31 @@
-"""Pending disturbances of a Sienna session, in the neutral form of section
-6.4 of ``design/multiengine/spec.md``.
+"""What a run of Sienna goes through, as PowerSimulationsDynamics takes it.
 
-A disturbance comes in one of two forms. The specs of the disturbance route are
-mapped onto the neutral kinds (a ``Fault`` on a bus is ``bus_fault``; a
-``Toggle`` on a line is ``branch_trip``, on a generator ``gen_trip``), and what
-cannot be mapped is refused, naming what the engine takes. A disturbance of a
-study document (``study_doc.Disturbance``) is neutral as it comes
-(``from_study``). At the start of a run the pending list becomes the JSON list
-``tds_run_json`` takes, with bus numbers and ids from the key book.
+A disturbance comes as one of a study document (``study_doc.Disturbance``), which is held to the
+case and to what PSID can change (:func:`from_study`). At the start of a run the list becomes the
+JSON list ``tds_run_json`` takes, with bus numbers and ids from the names of the System.
 
-It also holds the islanding check of spec section 4: PSID cannot simulate a
-network that splits, so a branch trip that would island the system is refused
-here, before the run, against the network as it is at that time
-(``walk_switchings``): a branch that was closed again before counts as in. The
-checks read the network of the case (``network_rows``) and need no System.
+It also holds the islanding check of section 4 of ``design/multiengine/spec.md``: PSID cannot
+simulate a network that splits, so a branch trip that would split it is refused here, before the
+run, against the network as it is at that time (:func:`islands`): a branch that was closed again
+before counts as in. The checks read the network of the case (``network_rows``) and need no System.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import ValidationError
 
-from tensa.core.disturbance import BOLTED_FAULT_PU, AlterSpec, FaultSpec, ToggleSpec
+from tensa.core.disturbance import BOLTED_FAULT_PU
 from tensa.core.errors import DisturbanceValidationError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.language.running import as_it_runs
-from tensa.engines.roles import role_of_model
 from tensa.engines.study_doc import Disturbance, StudyDocError
-
-# What a refusal names as the kinds the engine takes.
-_TAKES = (
-    "the Sienna engine takes a Fault on a bus, a Toggle on a Line "
-    "(a branch trip) or on a generator (a generator trip)"
-)
 
 # How many bus numbers the islanding refusal lists before "and N more".
 _LISTED_BUSES = 10
-
-
-@dataclass(frozen=True)
-class PendingDisturbance:
-    """One disturbance a Sienna session holds for its next run.
-
-    ``spec`` is the route's spec as accepted, so ``list_disturbances`` answers
-    exactly what was posted, as the ANDES wrapper's log does; it is ``None``
-    for one that came in the neutral form. ``neutral`` is the section 6.4
-    form: ``kind``, the target's key (``bus`` for a fault), and the times and
-    values, powers in MW and MVAr.
-    """
-
-    spec: FaultSpec | ToggleSpec | None
-    neutral: dict[str, Any]
 
 
 def network_rows(document: CaseDocument) -> dict[str, Any]:
@@ -76,57 +47,6 @@ def network_rows(document: CaseDocument) -> dict[str, Any]:
             for branch in branches
         ],
     }
-
-
-def to_pending(
-    spec: FaultSpec | ToggleSpec | AlterSpec, book: KeyBook
-) -> PendingDisturbance:
-    """Map one accepted spec to its neutral form.
-
-    Raises :class:`DisturbanceValidationError` for what the Sienna engine does
-    not take, with a message that names what it does take.
-    """
-    if isinstance(spec, FaultSpec):
-        bus_key_found = book.key_of("Bus", spec.bus_idx)
-        if bus_key_found is None:
-            raise DisturbanceValidationError(
-                f"the Sienna engine has no bus {spec.bus_idx!r} for the fault"
-            )
-        neutral: dict[str, Any] = {
-            "kind": "bus_fault",
-            "bus": bus_key_found,
-            "t_on": spec.tf,
-            "t_clear": spec.tc,
-            "r_pu": spec.rf,
-            "x_pu": spec.xf,
-        }
-        return PendingDisturbance(spec=spec, neutral=neutral)
-    if isinstance(spec, ToggleSpec):
-        if spec.model == "Line":
-            branch_key_found = book.key_of("Line", spec.dev_idx)
-            if branch_key_found is None:
-                raise DisturbanceValidationError(
-                    f"the Sienna engine has no branch {spec.dev_idx!r} for the toggle"
-                )
-            neutral = {"kind": "branch_trip", "target": branch_key_found, "t": spec.t}
-            return PendingDisturbance(spec=spec, neutral=neutral)
-        # The static generator, or its machine, which stands for the whole unit.
-        if spec.model in ("PV", "Slack") or role_of_model(spec.model) == "machine":
-            key = book.key_of(spec.model, spec.dev_idx)
-            if key is None and spec.model in ("PV", "Slack"):
-                # A generator is one or the other by its bus, which the client need not know.
-                other = "Slack" if spec.model == "PV" else "PV"
-                key = book.key_of(other, spec.dev_idx)
-            if key is None or not key.startswith("gen:"):
-                raise DisturbanceValidationError(
-                    f"the Sienna engine has no generator {spec.dev_idx!r} for the toggle"
-                )
-            neutral = {"kind": "gen_trip", "target": key.split("/", 1)[0], "t": spec.t}
-            return PendingDisturbance(spec=spec, neutral=neutral)
-        raise DisturbanceValidationError(
-            f"{_TAKES}; it does not take a Toggle on {spec.model}"
-        )
-    raise DisturbanceValidationError(f"{_TAKES}; it does not take an Alter")
 
 
 # What each kind acts on.
@@ -160,7 +80,7 @@ def _bucket_of(book: KeyBook, key: str) -> str | None:
     return "branch" if entry.bucket in ("line", "transformer") else entry.bucket
 
 
-def from_study(neutral: dict[str, Any], book: KeyBook, base_mva: float) -> PendingDisturbance:
+def from_study(neutral: Mapping[str, Any], book: KeyBook, base_mva: float) -> dict[str, Any]:
     """One disturbance of a study document, held to the case.
 
     Raises :class:`DisturbanceValidationError` for a document that is not one,
@@ -180,17 +100,17 @@ def from_study(neutral: dict[str, Any], book: KeyBook, base_mva: float) -> Pendi
     if item.kind == "bus_fault":
         if _bucket_of(book, str(item.bus)) != "bus":
             raise DisturbanceValidationError(f"the case has no bus {item.bus!r} for the fault")
-        return PendingDisturbance(spec=None, neutral=held)
+        return held
     key = str(item.target)
     bucket = _bucket_of(book, key)
     if bucket is None:
         raise DisturbanceValidationError(f"the case has no element {key!r} for the {item.kind}")
     if item.kind == "set":
-        return PendingDisturbance(spec=None, neutral=_from_set(item, bucket, base_mva))
+        return _from_set(item, bucket, base_mva)
     wanted = _TARGETS[item.kind]
     if bucket != wanted:
         raise DisturbanceValidationError(f"a {item.kind} acts on a {wanted}, and {key!r} is none")
-    return PendingDisturbance(spec=None, neutral=held)
+    return held
 
 
 def _from_set(item: Disturbance, bucket: str, base_mva: float) -> dict[str, Any]:
@@ -229,49 +149,25 @@ def _from_set(item: Disturbance, bucket: str, base_mva: float) -> dict[str, Any]
     )
 
 
-@dataclass(frozen=True)
-class Switching:
-    """A branch that goes out (``trip``), comes back (``close``) or changes
-    from what it is (``toggle``) at ``t``."""
-
-    t: float
-    action: Literal["trip", "close", "toggle"]
-    key: str
-
-
-def walk_switchings(
-    network: Mapping[str, Any], switchings: Sequence[Switching]
-) -> tuple[list[Literal["trip", "close"]], str | None]:
-    """What each switching does, in the order given, and the refusal of the
-    first that islands the network as it is at that time (or ``None``).
+def islands(network: Mapping[str, Any], acting: Sequence[Mapping[str, Any]]) -> str | None:
+    """Why the first branch trip of ``acting`` that splits the network as it is at that time
+    cannot be run, or ``None`` when none does.
 
     At one time the branches that come back do so before any goes out.
     """
     rows = [dict(row) for row in network["branches"]]
     by_key = {row["key"]: row for row in rows}
     now = {**network, "branches": rows}
-    done: list[Literal["trip", "close"]] = ["trip"] * len(switchings)
-    refusal: str | None = None
-    for t in sorted({item.t for item in switchings}):
-        trips: list[Switching] = []
-        for position, item in enumerate(switchings):
-            if item.t != t:
-                continue
-            row = by_key.get(item.key)
-            out = row is not None and not row["available"]
-            if item.action == "close" or (item.action == "toggle" and out):
-                done[position] = "close"
-                if row is not None:
-                    row["available"] = True
-            else:
-                trips.append(item)
-        for item in trips:
-            if refusal is None:
-                refusal = islanding_refusal(now, item.key)
-            row = by_key.get(item.key)
-            if row is not None:
-                row["available"] = False
-    return done, refusal
+    switchings = [item for item in acting if item["kind"] in ("branch_trip", "branch_close")]
+    for item in sorted(switchings, key=lambda one: (float(one["t"]), one["kind"] != "branch_close")):
+        row = by_key.get(str(item["target"]))
+        if item["kind"] == "branch_trip":
+            refusal = islanding_refusal(now, str(item["target"]))
+            if refusal is not None:
+                return refusal
+        if row is not None:
+            row["available"] = item["kind"] == "branch_close"
+    return None
 
 
 def _components(
@@ -337,23 +233,18 @@ def _ends(network: Mapping[str, Any], without: str | None) -> list[tuple[int, in
 
 
 def run_json_entries(
-    pending: list[PendingDisturbance],
+    acting: Sequence[Mapping[str, Any]],
     book: KeyBook,
-    switched: Sequence[Literal["trip", "close"]] | None = None,
     topology: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """The ``disturbances`` list ``tds_run_json`` takes, in pending order.
+    """The ``disturbances`` list ``tds_run_json`` takes, in the order given.
 
     A key becomes the bus numbers and ids the element has in the System, with its name
     there beside them: ``book`` has the name and ``topology`` the row of it. What a key
-    reads as need not be either. ``switched`` says for every branch trip or closing, in
-    order, which of the two it is (``walk_switchings``). A key that is not in the System
-    raises :class:`DisturbanceValidationError` naming it.
+    reads as need not be either. A key that is not in the System raises :class:`DisturbanceValidationError` naming it.
     """
     entries: list[dict[str, Any]] = []
-    turns = iter(switched or ())
-    for item in pending:
-        neutral = item.neutral
+    for neutral in acting:
         kind = str(neutral["kind"])
         key = str(neutral.get("target") or neutral.get("bus"))
         address = _in_system(kind, book.entry_of(key), topology or {})
@@ -361,8 +252,6 @@ def run_json_entries(
             raise DisturbanceValidationError(
                 f"the disturbance on {key} cannot be run: it is not in the System of the case"
             )
-        if kind in ("branch_trip", "branch_close"):
-            kind = f"branch_{next(turns, kind.removeprefix('branch_'))}"
         given = {k: v for k, v in neutral.items() if k not in ("kind", "target", "bus")}
         if kind == "bus_fault" and not given.get("r_pu") and not given.get("x_pu"):
             # Julia adds the admittance of a fault to the network, and a bolted one has none.

@@ -1230,6 +1230,20 @@ def needs_of(view: CaseView, routine: str, engines: Sequence[str]) -> Needs:
     return Needs(tuple(missing), tuple(conditional), tuple(assumed))
 
 
+def refused_by(view: CaseView, routine: str, engine: str) -> list[Missing]:
+    """What ``engine`` refuses ``routine`` for and another engine may not, whatever is asked.
+
+    Each is a refusal the engine has itself once it has started and read the case. What an
+    option can answer (``when``) is left to it, and so is what is assumed.
+    """
+    return [
+        found
+        for rule in RULES
+        if engine in rule.engines and routine in rule.routines and not rule.when
+        and (found := _found(view, rule)) is not None
+    ]
+
+
 def met(view: CaseView) -> dict[str, bool]:
     """Whether a case has each kind of data the table of the analyses names."""
     waits: dict[str, tuple[Callable[[CaseView], Missing | None], ...]] = {

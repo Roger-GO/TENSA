@@ -2,134 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from tensa.core.errors import ElementValidationError, SetupFailedError
-from tensa.core.wrapper.base import _sanitize_message, changes_the_case
-from tensa.core.wrapper.elements import ElementsMixin
-from tensa.core.wrapper.results import TopologyEntry
-from tensa.core.wrapper.topology import _collect_models
+from tensa.core.errors import SetupFailedError
+from tensa.core.wrapper.base import WrapperBase
 
 
-class PmuMixin(ElementsMixin):
-    """PMU placement and the CSV of what the PMUs measured in a run."""
+class PmuMixin(WrapperBase):
+    """The CSV of what the PMUs measured in the last time-domain run.
 
-    # ----- PMU placement (Unit 14) -----
-    #
-    # PMUs are a separate vertical from generic add_element on the API
-    # surface (per Unit 14 plan): the placement dialog, the listing
-    # endpoint, and the post-run CSV export are all PMU-scoped. The
-    # wrapper-side mechanics still re-use the generic ``add_element`` /
-    # ``delete_element`` paths so PMUs participate in the existing
-    # ``_edit_log`` reload-and-replay machinery without growing a
-    # parallel buffer.
-    #
-    # PMU outputs during TDS:
-    # - ``am`` (state) — phase angle measurement, low-pass-filtered with
-    #   time constant ``Ta`` (default 0.1s; substrate ships 0.05s).
-    # - ``vm`` (state) — voltage magnitude measurement, low-pass-filtered
-    #   with time constant ``Tv``. Both states track their respective
-    #   bus values via ``e_str = a - am`` / ``v - vm``.
-    # ANDES auto-generates ``PMU_<n>`` idx values when not supplied.
-
-    @changes_the_case
-    def add_pmu(
-        self, bus_idx: int | str, Ta: float = 0.05, Tv: float = 0.05
-    ) -> TopologyEntry:
-        """Add a PMU instance attached to ``bus_idx`` — Unit 14.
-
-        ``bus_idx`` is forwarded as-is to ANDES. Cases loaded from .raw
-        files use integer-typed bus idx values; .xlsx / .json cases use
-        strings. The wrapper's bus-existence check looks up against
-        ``ss.Bus.idx.v`` with string-equality coercion so either form
-        works on the API surface.
-
-        Returns the freshly-built ``TopologyEntry`` for the new PMU
-        (``kind="PMU"``, ``params`` includes ``bus`` / ``Ta`` / ``Tv``).
-
-        Raises ``ElementValidationError`` (→ 422) when the bus does not
-        exist on the loaded System (the underlying ANDES error is
-        opaque; we pre-validate so the user sees an actionable message).
-        """
-        ss = self._require_loaded()
-        self._require_room_in_edit_log()
-
-        # Pre-validate bus existence so the user gets a clean 422 instead
-        # of ANDES's internal "no such ACNode" exception inside ss.add.
-        bus_obj = getattr(ss, "Bus", None)
-        bus_idx_var = getattr(bus_obj, "idx", None) if bus_obj is not None else None
-        bus_values = list(
-            getattr(bus_idx_var, "v", []) if bus_idx_var is not None else []
-        )
-        bus_idx_str = str(bus_idx)
-        # Look up the resolved bus value with the same type ANDES has on
-        # ``ss.Bus.idx.v``. PSS/E .raw cases store integer-typed idxes;
-        # .xlsx / .json cases store strings. The API surface always sends
-        # strings, so we resolve the matching value and forward it with
-        # ANDES's native type — otherwise ``ss.setup`` would later crash
-        # with "<Bus>: device not exist with idx=1." (string vs int
-        # mismatch in the cross-reference table).
-        resolved_bus: int | str | None = None
-        for value in bus_values:
-            if str(value) == bus_idx_str:
-                resolved_bus = value
-                break
-        if resolved_bus is None:
-            raise ElementValidationError(
-                f"no Bus with idx={bus_idx!r} on the loaded System; "
-                f"PMU placement requires an existing bus"
-            )
-
-        params: dict[str, Any] = {
-            "bus": resolved_bus,
-            "Ta": float(Ta),
-            "Tv": float(Tv),
-        }
-        # Snapshot for replay BEFORE ANDES mutates the dict in-place
-        # (ss.add can pop fields during model registration).
-        replay_snapshot = dict(params)
-        try:
-            new_idx = ss.add("PMU", params)
-        except Exception as exc:  # noqa: BLE001
-            raise ElementValidationError(
-                f"ANDES rejected PMU add for bus {bus_idx!r}: "
-                f"{_sanitize_message(str(exc))}"
-            ) from exc
-
-        # Record via the same log ``add_element`` uses so reload-and-
-        # replay carries the PMU, with the idx ANDES assigned.
-        self._record_add("PMU", replay_snapshot, new_idx)
-
-        entry = self._lookup_topology_entry("PMU", new_idx)
-        if entry is None:
-            raise ElementValidationError(
-                f"ANDES accepted PMU add but no device with idx={new_idx!r} "
-                "was found on read-back"
-            )
-        return entry
-
-    def list_pmus(self) -> list[TopologyEntry]:
-        """Return every PMU instance currently on the loaded System.
-
-        Empty list when no PMUs have been placed (the common case for a
-        freshly-loaded stock case — ANDES's bundled IEEE 14 / 39 /
-        kundur cases ship with zero PMUs). Works pre- or post-setup —
-        the read goes through ``_collect_models`` which is state-agnostic.
-        """
-        ss = self._require_loaded()
-        return _collect_models(ss, ["PMU"])
-
-    def delete_pmu(self, idx: int | str) -> None:
-        """Remove a PMU, whether :meth:`add_pmu` placed it or the case file
-        brought it — Unit 14.
-
-        It is a :meth:`delete_element`, which undo takes back. Nothing names a PMU, so
-        it finds no dependents.
-
-        Raises ``ElementNotFoundError`` (→ 404) when no PMU with that
-        idx exists.
-        """
-        self.delete_element("PMU", idx)
+    A PMU has two states, ``am`` for the angle and ``vm`` for the voltage of its bus, each behind
+    a low-pass filter with the time constant ``Ta`` or ``Tv``.
+    """
 
     def export_pmu_csv(self) -> str:
         """Build a long-form CSV of every PMU's am/vm trajectories from
@@ -165,10 +47,8 @@ class PmuMixin(ElementsMixin):
         import csv
         import io
 
-        ss = self._require_loaded()
-        # Gate on setup so the caller sees a clean 409 rather than an
-        # opaque KeyError when ``ss.dae.ts`` hasn't been populated yet.
-        if not ss.is_setup:
+        ss = self._as_it_was_run("time-domain run")
+        if ss is None or not ss.is_setup:
             raise SetupFailedError(
                 "PMU export requires a TDS run; setup() has not been "
                 "committed on this session"

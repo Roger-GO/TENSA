@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsTheDynamics
 from tensa.core.dae_vars import MAX_DAE_VARS
 from tensa.core.stream import MAX_TRACE_VALUES
 from tensa.core.tds_controllers import (
@@ -18,7 +19,7 @@ from tensa.core.wrapper.tds import IntegratorName
 from tensa.engines.sienna.ext import SiennaExtSpec
 
 
-class TdsRunRequest(BaseModel):
+class TdsRunRequest(RunsTheDynamics):
     """Request body for ``POST /sessions/{id}/tds`` (batch mode).
 
     Streaming runs use the WebSocket at ``/ws/{session_id}`` and are started
@@ -50,9 +51,8 @@ class TdsRunRequest(BaseModel):
         default=None,
         description=(
             "How loads behave in the run: ``impedance`` (the default), "
-            "``power`` or ``as-case``. A Sienna session takes all three; an "
-            "ANDES session takes it left out or ``impedance``, which is what "
-            "ANDES does, and refuses the other two with 422."
+            "``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other "
+            "two with 422."
         ),
     )
     vars: list[Literal["bus_v", "gen_state", "gen_power", "line_flow", "load_pq"]] | None = Field(
@@ -104,9 +104,9 @@ class TdsRunRequest(BaseModel):
             "against the reference bus when ``bus_v`` is streamed, and "
             "``rotor_angle_rel|<unit key>`` for every machine, against the "
             "inertia-weighted mean, when ``gen_state`` is. A series that has "
-            "no neutral name is refused with 422 before anything runs. A "
-            "Sienna session's names are already neutral; the field is "
-            "accepted there and changes nothing. The streaming ``start_tds`` "
+            "no neutral name is refused with 422 before anything runs. The "
+            "names of Sienna and VeraGrid are neutral already, and the field "
+            "changes nothing there. The streaming ``start_tds`` "
             "frame takes the same field."
         ),
     )
@@ -163,8 +163,8 @@ class TdsRunRequest(BaseModel):
             "``dynamic_branches`` marks branches to simulate dynamically "
             "(PSID's DynamicBranch) and ``inverters`` attaches a PSID inverter "
             "model from a published parameter set to a generator that has no "
-            "dynamic record. An ANDES session refuses the field with 422, as "
-            "does the streaming ``start_tds`` frame. ``GET /engines`` lists "
+            "dynamic record. A run in another engine refuses the field with 422, "
+            "and the streaming ``start_tds`` frame has none. ``GET /engines`` lists "
             "the parameter sets under the Sienna engine's tds routine options."
         ),
     )
@@ -306,7 +306,7 @@ class TdsControllerResult(BaseModel):
     )
 
 
-class TdsBatchResult(BaseModel):
+class TdsBatchResult(RanInAnEngine):
     """Result of a batch TDS run (post-completion delivery).
 
     Streaming TDS uses a different code path (the WebSocket at
@@ -335,17 +335,16 @@ class TdsBatchResult(BaseModel):
         ...,
         description=(
             "Number of times the per-step ``TDS.callpert`` hook fired during "
-            "the run. Useful as a sanity check that streaming is wired."
+            "the run. Useful as a sanity check that streaming is wired. 0 for an "
+            "engine without such a hook."
         ),
     )
     integrator: IntegratorName | Literal["ida"] | None = Field(
         default=None,
         description=(
-            "The integrator the run used. An ANDES session answers the one the "
-            "request named (the default ``trapezoidal`` when it named none); a "
-            "Sienna session answers ``ida``, Sundials' IDA on the residual "
-            "model, which is the one it runs. ``null`` only on responses from "
-            "before this field existed."
+            "The integrator the run used. ANDES answers the one the request named "
+            "(the default ``trapezoidal`` when it named none), Sienna ``ida``, "
+            "Sundials' IDA on the residual model, and VeraGrid ``trapezoidal``."
         ),
     )
     job_id: str | None = Field(
@@ -362,11 +361,10 @@ class TdsBatchResult(BaseModel):
     traces: TdsTraces | None = Field(
         default=None,
         description=(
-            "The recorded series, every step of the run. An ANDES session "
-            "answers the values of the request's ``dae_vars`` (``null`` when "
-            "the request named none); a Sienna session answers its column plan "
-            "under neutral names (``voltage|bus:7``, ``rotor_speed|gen:1-1``, "
-            "``angle_rel|bus:7``)."
+            "The recorded series, every step of the run. ANDES answers the values "
+            "of the request's ``dae_vars`` (``null`` when the request named none); "
+            "Sienna and VeraGrid answer the buses and the machines "
+            "under neutral names (``voltage|bus:7``, ``rotor_speed|gen:1-1``)."
         ),
     )
     post: TdsTraces | None = Field(
@@ -374,10 +372,14 @@ class TdsBatchResult(BaseModel):
         description=(
             "Series read from the engine's own results after the run, on their "
             "own time base, which can hold an instant twice at a disturbance: "
-            "a Sienna session answers each generating unit's electrical power "
-            "(``p|gen:1-1`` in MW, ``q|gen:1-1`` in MVAr). ``null`` for an "
-            "ANDES session and when none could be read."
+            "Sienna answers each generating unit's electrical power "
+            "(``p|gen:1-1`` in MW, ``q|gen:1-1`` in MVAr). ``null`` for the "
+            "other engines and when none could be read."
         ),
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What the engine has to say of the run, in sentences for a user.",
     )
     controllers: list[TdsControllerResult] | None = Field(
         default=None,
@@ -444,7 +446,7 @@ class TdsControllerTarget(BaseModel):
     )
 
 
-class TdsControllerCatalogue(BaseModel):
+class TdsControllerCatalogue(RanInAnEngine):
     """The controllers a TDS run takes, for the loaded case."""
 
     types: list[Literal["droop", "ffr"]] = Field(
@@ -506,7 +508,7 @@ class DaeVariableInfo(BaseModel):
     )
 
 
-class DaeVariableList(BaseModel):
+class DaeVariableList(RanInAnEngine):
     """A page of the ANDES variables of the loaded case."""
 
     total: int = Field(
@@ -517,7 +519,7 @@ class DaeVariableList(BaseModel):
     )
 
 
-class TdsInitRequest(BaseModel):
+class TdsInitRequest(RunsTheDynamics):
     """Request body for ``POST /sessions/{id}/tds/init``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -563,7 +565,7 @@ class TdsInitResidual(BaseModel):
     )
 
 
-class TdsInitResult(BaseModel):
+class TdsInitResult(RanInAnEngine):
     """Result of ``POST /sessions/{id}/tds/init``."""
 
     initialized: bool = Field(

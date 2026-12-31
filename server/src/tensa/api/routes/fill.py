@@ -36,7 +36,7 @@ router = APIRouter(route_class=body_limited_route(_MOST_BYTES, "a fill"))
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": "No case is loaded, the session is busy, or its case cannot be filled in.",
+            "description": "No case is loaded, or the session is busy.",
         },
         413: {"model": ProblemDetails, "description": "The body is too large."},
         422: {
@@ -62,7 +62,6 @@ async def fill_values(session_id: str, body: FillRequest, request: Request) -> F
         ) as job_id:
             payload: Any = await manager.invoke(session_id, "fill_values", {"values": body.values})
         document = await case_document_of(manager, session_id)
-        engine = manager.engine_of(session_id)
     except SessionExpiredError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkerError as exc:
@@ -70,6 +69,6 @@ async def fill_values(session_id: str, body: FillRequest, request: Request) -> F
     return FillResponse(
         filled=[FilledValueOut(**entry) for entry in payload["filled"]],
         reset=payload["reset"],
-        readiness=await asyncio.to_thread(listing_of, document, engine, body.routine),
+        readiness=await asyncio.to_thread(listing_of, document, body.routine),
         job_id=job_id,
     )

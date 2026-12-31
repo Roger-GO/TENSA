@@ -240,9 +240,9 @@ class AnalysisListResponse(BaseModel):
         description="The kinds of disturbance a time-domain run takes, with their fields."
     )
     can_fill: bool = Field(
-        description="Whether POST /sessions/{id}/analyses/fill can put values into this case."
+        description="Whether POST /sessions/{id}/analyses/fill can put values into the case, which it always can."
     )
-    can_fill_reason: str | None = Field(description="Why it cannot, when it cannot.")
+    can_fill_reason: str | None = Field(description="Always null.")
 
 
 class FillRequest(BaseModel):
@@ -279,9 +279,8 @@ class FillResponse(BaseModel):
 
     filled: list[FilledValueOut] = Field(description="Every value that was put in the case.")
     reset: bool = Field(
-        description="Whether a run had set the system up. It was built again with the values, so "
-        "what the runs before found is of the case as it was: run them again. The edits and the "
-        "disturbances stay."
+        description="Whether something had run on the case. What it found is of the case as it was "
+        "before the values: run it again. The edits and the disturbances stay."
     )
     readiness: AnalysisListResponse = Field(description="The listing of the analyses, as it is now.")
     job_id: str | None = Field(default=None, description="The job this ran as.")

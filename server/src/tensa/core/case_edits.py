@@ -45,10 +45,18 @@ from tensa.core.errors import (
 from tensa.core.esd1 import MODEL as ESD1_MODEL
 from tensa.core.esd1 import check_values as check_esd1_values
 from tensa.core.unit_data import UNIT_MODELS, UNIT_PARAMS, checked_unit_params, params_of, unit_fact
+from tensa.engines.andes.events import EVENT_KINDS
 from tensa.engines.angle_limits import branches_of
-from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord, LoadRecord
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    DeviceRecord,
+    GeneratorRecord,
+    LoadRecord,
+)
 from tensa.engines.keys import branch_key, bus_key, generator_key, load_key, shunt_key
 from tensa.engines.language import kinds
+from tensa.engines.language.ratings import Ratings
 from tensa.engines.roles import SHARES
 
 if TYPE_CHECKING:
@@ -872,7 +880,6 @@ def filled_values(
 def bound_to(held: HeldCase, key: str) -> tuple[list[str], list[str]]:
     """What cannot stay in the case without an element: the elements, nearest first, and the
     devices of its events that act on any of them or on the element."""
-    from tensa.engines.andes.events import EVENT_KINDS
     from tensa.engines.language.held import dependents_of, split_key
 
     near: list[str] = []
@@ -1038,7 +1045,7 @@ def listed_among(kind: str) -> str:
     return _listed_groups().get(str(kinds()[kind]["group"]), "others")
 
 
-def entry_of(held: HeldCase, key: str) -> TopologyEntry:
+def entry_of(held: HeldCase, key: str, ratings: Ratings | None = None) -> TopologyEntry:
     """An element as the topology has it, from the case alone. A param the case does not give is
     not among its ``params``."""
     from tensa.core.wrapper.results import TopologyEntry
@@ -1062,8 +1069,31 @@ def entry_of(held: HeldCase, key: str) -> TopologyEntry:
             for name, value in params.items()
             if value is not None
         },
+        defaults=taken_instead(
+            held,
+            kind,
+            params,
+            (ratings or Ratings(held.document)).of(record) if isinstance(record, DeviceRecord) else {},
+        ),
         key=key,
     )
+
+
+def taken_instead(
+    held: HeldCase, kind: str, params: Mapping[str, Any], rated: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What a run takes for each param of an element the case does not give, by name: what the
+    case itself says of it (the frequency, the voltage of the bus of a branch, the rating
+    ``rated`` of what a device is connected to) and else the usual value of the catalogue. One
+    that has no usual value is not told of."""
+    given = {name: value for name, value in params.items() if value is not None}
+    known = kinds()[kind]["params"]
+    taken = _usual(kind, known) | {**rated} | with_usual_values(held, kind, given)
+    return {
+        name: value
+        for name, value in taken.items()
+        if name in known and name not in given and name not in ("idx", "name") and value is not None
+    }
 
 
 def case_events(held: HeldCase) -> dict[str, tuple[CaseEvent, bool]]:
@@ -1103,7 +1133,7 @@ def topology_of(held: HeldCase) -> TopologySnapshot:
     from tensa.core.wrapper.results import TopologySnapshot
     from tensa.engines.language.held import key_entry, split_key
 
-    document = held.document
+    document, ratings = held.document, Ratings(held.document)
     snapshot = TopologySnapshot(
         state="pre-setup",
         buses=[entry_of(held, bus.key) for bus in document.buses],
@@ -1123,7 +1153,7 @@ def topology_of(held: HeldCase) -> TopologySnapshot:
         if split_key(load.key) in held.handles:
             snapshot.loads.append(_split_entry(held, load))
     for device in document.devices:
-        getattr(snapshot, listed_among(device.kind)).append(entry_of(held, device.key))
+        getattr(snapshot, listed_among(device.kind)).append(entry_of(held, device.key, ratings))
     snapshot.has_dynamics = any(
         key_entry(held, device.key).bucket == "dynamic" for device in document.devices
     )
@@ -1131,11 +1161,30 @@ def topology_of(held: HeldCase) -> TopologySnapshot:
 
 
 def entry_at(held: HeldCase, key: str) -> TopologyEntry | None:
-    """The entry of an element, or ``None`` for one that is no element of the case."""
+    """The entry of an element or of an event of the case, or ``None`` for one it has not."""
     if key in held.records:
         return entry_of(held, key)
+    if key in held.handles and held.handles[key][0] in EVENT_KINDS:
+        return _event_entry(held, key)
     load = held.records.get(key.removesuffix("/zip"))
     return _split_entry(held, load) if key in held.handles and isinstance(load, LoadRecord) else None
+
+
+def _event_entry(held: HeldCase, key: str) -> TopologyEntry | None:
+    """An event of the case as the device it goes by."""
+    from tensa.core.wrapper.results import TopologyEntry
+    from tensa.engines.andes.events import SECOND, event_devices
+
+    kind, idx = held.handles[key]
+    needed = event_devices(held.document, held.handles)
+    for event, acting in zip(held.document.events, needed, strict=True):
+        for at, (_, params) in enumerate(acting.devices):
+            if str(event["key"]) + SECOND * at == key:
+                given = {name: value for name, value in params.items() if value is not None}
+                return TopologyEntry(
+                    idx=idx, name=str(event.get("name") or idx), kind=kind, params=given, key=key
+                )
+    return None
 
 
 def _split_entry(held: HeldCase, load: LoadRecord) -> TopologyEntry:

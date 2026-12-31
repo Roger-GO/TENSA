@@ -28,9 +28,20 @@ class _Session:
     ctrl: Any  # multiprocessing.connection.Connection (no Generic in 3.12 stdlib)
     data: Any
     abort_event: Any  # multiprocessing.synchronize.Event
+    # The engine whose process this is. The one that holds the case of a session is that of
+    # ANDES; every other belongs to a session as a side session.
     engine: str = "andes"
-    # The home session that owns this worker, or None for a home session.
-    home_id: str | None = None
+    # The session that owns this worker, or None for one that holds a case.
+    owner_id: str | None = None
+    # The operation of an engine with a process of its own that is running on the case, for
+    # which the session is as busy as for one in the process of the case (``calculate``), and
+    # the side session it runs in once it has begun.
+    occupied: str | None = None
+    running_beside: str | None = None
+    # Whether a stop was asked for before the run began there.
+    stop_asked: bool = False
+    # The engine that did each operation last, for what is read of a run afterwards.
+    ran: dict[str, str] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
     # The op the worker is answering, for whoever finds the lock taken (``invoke``).
     answering: str | None = None
@@ -112,7 +123,7 @@ class SessionManagerBase:
         self._sweep_workers = default_sweep_workers() if sweep_workers is None else sweep_workers
         self._sessions: dict[str, _Session] = {}
         self._registry_lock = threading.Lock()
-        # Side handles and their creation locks are keyed by home id and engine.
+        # Side handles and their creation locks are keyed by session id and engine.
         # ``_side_starting`` reserves cap slots while subprocesses are spawning.
         self._side_sessions: dict[tuple[str, str], SideSession] = {}
         self._side_locks: dict[tuple[str, str], asyncio.Lock] = {}
@@ -168,6 +179,14 @@ class SessionManagerBase:
             f"session {session_id!r} is not active: it was closed, or the server was started "
             "again. Create a session and load the case again."
         )
+
+    def _running_worker(self, sess: _Session) -> _Session:
+        """The worker that runs something for a session: the one beside it that an engine is
+        running in, or its own."""
+        if sess.running_beside is None:
+            return sess
+        with self._registry_lock:
+            return self._sessions.get(sess.running_beside, sess)
 
     def _require_session(self, session_id: str) -> _Session:
         """Return the live ``_Session`` or raise ``SessionExpiredError``."""

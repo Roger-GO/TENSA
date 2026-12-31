@@ -32,17 +32,18 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.api._run_as_job import _run_as_job
+from tensa.api.calculation import calculate
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     ProblemDetails,
     TopologyEntry,
 )
+from tensa.api.schemas.engine_choice import RunEngineQuery
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
     WorkerError,
 )
-from tensa.core.wrapper import ParamValue
 
 router = APIRouter()
 
@@ -161,23 +162,7 @@ def _entry_from_payload(payload: object) -> TopologyEntry:
                 f"{type(payload).__name__}"
             ),
         )
-    raw_params = payload.get("params") or {}
-    if not isinstance(raw_params, dict):
-        raw_params = {}
-    # ``params`` values are JSON-friendly primitives (the substrate's
-    # ``ParamValue`` union: float | int | str | bool | None). Drop None
-    # values — TopologyEntry.params doesn't carry them — and cast to
-    # the schema-side type so Pydantic's strict-mode validation passes.
-    coerced: dict[str, ParamValue] = {}
-    for k, v in raw_params.items():
-        if isinstance(v, (bool, int, float, str)):
-            coerced[str(k)] = v
-    return TopologyEntry(
-        idx=str(payload.get("idx", "")),
-        name=str(payload.get("name", "")),
-        kind=str(payload.get("kind", "PMU")),
-        params=coerced,
-    )
+    return TopologyEntry(**{**payload, "idx": str(payload["idx"])})
 
 
 # ---- routes ---------------------------------------------------------------
@@ -371,6 +356,7 @@ async def export_pmu_csv(
     session_id: str,
     run_id: str,  # noqa: ARG001 — opaque client-side run identifier
     request: Request,
+    engine: RunEngineQuery = None,
 ) -> Response:
     """Stream the PMU CSV for the session's most recent TDS run.
 
@@ -378,16 +364,11 @@ async def export_pmu_csv(
     substrate keeps only the latest ``ss.dae.ts``); the client uses it
     so the downloaded file can be stably named per-run.
     """
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(session_id, "export_pmu_csv", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "export_pmu_csv", engine=engine)
     except WorkerError as exc:
         raise _to_http_error(exc) from exc
+    payload = ran.payload
 
     if not isinstance(payload, str):
         raise HTTPException(
@@ -398,7 +379,7 @@ async def export_pmu_csv(
             ),
         )
 
-    filename = f"andes-pmu-{run_id[:12]}.csv"
+    filename = f"{ran.engine}-pmu-{run_id[:12]}.csv"
     return Response(
         content=payload,
         media_type="text/csv",

@@ -128,14 +128,6 @@ def stand_ins(document: CaseDocument, handles: Mapping[str, Handle]) -> dict[str
     return found
 
 
-def said_of_a_run(kind: str, key: str) -> str:
-    """What ANDES does with one element it has no model for."""
-    if kind in STAND_INS:
-        stand_in = STAND_INS[kind]
-        return f"ANDES has no {kind} and runs {key} as {stand_in.model}: {stand_in.difference}"
-    return f"not in the runs of ANDES: {key}: ANDES has no model {kind}"
-
-
 def notes_of(devices: list[DeviceRecord]) -> list[str]:
     """What is run as another model, a sentence for each kind."""
     by_kind: dict[str, list[str]] = {}
@@ -156,6 +148,5 @@ __all__ = [
     "alteration",
     "notes_of",
     "runs_as",
-    "said_of_a_run",
     "stand_ins",
 ]

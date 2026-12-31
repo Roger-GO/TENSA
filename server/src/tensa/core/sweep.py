@@ -61,6 +61,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.core.errors import AndesAppError
+from tensa.engines.ops import EngineName
 
 
 class SweepValidationError(AndesAppError):
@@ -287,6 +288,13 @@ class SweepRequest(BaseModel):
             "Name of a previously-saved snapshot. Each iteration "
             "restores this snapshot before applying the parameter "
             "override."
+        ),
+    )
+    engine: EngineName | None = Field(
+        default=None,
+        description=(
+            "The engine that is to run the sweep. Left out, it is the first that has one and is "
+            "installed; the answer names it."
         ),
     )
 

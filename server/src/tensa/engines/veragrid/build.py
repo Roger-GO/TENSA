@@ -36,6 +36,7 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
+from tensa.engines.language import kinds
 from tensa.engines.language.holding import holding
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -563,7 +564,11 @@ class GridBuilder:
                     unit,
                 )
                 continue
-            given = {name: _number(devices[0].params.get(param)) for name, param in names.items()}
+            usual = kinds()["ESD1"]["params"]
+            given = {
+                name: _number(devices[0].params.get(param, usual[param]["default"]))
+                for name, param in names.items()
+            }
             answer[unit] = {name: v for name, v in given.items() if v is not None}
         return answer
 

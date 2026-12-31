@@ -26,7 +26,6 @@ router = APIRouter()
 _GUI_LOCATION = "model-doc-dialog"
 
 _SESSION_404 = "Session not found or already closed."
-_ENGINE_409 = "The session's engine is not ANDES, and only ANDES documents its models."
 
 
 def _manager(request: Request) -> SessionManager:
@@ -61,7 +60,6 @@ async def _invoke(request: Request, session_id: str, op: str, args: dict[str, An
     response_model=SupportedModels,
     responses={
         404: {"model": ProblemDetails, "description": _SESSION_404},
-        409: {"model": ProblemDetails, "description": _ENGINE_409},
     },
 )
 async def list_supported_models(session_id: str, request: Request) -> SupportedModels:
@@ -91,7 +89,6 @@ async def list_supported_models(session_id: str, request: Request) -> SupportedM
                 "that name (GET /api/sessions/{id}/models lists them)."
             ),
         },
-        409: {"model": ProblemDetails, "description": _ENGINE_409},
         422: {
             "model": ProblemDetails,
             "description": "ANDES failed to write the documentation of that model.",

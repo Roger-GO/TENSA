@@ -288,10 +288,12 @@ def event_devices(document: CaseDocument, handles: Mapping[str, Handle]) -> list
     answer: dict[int, Acting] = {}
     for at in sorted(range(len(when)), key=lambda one: when[one] or 0.0):
         event = document.events[at]
-        if event.get("in_service", True):
+        t = when[at]
+        if event.get("in_service", True) and t is not None and t >= 0:
             answer[at] = acting(event)
             continue
-        # One that is switched off changes nothing for those after it.
+        # One that is switched off, or has no time or one below zero, changes nothing for those
+        # after it.
         held, drawn_before = dict(status), dict(draws)
         answer[at] = acting(event)
         status.clear()

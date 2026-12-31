@@ -34,6 +34,7 @@ from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, 
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.language.holding import holding
+from tensa.engines.language.ratings import Ratings
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -166,38 +167,6 @@ def device_records(
     return records, loose
 
 
-class _Ratings:
-    """What a device is rated for where the case does not say, which is what it is connected to.
-
-    ANDES has a default of its own instead, 100 MVA and 110 kV, whatever the network is.
-    """
-
-    def __init__(self, document: CaseDocument) -> None:
-        self._volts = {bus.key: bus.vn_kv for bus in document.buses}
-        numbers = {bus.number: bus.vn_kv for bus in document.buses}
-        self._units = {
-            unit.key: {"Sn": unit.mbase_mva, "ra": unit.r_source_pu, "Vn": numbers.get(unit.bus)}
-            for unit in document.generators
-        }
-        self._nodes = {
-            device.key: device.params.get("Vdcn") for device in document.devices if device.kind == "Node"
-        }
-        self._base = system_base(document)
-
-    def of(self, record: DeviceRecord) -> dict[str, Any]:
-        found: dict[str, Any] = {"Sn": self._base, "Vn": self._volts.get(str(record.refs.get("bus")))}
-        for end in ("1", "2"):
-            found[f"Vdcn{end}"] = self._nodes.get(str(record.refs.get(f"node{end}")))
-        unit = self._units.get(str(record.refs.get("gen")), {})
-        found |= {name: value for name, value in unit.items() if value}
-        return {name: value for name, value in found.items() if value is not None}
-
-
-def ratings_of(document: CaseDocument, record: DeviceRecord) -> dict[str, Any]:
-    """The ratings of what ``record`` is connected to, for the ones it gives none of its own."""
-    return _Ratings(document).of(record)
-
-
 def build_system(
     document: CaseDocument,
     handles: Mapping[str, tuple[str, int | str]] | None = None,
@@ -305,7 +274,7 @@ def build_system(
     for shunt in document.shunts:
         add_record(shunt)
 
-    ratings = _Ratings(document)
+    ratings = Ratings(document)
     here = {record.key: runs_as(record.kind) for record in document.devices}
     known |= stand_ins(document, known)
     unknown: dict[str, list[str]] = {}
@@ -391,6 +360,5 @@ __all__ = [
     "build_system",
     "device_records",
     "event_devices_of",
-    "ratings_of",
     "with_the_rest",
 ]

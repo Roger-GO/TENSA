@@ -70,6 +70,8 @@ class _RunBuffer:
 
     run_id: str
     session_id: str
+    #: The engine that runs it.
+    engine: str = "andes"
     metadata: dict[str, Any] | None = None
     frames: deque[tuple[int, bytes]] = field(default_factory=lambda: deque(maxlen=1000))
     state: RunState = "pending"

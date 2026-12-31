@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine
+
 
 class YbusEntrySchema(BaseModel):
     """One nonzero of the bus admittance matrix."""
@@ -22,7 +24,7 @@ class YbusEntrySchema(BaseModel):
     )
 
 
-class YbusResponse(BaseModel):
+class YbusResponse(RanInAnEngine):
     """The bus admittance matrix of the loaded case, as sparse triplets."""
 
     n_bus: int = Field(description="Number of buses; the matrix is n_bus by n_bus.")
@@ -34,7 +36,7 @@ class YbusResponse(BaseModel):
         )
     )
     bus_idx: list[str] = Field(
-        description="bus_idx[i] is the ANDES idx of the bus of row and column i."
+        description="bus_idx[i] is the idx of the bus of row and column i."
     )
     bus_key: list[str | None] = Field(
         description=(

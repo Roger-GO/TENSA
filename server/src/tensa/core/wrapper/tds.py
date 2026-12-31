@@ -486,6 +486,7 @@ class TdsMixin(WrapperBase):
             aim_load_steps(ss)
         start_from_before_the_fault(ss)
         keep_voltages_sound(ss)
+        self._andes_ran_last = True
         try:
             ss.TDS.run()
         except Exception as exc:  # noqa: BLE001
