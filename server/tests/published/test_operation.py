@@ -17,6 +17,8 @@ import pytest
 
 from tests.published import _ac, _dispatch
 from tests.published._bench import CASES, Bench
+from tests.published._net import Net
+from tests.published._opf import dc_opf
 
 pytestmark = pytest.mark.integration
 
@@ -32,6 +34,7 @@ _BATTERY = {"name": "battery", "bus": "bus:3", "p_max_mw": 30.0, "energy_mwh": 6
             "efficiency_pct": 90.0}
 
 
+_OWN_DC = "DC equations of the test, solved by scipy's SLSQP (tests/published/_opf.py)"
 _OWN_AC = "AC equations of the test, solved by scipy's SLSQP from several starts (tests/published/_ac.py)"
 #: The loads of the hours of the four-unit commitment example, in MW.
 _HOURS = [450.0, 530.0, 600.0, 540.0, 400.0, 280.0, 290.0, 500.0]
@@ -138,7 +141,7 @@ def test_the_economic_dispatch_of_the_book(
 @pytest.mark.parametrize(
     ("file", "network", "cost"),
     [
-        ("pglib5.m", "dc", 1.7480e4), ("pglib5.m", "ptdf", 1.7480e4), ("pglib3.m", "dc", 5.6959e3),
+        ("pglib5.m", "dc", 1.7480e4), ("pglib5.m", "ptdf", 1.7480e4),
         ("pglib5.m", "ac", 1.7552e4), ("pglib3.m", "ac", 5.8126e3),
     ],
 )
@@ -160,6 +163,17 @@ def test_the_dispatch_reaches_the_optimum_of_the_library(
             dict(zip(case.gens, own.p.tolist(), strict=True)),
             source=_OWN_AC, kind="independent", unit="MW", abs=0.05,
         )
+
+
+def test_the_dc_network_takes_the_reactance_alone(sienna: _Sienna) -> None:
+    """The library's 5695.9 $/h for this case is with x / (r^2 + x^2). TENSA's DC equations have
+    MATPOWER's 1 / x in every engine, with which the least cost is 5693.8."""
+    found = sienna.dispatch("pglib3.m", network_model="dc")
+    sienna.bench.check(
+        "dispatch", "sienna", "cost, dc", found["objective_check_per_h"],
+        dc_opf(Net(CASES / "pglib3.m")).cost, source=_OWN_DC,
+        kind="independent", unit="$/h", rel=1e-6,
+    )
 
 
 @pytest.mark.parametrize(("network", "cost"), [("dc", _ANGLE_DC), ("ac", _ANGLE_AC)])
