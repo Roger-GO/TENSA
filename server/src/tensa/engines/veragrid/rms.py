@@ -29,7 +29,7 @@ from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms_solver import prepared
 from tensa.engines.veragrid.rotor import rotor_of
-from tensa.engines.veragrid.static import newton_options
+from tensa.engines.veragrid.static import case_angles, newton_options
 from tensa.engines.zero_sequence import named
 
 _CLEARING_STEPS = 12
@@ -873,13 +873,13 @@ def run_tds(
 ) -> dict[str, Any]:
     """Run a fixed-step trapezoidal RMS simulation and return neutral traces.
 
-    ``document`` identifies the case being run; device identity and result
-    columns come from ``keys`` and VeraGrid's uid maps. If ``abort_event`` is
+    ``document`` says at which angle the reference of each part of the network stands, where
+    VeraGrid starts it at zero: all angles of a part are turned by that much. Device identity
+    and result columns come from ``keys`` and VeraGrid's uid maps. If ``abort_event`` is
     supplied, a watcher calls ``driver.cancel()``, whose cancel checker is
     consulted by the solver between accepted chunks of work, and the answer holds
     the samples up to there with the status ``cancelled``.
     """
-    del document  # The loaded grid and KeyMap are the executable form of this document.
     from VeraGridEngine.enumerations import DynamicIntegrationMethod
     from VeraGridEngine.Simulations.Rms.rms_driver import RmsSimulationDriver
     from VeraGridEngine.Simulations.Rms.rms_options import RmsOptions
@@ -900,6 +900,13 @@ def run_tds(
             "turns with one speed."
         )
     pf_results = _solved_power_flow(grid)
+    turn = {
+        id(bus): angle - float(np.angle(own))
+        for bus, angle, own in zip(
+            grid.buses, case_angles(grid, document, pf_results.voltage), pf_results.voltage,
+            strict=True,
+        )
+    }
     kept: list[_SolverThatKeeps] = []
 
     class Driver(RmsSimulationDriver):  # type: ignore[misc]
@@ -1009,8 +1016,11 @@ def run_tds(
     while count < len(times) and finite_rows[count]:
         count += 1
     times = times[:count]
+    turned = {build_name("angle", key): turn[id(bus)] for key, bus in keys.buses.items()} | {
+        build_name("rotor_angle", key): turn[id(keys.generators[key].bus)] for key in rotors
+    }
     variables = [
-        {"name": name, "values": [float(value) for value in samples[:count, column]]}
+        {"name": name, "values": (samples[:count, column] + turned.get(name, 0.0)).tolist()}
         for name, column in columns
     ]
     notes += _dead_at_the_end(times, variables, disturbances)
