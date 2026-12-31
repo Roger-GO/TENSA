@@ -474,6 +474,28 @@ def test_the_units_of_one_bus_trip_as_one(
     assert one["rotor_speed|gen:2-1"][-1] == pytest.approx(both["rotor_speed|gen:2-1"][-1], abs=1e-6)
 
 
+def test_an_uneven_pair_stands_still_until_one_of_it_trips(kundur_exchange: dict[str, Any]) -> None:
+    """The unit that trips stands behind a breaker, and starts from its share of the bus."""
+    document = copy.deepcopy(kundur_exchange["document"])
+    unit = next(g for g in document["generators"] if g["key"] == "gen:2-1")
+    small = unit | {"id": "2", "key": "gen:2-2", "p_mw": 100.0, "q_mvar": 0.0, "mbase_mva": 150.0}
+    unit["p_mw"] -= 100.0
+    document["generators"].insert(2, small)
+    machine = next(one for one in document["devices"] if one["refs"].get("gen") == "gen:2-1")
+    other = copy.deepcopy(machine)
+    other["key"] = machine["key"].replace("gen:2-1", "gen:2-2")
+    other["refs"]["gen"] = "gen:2-2"
+    other["params"]["Sn"] = 150.0
+    document["devices"].append(other)
+    exchange = _rewritten(document)
+    whole = _tds(exchange, [])
+    run = _tds(exchange, [{"kind": "gen_trip", "target": "gen:2-2", "t": _T_EVENT}])
+    before = run["t"] < _T_EVENT
+    for name in ("rotor_angle|gen:2-1", "rotor_angle|gen:2-2", "voltage|bus:2"):
+        assert np.ptp(run[name][before]) <= 1e-7, name
+        assert run[name][0] == pytest.approx(whole[name][0], abs=1e-7), name
+
+
 def _alter(model: str, bus: int, source: str, method: str, amount: float) -> Callable[[Any], None]:
     """ANDES's Alter of a control of the machine on a bus."""
 
@@ -889,11 +911,18 @@ def test_each_machine_of_a_shared_bus_starts_from_the_power_the_power_flow_shows
         twin["key"] = f"gen:{bus}-9/machine"
         twin["refs"]["gen"] = f"gen:{bus}-9"
         data["devices"].append(twin)
+    # A unit out of service that is alone at its bus has no part in it.
+    data["generators"].append(
+        {**copy.deepcopy(data["generators"][0]), "key": "gen:7-9", "id": "9", "bus": 7,
+         "in_service": False}
+    )
     grid, keys, document = _grid_and_keys(exchange)
     solved = run_pflow(grid, keys, document)
     run = _tds(exchange, [], t_end=0.05)
     shared = {}
     for key, output in solved["generator_outputs"].items():
+        if key == "gen:7-9":
+            continue
         params = next(one for one in data["devices"] if one["key"] == f"{key}/machine")["params"]
         bus = f"bus:{output['bus']}"
         at = output["v"] * np.exp(1j * run[f"angle|{bus}"][0])
