@@ -106,9 +106,8 @@ const TdsInitResultDialog = lazyNamed(
  *   ``dockOverlay`` slot); this component does nothing extra here.
  * - TDS ``done`` with ``abortedLocally === true`` → run state flips to
  *   ``"aborted"`` (handled below) so the badge shows "Aborted at t=X".
- * - HTTP commit-disturbances 422 → routed via ``DisturbancePanel`` per-row
- *   error (the disturbance slice carries the error keyed by index); the
- *   button surfaces a compact toast pointing the user at the panel.
+ * - A disturbance the server refuses (422) is said in a notice, with its reason,
+ *   and the run does not start.
  * - A run always starts at 0 s from the case as it stands. The disturbances the
  *   session has of a run before are taken off first (``useTakeOffDisturbances``),
  *   which posting the list again would double.

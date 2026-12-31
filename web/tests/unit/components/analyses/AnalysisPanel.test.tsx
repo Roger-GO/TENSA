@@ -733,6 +733,7 @@ describe('a time-domain run on chosen engines', () => {
     renderPanel();
     await pick('tds');
     expect(screen.getByPlaceholderText('0.0083333')).toBeInTheDocument();
+    expect(screen.getByLabelText('Load model')).toHaveDisplayValue('As the case says');
     await userEvent.selectOptions(screen.getByLabelText('Load model'), 'power');
     await userEvent.click(runButton());
     await waitFor(() => expect(sent()).toMatchObject({ load_model: 'power', disturbances: null }));

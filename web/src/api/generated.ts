@@ -5231,12 +5231,12 @@ export interface components {
             tds_initialized: boolean;
             /**
              * Load Model
-             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise.
+             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise. The notes say what the loads were.
              */
             load_model?: string | null;
             /**
              * Notes
-             * @description Standing notes on the result. A Sienna result carries the note that PSID's small-signal results are work in progress in validation, by PSID's own documentation (spec section 13). Empty for ANDES.
+             * @description Standing notes on the result: what the loads are in it, and for a Sienna result that PSID's small-signal results are work in progress in validation, by PSID's own documentation (spec section 13).
              */
             notes?: string[];
             /**
@@ -5270,7 +5270,7 @@ export interface components {
             pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Load Model
-             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``, which Sienna alone has. The engine refuses one it has none for with 422.
+             * @description How loads behave in the analysis. Left out, or ``as-case``: a load follows the shares of constant impedance, current and power the case gives it, and one with none is a constant impedance. ``impedance`` and ``power`` make that of every load.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
         };
@@ -7232,7 +7232,7 @@ export interface components {
              * @description The reactive power at 1.0 pu voltage, in MVAr.
              */
             q_mvar?: number | null;
-            /** @description How the power varies with the voltage; null when the engine does not hold it. */
+            /** @description How the power varies with the voltage; null when the case does not say, which is constant power in a power flow and a constant impedance in a run. */
             zip?: components["schemas"]["ZipFractions"] | null;
             /**
              * More
@@ -9832,7 +9832,7 @@ export interface components {
             };
             /**
              * Load Model
-             * @description How loads behave in ``tds`` and ``eig``.
+             * @description How loads behave in ``tds`` and ``eig``. Null, or ``as-case``: by the shares the case gives each, and as a constant impedance where it gives none.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
             /**
@@ -10524,7 +10524,7 @@ export interface components {
             h?: number | null;
             /**
              * Load Model
-             * @description How loads behave in the run: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
+             * @description How loads behave in the run. Left out, or ``as-case``: a load follows the shares of constant impedance, current and power the case gives it, and one with none is a constant impedance. ``impedance`` and ``power`` make that of every load.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
             /**

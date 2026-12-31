@@ -623,25 +623,26 @@ describe('<TdsConfigPanel />', () => {
     expect(screen.getByTestId('field-tds-config-tf')).toBeInTheDocument();
     expect(screen.getByTestId('field-tds-config-h')).toBeInTheDocument();
     const group = screen.getByTestId('tds-config-load-model');
-    expect(within(group).getByTestId('tds-config-load-model-default')).toBeInTheDocument();
-    expect(within(group).getByTestId('tds-config-load-model-impedance')).toBeInTheDocument();
-    expect(within(group).getByTestId('tds-config-load-model-power')).toBeInTheDocument();
-    expect(within(group).getByTestId('tds-config-load-model-as-case')).toBeInTheDocument();
+    // Nothing sent and `as-case` mean the same, so they are one choice.
+    expect(within(group).getAllByRole('radio')).toHaveLength(3);
+    expect(within(group).getByLabelText(/^As the case says/)).toBeChecked();
+    expect(within(group).getByLabelText(/^Constant impedance/)).toBeInTheDocument();
+    expect(within(group).getByLabelText(/^Constant power/)).toBeInTheDocument();
   });
 
-  it('the load model defaults to the server default and follows the radios', async () => {
+  it('the loads are as the case says until another choice is made', async () => {
     const user = userEvent.setup();
     seedSienna();
     render(<TdsConfigPanel />);
-    expect(screen.getByTestId('tds-config-load-model-default')).toBeChecked();
+    expect(screen.getByTestId('tds-config-load-model-as-case')).toBeChecked();
     await user.click(screen.getByTestId('tds-config-load-model-power'));
     expect(useUiStore.getState().tdsLoadModel).toBe('power');
     expect(screen.getByTestId('tds-config-load-model-power')).toBeChecked();
-    await user.click(screen.getByTestId('tds-config-load-model-default'));
+    await user.click(screen.getByTestId('tds-config-load-model-as-case'));
     expect(useUiStore.getState().tdsLoadModel).toBeNull();
   });
 
-  it('Reset returns the load model to the server default', async () => {
+  it('Reset returns the loads to what the case says', async () => {
     const user = userEvent.setup();
     seedSienna();
     render(<TdsConfigPanel />);
@@ -649,6 +650,6 @@ describe('<TdsConfigPanel />', () => {
     expect(useUiStore.getState().tdsLoadModel).toBe('power');
     await user.click(screen.getByTestId('tds-config-reset'));
     expect(useUiStore.getState().tdsLoadModel).toBeNull();
-    expect(screen.getByTestId('tds-config-load-model-default')).toBeChecked();
+    expect(screen.getByTestId('tds-config-load-model-as-case')).toBeChecked();
   });
 });

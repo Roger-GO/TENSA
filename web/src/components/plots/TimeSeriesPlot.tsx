@@ -1105,6 +1105,12 @@ export function TimeSeriesPlot({
         <div className="flex flex-wrap items-center gap-2">
           <Toolbar>{toolbar}</Toolbar>
           <CursorControls runId={effectiveRunId} />
+          {/* With several runs each has a chip. One alone says what it is, its engine too. */}
+          {!isMultiRun && primaryRun !== null && primaryRun !== undefined ? (
+            <span data-testid="time-series-plot-run" className="text-muted-foreground text-xs">
+              {runLabel(primaryRun)}
+            </span>
+          ) : null}
           {isMultiRun || externalTraces.length > 0 ? (
             <div
               data-testid="time-series-plot-legend"

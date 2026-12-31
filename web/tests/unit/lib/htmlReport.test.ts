@@ -142,6 +142,13 @@ describe('buildHtmlReport: the document', () => {
     );
   });
 
+  it('names one file as one', () => {
+    const meta = parse(buildHtmlReport(data({ files: ['two_bus.xlsx'] }))).querySelector(
+      'header .meta',
+    );
+    expect(meta?.textContent).toMatch(/ Case file: two_bus\.xlsx\.$/);
+  });
+
   it('does without the versions when the server did not give them', () => {
     const doc = parse(buildHtmlReport(data({ versions: null, files: [] })));
     expect(doc.querySelector('header .meta')?.textContent).toBe(

@@ -2,8 +2,7 @@
  * Flagship v0.2 e2e test (Unit 8). Encodes the wedge-demo critical path
  * for TDS streaming:
  *
- *   load IEEE 14 → switch to DisturbancePanel → add a fault → switch to
- *   TdsConfigPanel → set tf=2 + vars=[bus_v, gen_state] → click Run time domain →
+ *   load IEEE 14 → open Time domain → add a fault → set tf=2 + vars=[bus_v, gen_state] → click Run time domain →
  *   watch frames stream into the plot → click abort mid-run → verify
  *   aborted state.
  *
@@ -39,12 +38,12 @@ test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-ru
   await openAnalysis(page, 'tds');
 
   // Add a fault on bus 4 at t=1, cleared at t=1.1.
-  await page.getByTestId('add-disturbance-button').click();
+  await page.getByTestId('scheduled-disturbances-add').click();
   const dialog = page.getByTestId('add-event-dialog');
   await expect(dialog).toBeVisible();
   // Default kind is Fault — fill the fields.
-  await dialog.getByTestId('field-fault-tf').fill('1');
-  await dialog.getByTestId('field-fault-tc').fill('1.1');
+  await dialog.getByTestId('field-fault-on').fill('1');
+  await dialog.getByTestId('field-fault-clear').fill('1.1');
   // Pick bus 4 from the dropdown (component-specific selector; the test
   // is fixme-gated until the fixture is wired).
   await dialog.getByLabel(/^Bus$/).selectOption('4');

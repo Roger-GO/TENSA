@@ -863,7 +863,9 @@ export function buildHtmlReport(data: HtmlReportData): string {
       ? 'TENSA'
       : `TENSA ${data.versions.tensa} with ANDES ${data.versions.andes}`;
   const files =
-    data.files.length === 0 ? '' : ` Case files: ${data.files.map(escapeHtml).join(', ')}.`;
+    data.files.length === 0
+      ? ''
+      : ` Case file${data.files.length === 1 ? '' : 's'}: ${data.files.map(escapeHtml).join(', ')}.`;
   const title = `TENSA report: ${data.caseName}`;
   const nav = sections.map((s) => `<a href="#${s.id}">${escapeHtml(s.title)}</a>`).join('');
   const body =

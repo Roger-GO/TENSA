@@ -23,6 +23,7 @@ import { RUNNING } from '@/lib/runWords';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import type { RunRoutine } from '@/lib/useRunReadiness';
 import { engineLabel } from '@/lib/engines';
+import { LOAD_MODEL_CHOICES } from '@/lib/loadModel';
 import { CHOICE_FIRST, settledNeeds, useWaitsForChoice } from '@/lib/leaveOutUnsupported';
 import { unmetNeeds } from '@/lib/startingEngines';
 import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
@@ -334,9 +335,11 @@ function GenericSetup({
             }
             className={cn(FIELD_CONTROL, 'h-7')}
           >
-            <option value="">Not set</option>
-            <option value="impedance">Constant impedance</option>
-            <option value="power">Constant power</option>
+            {LOAD_MODEL_CHOICES.map(({ value, label }) => (
+              <option key={label} value={value ?? ''}>
+                {label}
+              </option>
+            ))}
           </select>
         </Field>
       ) : null}
