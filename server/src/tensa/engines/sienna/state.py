@@ -42,6 +42,7 @@ from tensa.core.wrapper.results import PflowResult
 from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
 from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.costs import curve_in_pieces, output_before, running_before
+from tensa.engines.language.running import dead_buses
 from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
@@ -50,7 +51,7 @@ from tensa.engines.sienna.dispatch import DispatchResult, check_network_model, d
 from tensa.engines.sienna.disturbances import run_json_entries
 from tensa.engines.sienna.ext import SiennaExtSpec, ext_to_json, validate_ext
 from tensa.engines.sienna.matrix_io import matrix_notes, outage_factors, read_matrix
-from tensa.engines.sienna.operations import check_case
+from tensa.engines.sienna.operations import check_case, running_case
 from tensa.engines.sienna.session_case import SiennaCase, log_notes
 from tensa.engines.sienna.sim import SimResult, check_load_profile, sim_result
 from tensa.engines.sienna.uc import UcResult, check_uc_overrides, check_uc_request, uc_result
@@ -339,7 +340,10 @@ class SiennaState(SiennaCase):
             result.settings = None
             result.summary = None
             return result
-        buses = [(held.handles[bus.key][1], bus) for bus in held.document.buses]
+        dead = dead_buses(held.document)
+        buses = [
+            (held.handles[bus.key][1], bus) for bus in held.document.buses if bus.number not in dead
+        ]
         return PflowResult(
             converged=False,
             iterations=0,
@@ -524,7 +528,7 @@ class SiennaState(SiennaCase):
         check_network_model(network_model)
         limits: dict[int, tuple[float, float]] | None = None
         said: list[str] = []
-        document = self.case_document()
+        document = running_case(self)
         self._require_costs(document, network_model, commits=False)
         if network_model == "ac":
             limits, said = opf_voltage_limits(document, v_min_pu, v_max_pu)
@@ -555,7 +559,7 @@ class SiennaState(SiennaCase):
     def _curves(self, pieces: int) -> dict[str, Any]:
         """The ``curves`` of a commitment for the bridge, where a unit's cost is not straight."""
         found = []
-        for unit in self.case_document().generators:
+        for unit in running_case(self).generators:
             entry = self._names.entry_of(unit.key)
             points = curve_in_pieces(unit, pieces) if unit.in_service else None
             if points is None or entry is None:
@@ -572,7 +576,7 @@ class SiennaState(SiennaCase):
         if units_before != "as_in_case":
             return {}
         found = []
-        for unit in self.case_document().generators:
+        for unit in running_case(self).generators:
             entry = self._names.entry_of(unit.key)
             if entry is None or not running_before(unit):
                 continue
@@ -603,7 +607,7 @@ class SiennaState(SiennaCase):
         """
         self.held  # noqa: B018 - no case is the first refusal
         check_uc_request(network_model, horizon_h, resolution_min, series)
-        self._require_costs(self.case_document(), str(network_model), commits=True)
+        self._require_costs(running_case(self), str(network_model), commits=True)
         system = self._system()
         named = check_uc_overrides(overrides or {}, self._names)
         bridge = self._require_bridge()
@@ -647,7 +651,7 @@ class SiennaState(SiennaCase):
         self.held  # noqa: B018 - no case is the first refusal
         profile = check_load_profile(load_profile)
         check_network_model(network_model)
-        self._require_costs(self.case_document(), str(network_model), commits=True)
+        self._require_costs(running_case(self), str(network_model), commits=True)
         system = self._system()
         bridge = self._require_bridge()
         payload = bridge.sim(

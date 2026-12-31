@@ -28,6 +28,7 @@ from tensa.core.disturbance import BOLTED_FAULT_PU, AlterSpec, FaultSpec, Toggle
 from tensa.core.errors import DisturbanceValidationError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.roles import role_of_model
 from tensa.engines.study_doc import Disturbance, StudyDocError
 
@@ -61,7 +62,7 @@ def network_rows(document: CaseDocument) -> dict[str, Any]:
 
     A branch connects while it and the buses at its two ends are in service.
     """
-    live = {bus.number for bus in document.buses if bus.in_service and bus.type != "isolated"}
+    document = as_it_runs(document)
     branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
     return {
         "buses": [{"number": bus.number} for bus in document.buses],
@@ -70,7 +71,7 @@ def network_rows(document: CaseDocument) -> dict[str, Any]:
                 "key": branch.key,
                 "from": branch.from_bus,
                 "to": branch.to_bus,
-                "available": branch.in_service and {branch.from_bus, branch.to_bus} <= live,
+                "available": branch.in_service,
             }
             for branch in branches
         ],

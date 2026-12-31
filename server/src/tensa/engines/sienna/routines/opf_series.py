@@ -13,10 +13,10 @@ from tensa.engines.routines import Answer
 from tensa.engines.sienna.dispatch import DispatchResult
 from tensa.engines.sienna.operations import (
     attempt,
-    case_document,
     check_case,
     every_unit,
     named,
+    running_case,
     said,
 )
 
@@ -52,7 +52,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     """Dispatch the units at every step, on a copy of the session's System."""
     network_model = str(options["network_model"])
     step_h = float(options["step_min"]) / 60.0
-    document = case_document(state)
+    document = running_case(state)
     notes = check_case(document, network_model, commits=False)
     if network_model == "ac":
         # The dispatch reads the limits off the System, which has those of the case.

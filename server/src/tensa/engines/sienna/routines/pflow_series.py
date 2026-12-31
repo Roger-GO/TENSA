@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from tensa.engines.routines import Answer
+from tensa.engines.sienna.operations import running_case
 
 
 def run(state: Any, options: dict[str, Any]) -> Answer:
@@ -17,7 +18,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     step_h = float(options["step_min"]) / 60.0
     follows = bool(options["generation_follows"])
 
-    document = state.case_document()
+    document = running_case(state)
     state = state.study_copy()
     loads = [load for load in document.loads if load.in_service]
     reference = {bus.number for bus in document.buses if bus.type == "ref"}
@@ -27,7 +28,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         if unit.in_service and unit.bus not in reference and (unit.p_mw or 0.0) > 0.0
     ]
     bus_keys = [bus.key for bus in document.buses]
-    branch_keys = [branch.key for branch in [*document.lines, *document.transformers]]
+    branch_keys = [line.key for line in document.lines]
+    branch_keys += [transformer.key for transformer in document.transformers]
     nominal_mw = sum(load.p_mw or 0.0 for load in loads)
 
     rows: list[dict[str, Any]] = []

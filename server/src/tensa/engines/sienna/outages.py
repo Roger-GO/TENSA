@@ -19,12 +19,6 @@ CUT_OFF = (
 )
 
 
-def held_document(state: Any) -> CaseDocument:
-    """The case the state holds, its edits applied."""
-    held: CaseDocument = state.case_document()
-    return held
-
-
 @contextmanager
 def _without_notices() -> Iterator[None]:
     """PowerFlows speaks of every bus it finds alone, at every outage that leaves one."""
@@ -60,7 +54,7 @@ class Outages:
         self._ends = np.array(
             [(place[branch.from_bus], place[branch.to_bus]) for branch in self._branches], dtype=int
         ).reshape(-1, 2)
-        runs = np.array([bus.in_service and bus.type != "isolated" for bus in document.buses])
+        runs = np.array([bus.in_service for bus in document.buses])
         self._live = np.array([branch.in_service for branch in self._branches], dtype=bool)
         self._live &= runs[self._ends].all(axis=1)
         self._references = runs & np.array([bus.type == "ref" for bus in document.buses])
@@ -181,4 +175,4 @@ class Outages:
         return None if solved is None else self._by_branch(*solved, out, "p")
 
 
-__all__ = ["CUT_OFF", "Outages", "held_document"]
+__all__ = ["CUT_OFF", "Outages"]

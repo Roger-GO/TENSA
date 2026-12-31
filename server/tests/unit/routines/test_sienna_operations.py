@@ -141,7 +141,7 @@ def _study(
 
     module = importlib.import_module(f"tensa.engines.sienna.routines.{routine}")
     checked = validate_case_document(document or _document())
-    monkeypatch.setattr(module, "case_document", lambda _state: checked)
+    monkeypatch.setattr(module, "running_case", lambda _state: checked)
     return run_routine("sienna", _Recorded(answers), {"routine": routine, "options": options})
 
 

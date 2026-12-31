@@ -8,6 +8,7 @@ from typing import Any
 from tensa.core.errors import ElementValidationError, SiennaError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.costs import convex_polynomial, convex_segments
+from tensa.engines.language.running import as_it_runs
 
 # How PowerSimulations ends when no operation keeps the limits: after the solve, or while it
 # builds a model that starts from the solution of another. A build that fails for any other
@@ -22,10 +23,9 @@ _FIELDS = {
 }
 
 
-def case_document(state: Any) -> CaseDocument:
-    """The loaded case with its operations data, by the state's own builder."""
-    held: CaseDocument = state.case_document()
-    return held
+def running_case(state: Any) -> CaseDocument:
+    """The case the state holds, its edits applied, with what stands on a dead bus off."""
+    return as_it_runs(state.case_document())
 
 
 def named(keys: list[str]) -> str:
@@ -117,4 +117,4 @@ def attempt[T](solve: Callable[[], T]) -> tuple[T | None, str]:
         return None, text.partition(":")[0]
 
 
-__all__ = ["attempt", "case_document", "check_case", "every_unit", "named", "pieces_note", "said"]
+__all__ = ["attempt", "check_case", "every_unit", "named", "pieces_note", "running_case", "said"]

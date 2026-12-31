@@ -12,6 +12,7 @@ import pytest
 from tensa.core.errors import ElementValidationError, EngineUnavailableError, SiennaError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.routines import run_routine
 
 
@@ -126,7 +127,7 @@ def _run(
 ) -> tuple[dict[str, Any], _System]:
     from tensa.engines.sienna.routines import contingency
 
-    monkeypatch.setattr(contingency, "held_document", lambda state: state.document)
+    monkeypatch.setattr(contingency, "running_case", lambda state: as_it_runs(state.document))
     state = _System(document)
     state.refuse = {refuse}
     return run_routine("sienna", state, {"routine": "contingency", "options": options}), state

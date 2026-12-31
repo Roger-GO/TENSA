@@ -78,6 +78,7 @@ from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.language import kinds
 from tensa.engines.language.held import HeldCase, apply_op, book_of, follow_keys, open_case
 from tensa.engines.language.plain import plain_document
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import build_session
 from tensa.engines.sienna.disturbances import (
@@ -260,7 +261,7 @@ class SiennaCase(CaseBundles):
         A case with a dynamic model Sienna does not have is refused with ``"refuse"``: no case
         is open then. A build that fails leaves the session as it was.
         """
-        document = plain_document(held.document)
+        document = plain_document(as_it_runs(held.document))
         name = document.name
         if on_unsupported == "refuse":
             # Known without Julia, which takes a minute or more to start.
