@@ -43,7 +43,11 @@ def _case(**changes: Any) -> CaseDocument:
 
 
 def _reactance(branch: Any) -> float:
-    return float(branch.x_pu * (getattr(branch, "tap", None) or 1.0))
+    """On 100 MVA and 110 kV, which are the bases of the case. Both windings of a transformer
+    here have the same rated voltage."""
+    mva = getattr(branch, "rate_mva", None) or branch.more.get("Sn", 100.0)
+    kv = getattr(branch, "vn_from_kv", None) or branch.more.get("Vn1", 110.0)
+    return float(branch.x_pu * (getattr(branch, "tap", None) or 1.0) * 100.0 / mva * (kv / 110.0) ** 2)
 
 
 class _System:
@@ -256,14 +260,26 @@ def test_what_it_cannot_do_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
         _run(monkeypatch, _case(), refuse="gen:4-1", outages=["gen:4-1"])
 
 
-def test_the_flow_of_an_outage_goes_by_the_reactances(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("line", "transformer"),
+    [
+        ({"x_pu": 0.2}, {"x_pu": 0.15, "rate_mva": 100.0, "vn_from_kv": 110.0, "vn_to_kv": 110.0}),
+        # The same impedances on ratings of the branches' own.
+        ({"x_pu": 0.1, "more": {"Sn": 50.0}}, {"x_pu": 0.06, "rate_mva": 40.0}),
+        ({"x_pu": 0.2 / 1.21, "more": {"Vn1": 121.0}},
+         {"x_pu": 0.15 / 1.21, "rate_mva": 100.0, "vn_from_kv": 121.0, "vn_to_kv": 121.0}),
+    ],
+)
+def test_the_flow_of_an_outage_goes_by_the_reactances(
+    line: dict[str, Any], transformer: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Three ways from bus 1 to bus 2 of 0.1, 0.2 and, by the ratio, 0.15 * 1.2 = 0.18 pu.
     case = _case().model_dump(mode="json", by_alias=True)
-    case["lines"][1]["x_pu"] = 0.2
+    case["lines"][1] |= line
     case["lines"].pop(2)
     case["transformers"] = [{
-        "key": "branch:1-2-3", "from": 1, "to": 2, "ckt": "3", "r_pu": 0.0, "x_pu": 0.15,
-        "tap": 1.2, "rate_mva": 100.0, "vn_from_kv": 110.0, "vn_to_kv": 110.0, "rate_a_mva": 50.0}]
+        "key": "branch:1-2-3", "from": 1, "to": 2, "ckt": "3", "r_pu": 0.0,
+        "tap": 1.2, "rate_a_mva": 50.0, **transformer}]
     outages = ["branch:1-2-1", "branch:1-2-2", "branch:1-2-3"]
     answer, state = _run(monkeypatch, validate_case_document(case), outages=outages, method="dc")
     # What is left shares the import of 45 MW in proportion to 1 / x.
