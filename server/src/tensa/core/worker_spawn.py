@@ -51,9 +51,12 @@ import contextlib
 import ctypes
 import logging
 import os
+import pickle
 import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
+from multiprocessing.connection import Connection, wait
+from multiprocessing.process import BaseProcess
 from typing import Any
 
 from tensa.core.win32 import last_error, load_kernel32
@@ -77,6 +80,55 @@ WORKER_THREADS_ENV = "TENSA_WORKER_THREADS"
 
 # ``os.environ`` is process-wide, so two spawns must not interleave their edits.
 _spawn_env_lock = threading.Lock()
+
+
+#: What a pipe takes with nobody reading it, with room to spare (Windows gives it 8 KiB).
+_FITS_UNREAD = 4096
+
+
+class AnswerPipe:
+    """The server's end of the pipe a worker answers on.
+
+    The pipe alone does not say that the worker is gone: Windows copies the worker's end for
+    it, and the copy of a worker that died before it took it stays open here. So a read
+    watches the process as well.
+    """
+
+    def __init__(self, conn: Connection, process: BaseProcess) -> None:
+        self._conn = conn
+        self._process = process
+
+    def recv(self) -> Any:
+        """The next message. ``EOFError`` once the worker is gone and has left none."""
+        if self._conn not in wait([self._conn, self._process.sentinel]) and not self._conn.poll():
+            raise EOFError("the worker process has ended")
+        return self._conn.recv()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+class CommandPipe:
+    """The server's end of the pipe a worker takes its commands from.
+
+    A long command to a worker that died before it took its end would wait for a reader for
+    good, so when the first command is long the worker is asked whether it is there.
+    """
+
+    def __init__(self, conn: Connection, answers: AnswerPipe) -> None:
+        self._conn = conn
+        self._answers = answers
+        self._used = False
+
+    def send(self, message: dict[str, Any]) -> None:
+        if not self._used and len(pickle.dumps(message)) > _FITS_UNREAD:
+            self._conn.send({"op": "hello", "args": {}, "seq": 0})
+            self._answers.recv()
+        self._used = True
+        self._conn.send(message)
+
+    def close(self) -> None:
+        self._conn.close()
 
 
 def _positive_int(raw: str | None) -> int | None:

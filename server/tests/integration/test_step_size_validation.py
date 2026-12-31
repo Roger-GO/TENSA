@@ -71,7 +71,7 @@ def test_rest_tds_rejects_a_bad_step_size(h: str, tmp_path: Path) -> None:
             headers={"content-type": "application/json"},
         )
     assert resp.status_code == 422, resp.text
-    assert "('body', 'h')" in resp.json()["detail"], resp.text
+    assert "not valid: h: input should be" in resp.json()["detail"], resp.text
 
 
 @pytest.mark.integration
@@ -91,7 +91,7 @@ def test_rest_sweep_rejects_a_bad_step_size(h: str, tmp_path: Path) -> None:
             headers={"content-type": "application/json"},
         )
     assert resp.status_code == 422, resp.text
-    assert "('body', 'sim', 'h')" in resp.json()["detail"], resp.text
+    assert "sim.h: input should be" in resp.json()["detail"], resp.text
 
 
 def _record_start_streaming_run(mgr: SessionManager) -> list[dict[str, Any]]:

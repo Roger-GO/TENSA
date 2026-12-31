@@ -23,7 +23,12 @@ from tensa.core.session.errors import SweepInProgressError, WorkerError
 from tensa.core.session.jobs import JobsMixin
 from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree, sweep_stale_session_dirs
 from tensa.core.worker import worker_main
-from tensa.core.worker_spawn import attach_kill_on_close_job, worker_spawn_env
+from tensa.core.worker_spawn import (
+    AnswerPipe,
+    CommandPipe,
+    attach_kill_on_close_job,
+    worker_spawn_env,
+)
 from tensa.engines import DEFAULT_ENGINE, engine_unavailable_reason, is_engine
 from tensa.engines.ops import READS
 
@@ -295,11 +300,12 @@ class RegistryMixin(JobsMixin):
         child_ctrl.close()
         child_data.close()
 
+        answers = AnswerPipe(parent_data, process)
         return _Session(
             session_id=session_id,
             process=process,
-            ctrl=parent_ctrl,
-            data=parent_data,
+            ctrl=CommandPipe(parent_ctrl, answers),
+            data=answers,
             abort_event=abort_event,
             engine=engine,
         )

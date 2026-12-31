@@ -47,6 +47,7 @@ Wire protocol on the control Pipe (parent → worker):
     {"op": "reload_case", "args": {}, "seq": N}
     {"op": "topology", "args": {}, "seq": N}
     {"op": "alterable_params", "args": {"model": "Bus"}, "seq": N}
+    {"op": "hello", "args": {}, "seq": N}
     {"op": "shutdown", "args": {}, "seq": N}
 
 Wire protocol on the data Pipe (worker → parent):
@@ -2505,6 +2506,9 @@ def _serve_commands(
         seq = command.get("seq")
         args = command.get("args") or {}
 
+        if op == "hello":  # asked before a first command too long for a pipe with no reader
+            data.send({"type": "result", "seq": seq, "payload": None})
+            continue
         if op == "shutdown":
             with contextlib.suppress(BrokenPipeError, OSError):
                 data.send({"type": "result", "seq": seq, "payload": None})

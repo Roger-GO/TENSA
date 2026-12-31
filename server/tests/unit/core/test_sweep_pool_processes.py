@@ -144,6 +144,9 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         monkeypatch.delenv(name, raising=False)
     attached: list[int] = []
     monkeypatch.setattr(sweep_pool, "attach_kill_on_close_job", lambda pid: attached.append(pid))
+    # A fake pipe has nothing to wait on: what these add is held by test_worker_dies_at_start.
+    monkeypatch.setattr(sweep_pool, "AnswerPipe", lambda conn, process: conn)
+    monkeypatch.setattr(sweep_pool, "CommandPipe", lambda conn, answers: conn)
     return attached
 
 
