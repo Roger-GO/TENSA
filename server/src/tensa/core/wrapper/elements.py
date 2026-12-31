@@ -412,7 +412,7 @@ class ElementsMixin(CaseMixin):
             return
         if not isinstance(record, DeviceRecord):
             return
-        device = self._ss.models[model]
+        device = self._require_loaded().models[model]
         at = [str(one) for one in device.idx.v].index(str(idx))
         for name, value in ratings_of(document, record).items():
             # What a device reads of the one it is on has no values before the set-up.

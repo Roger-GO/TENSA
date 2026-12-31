@@ -430,7 +430,8 @@ def three_phase_network(built: BuiltNetwork, options: dict[str, Any]) -> tuple[A
     notes = list(built.notes)
     _apply_load_shares(net, built, options["load_shares"])
     said = _sequence_data(net, built, options)
-    net[_TRANSFORMER_EARTH] = earth = {}
+    earth: dict[int, complex] = {}
+    net[_TRANSFORMER_EARTH] = earth
     for row in built.branches:
         if row.table != "line" and row.shunts and row.in_service:
             for bus, loss, charging in zip(

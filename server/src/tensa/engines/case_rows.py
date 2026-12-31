@@ -56,7 +56,8 @@ class _Case:
         volts = holding(document).volts
         self.held = {unit.bus for unit in document.generators if unit.key in volts}
         self._near: dict[int, list[tuple[str, int]]] = {}
-        for branch in (*document.lines, *document.transformers):
+        branches: tuple[LineRecord | TransformerRecord, ...] = (*document.lines, *document.transformers)
+        for branch in branches:
             if branch.in_service:
                 self._near.setdefault(branch.from_bus, []).append((branch.key, branch.to_bus))
                 self._near.setdefault(branch.to_bus, []).append((branch.key, branch.from_bus))
