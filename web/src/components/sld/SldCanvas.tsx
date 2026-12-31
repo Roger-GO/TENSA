@@ -1974,9 +1974,9 @@ function SldCanvasInner({
     if (pane !== undefined && pane.width > 0 && pane.height > 0) {
       view = inDiagram(pane);
     }
-    const over = [
-      ...(canvasRef.current?.querySelectorAll('.react-flow__minimap, .react-flow__controls') ?? []),
-    ].map((panel) => inDiagram(panel.getBoundingClientRect()));
+    const over = [...document.querySelectorAll(HIDES_THE_DIAGRAM)].map((panel) =>
+      inDiagram(panel.getBoundingClientRect()),
+    );
     const places = placesForNewBuses(added, topology, {
       bars,
       boxes: drawn
@@ -4750,6 +4750,15 @@ function withMeasuredSizes(
   }
   return next ?? held;
 }
+
+/** What stands over a part of the diagram: its own panels, and the form elements are added from. */
+const HIDES_THE_DIAGRAM = [
+  '.react-flow__minimap',
+  '.react-flow__controls',
+  '[data-testid="sld-voltage-legend"]',
+  '[data-testid="sld-limits-legend"]',
+  '[data-testid="add-element-panel"]',
+].join(', ');
 
 /** The ids of the nodes a system is drawn with, controllers apart. */
 function nodeIdsOf(topology: TopologySummary): Set<string> {
