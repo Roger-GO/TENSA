@@ -45,6 +45,13 @@ Size: S is a day or less, M a few days, L a week or more.
 | E37 | What an engine ran as another model is told in Messages and not beside the results. | Results section | The same line in the notes of the run. | S |
 | E38 | A generator that a machine takes over in a run is shown as off (u = 0) in its table after it. | Generators table | Show the state the case has. | S |
 | E39 | The page offers a new system while a case is still loading. | Diagram | Wait for the case. | S |
+| E40 | A comparison counts the elements where two engines differ and leaves the reason to the notes at the end. Two fault methods differ by 5 to 9 % by what they are. | Comparison of results | One line under the count that says why when the methods differ, such as IEC 60909 against the voltages of the power flow. | S |
+| E41 | The IEEE 39 file of ANDES gives a 1,040 MVA machine a subtransient reactance of 0.008, so a fault at its bus comes to 137,000 MVA. Nothing on the page finds that odd. | Case diagnosis, short circuit | Name the constants outside the usual range of their kind when a case is opened, with the range beside each. | M |
+| E42 | Set points are typed in per unit of the system base only, beside results in MW. | Loads and Generators tables | Let a cell take MW and MVAr, with the unit of the column to choose. | M |
+| E43 | An engine that lacks data of the case can be ticked and run: VeraGrid takes 34 s to refuse what the panel above it already lists. | Analysis tab | Say so on the engine's own row before the run, with the button that fills the values in. | S |
+| E44 | The note on old results does not name the change they are older than, and stays when the change is undone. | Results section | Name the change, and take the note away once the case is again what the results are of. | S |
+| E45 | A small system opens at a third of its size, with a note that it is too small to read. | Diagram | Lay a small system out wide, and open it at full size where it fits. | M |
+| E46 | Running several analyses again after a change takes one press each. | Results section | Run again everything that is older than the case. | S |
 
 ## Faster
 
