@@ -166,6 +166,34 @@ describe('the list', () => {
     expect(screen.getByText('No analysis matches.')).toBeInTheDocument();
   });
 
+  it('brings the best match of a search into view, and Enter picks it', async () => {
+    const shown: string[] = [];
+    const scroll = vi.fn(function (this: HTMLElement) {
+      shown.push(this.dataset.routine ?? '');
+    });
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByTestId('analysis-option-contingency');
+    const box = screen.getByRole('searchbox', { name: 'Search analyses' });
+    // Three analyses of the power flow group come before it.
+    await user.type(box, 'contingency analysis');
+    expect(shown.at(-1)).toBe('contingency');
+    expect(screen.getByTestId('analysis-option-contingency')).toHaveAttribute('data-best', 'true');
+    expect(box).toHaveAccessibleDescription('Enter picks Contingency analysis.');
+    // The one that is picked is found as well, and gives way to the better match.
+    await user.click(screen.getByTestId('analysis-option-contingency'));
+    act(() => useAnalysesStore.getState().setRoutine('pflow_series'));
+    await user.clear(box);
+    await user.type(box, 'power flow');
+    expect(shown.at(-1)).toBe('pflow');
+    await user.clear(box);
+    await user.type(box, 'over time{Enter}');
+    expect(useAnalysesStore.getState().routine).toBe('pflow_series');
+    HTMLElement.prototype.scrollIntoView = before;
+  });
+
   it('sets up the picked analysis while the list is on its way', async () => {
     let answer: (value: unknown) => void = () => undefined;
     get.mockImplementation(() => new Promise((resolve) => (answer = resolve as never)));

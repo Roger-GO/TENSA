@@ -366,3 +366,31 @@ export function groupedAnalyses(
   }
   return [...groups].map(([group, list]) => ({ group, analyses: list }));
 }
+
+/** How well a label answers what was typed: 0 is the label itself, and more is worse. */
+function distance(label: string, typed: string): number {
+  if (label === typed) return 0;
+  if (label.startsWith(typed)) return 1;
+  if (label.split(/[^\p{L}\p{N}]+/u).includes(typed)) return 2;
+  if (label.includes(typed)) return 3;
+  return typed.split(' ').every((word) => label.includes(word)) ? 4 : 5;
+}
+
+/**
+ * The analysis a search is most likely for, among those it found: the one of that name before
+ * one whose name begins with it, and one that only mentions it last. The first of equals, and
+ * none for an empty search.
+ */
+export function bestMatch(
+  found: readonly AnalysisReadiness[],
+  search: string,
+): AnalysisReadiness | undefined {
+  const typed = search.toLowerCase().trim().split(/\s+/).join(' ');
+  if (typed === '') return undefined;
+  let best: { analysis: AnalysisReadiness; away: number } | undefined;
+  for (const analysis of found) {
+    const away = distance(analysis.label.toLowerCase(), typed);
+    if (best === undefined || away < best.away) best = { analysis, away };
+  }
+  return best?.analysis;
+}

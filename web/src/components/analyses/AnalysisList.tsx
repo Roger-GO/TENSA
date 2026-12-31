@@ -1,10 +1,15 @@
-/** The analyses under their groups: a search, and a list to pick one from. */
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+/**
+ * The analyses under their groups: a search, and a list to pick one from.
+ *
+ * The list keeps its groups while it is searched. What was most likely meant is marked and
+ * brought into view, and Enter in the search picks it.
+ */
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { AnalysisReadiness, AnalysisRoutine } from '@/api/analysisTypes';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
 import { engineLabel } from '@/lib/engines';
-import { canRun, groupedAnalyses, readinessText } from './options';
+import { bestMatch, canRun, groupedAnalyses, readinessText } from './options';
 
 export function AnalysisList({
   analyses,
@@ -24,6 +29,19 @@ export function AnalysisList({
   const order = groups.flatMap((entry) => entry.analyses.map((analysis) => analysis.routine));
   // One option takes the Tab key: the picked one, or the first where it is not listed.
   const stop = order.includes(picked) ? picked : order[0];
+
+  const best = bestMatch(
+    groups.flatMap((entry) => entry.analyses),
+    search,
+  );
+  // The best match, or with nothing searched for the one that is picked, is what the list shows.
+  const inView = best?.routine ?? stop;
+  useEffect(() => {
+    if (inView === undefined) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-routine="${CSS.escape(inView)}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [inView, search]);
 
   const focusOption = (routine: AnalysisRoutine | undefined) => {
     if (routine === undefined) return;
@@ -61,14 +79,25 @@ export function AnalysisList({
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
-            focusOption(order[0]);
-          } else if (event.key === 'Enter' && order[0] !== undefined) {
+            focusOption(best?.routine ?? order[0]);
+          } else if (event.key === 'Enter' && best !== undefined) {
             event.preventDefault();
-            onPick(order[0]);
+            onPick(best.routine);
           }
         }}
+        aria-describedby={best === undefined ? undefined : `${id}-best`}
         className="h-7 shrink-0 text-xs"
       />
+      {best === undefined ? null : (
+        <p
+          id={`${id}-best`}
+          role="status"
+          data-testid="analysis-best-match"
+          className="text-muted-foreground -mt-1 text-[11px]"
+        >
+          Enter picks {best.label}.
+        </p>
+      )}
       <div
         ref={listRef}
         role="listbox"
@@ -94,12 +123,15 @@ export function AnalysisList({
                   aria-selected={analysis.routine === picked}
                   tabIndex={analysis.routine === stop ? 0 : -1}
                   data-routine={analysis.routine}
+                  data-best={analysis === best ? 'true' : undefined}
                   data-testid={`analysis-option-${analysis.routine}`}
                   onClick={() => onPick(analysis.routine)}
                   className={cn(
-                    'flex cursor-pointer items-baseline justify-between gap-2 px-2 py-1 text-xs',
+                    // Clear of the heading of its group, which stays over the rows.
+                    'flex cursor-pointer scroll-mt-6 items-baseline justify-between gap-2 px-2 py-1 text-xs',
                     'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none focus-visible:ring-inset',
                     analysis.routine === picked ? 'bg-primary/15' : 'hover:bg-muted/60',
+                    analysis === best ? 'ring-primary ring-1 ring-inset' : '',
                   )}
                 >
                   <span className="text-foreground min-w-0">{analysis.label}</span>

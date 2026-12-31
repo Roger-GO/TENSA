@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bestMatch,
   groupedAnalyses,
   installCommandIn,
   pastedRows,
@@ -147,6 +148,32 @@ describe('startingEngines', () => {
     ]);
     expect(startingEngines(PFLOW.engines, ['veragrid'], 'andes')).toEqual(['andes']);
     expect(startingEngines(PFLOW.engines, [], 'andes')).toEqual([]);
+  });
+});
+
+describe('bestMatch', () => {
+  const named = (...labels: string[]) =>
+    labels.map((label) => ({ ...PFLOW, label, routine: label as never }));
+  const best = (search: string, ...labels: string[]) => bestMatch(named(...labels), search)?.label;
+
+  it('takes the name itself before one that begins with it, wherever they stand', () => {
+    expect(
+      best('power flow', 'Optimal power flow', 'Power flow over time', 'Three-phase', 'Power flow'),
+    ).toBe('Power flow');
+    expect(best('  Power  FLOW ', 'Optimal power flow', 'Power flow')).toBe('Power flow');
+  });
+
+  it('takes a name that begins with what is typed before one that has it inside', () => {
+    expect(best('fault', 'Unbalanced fault', 'Fault level')).toBe('Fault level');
+    // A word of the name before a part of a word.
+    expect(best('eig', 'Reweighing', 'Modes, eig')).toBe('Modes, eig');
+    expect(best('flow optimal', 'Something else', 'Optimal power flow')).toBe('Optimal power flow');
+  });
+
+  it('is the first found where only the description has it, and none for no search', () => {
+    expect(best('losses', 'One', 'Two')).toBe('One');
+    expect(best(' ', 'One')).toBeUndefined();
+    expect(best('one')).toBeUndefined();
   });
 });
 
