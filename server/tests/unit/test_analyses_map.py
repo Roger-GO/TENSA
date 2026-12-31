@@ -205,13 +205,14 @@ def test_sienna_needs_its_dynamic_models_only_where_they_count() -> None:
 def test_a_model_sienna_lacks_is_refused_before_a_worker_is_asked() -> None:
     def case(*kinds_on: tuple[str, str]) -> dict[str, object]:
         machine = {"key": "gen:1-1/machine", "kind": "GENROU", "refs": {"bus": "bus:1", "gen": "gen:1-1"}}
+        on = {"exciter": {"syn": machine["key"]}, "governor": {"syn": machine["key"]}, "pss": {"avr": "gen:1-1/exciter"}}
         return {
             "tensa_case": 1, "name": "x", "base_mva": 100.0, "freq_hz": 60.0,
             "buses": [{"key": "bus:1", "number": 1, "vn_kv": 20.0, "type": "ref"}],
             "generators": [{"key": "gen:1-1", "bus": 1, "id": "1", "in_service": True}],
             "devices": [
                 machine,
-                *({"key": key, "kind": kind, "refs": {"syn": "gen:1-1/machine"}} for key, kind in kinds_on),
+                *({"key": key, "kind": kind, "refs": on[key.split("/")[1]]} for key, kind in kinds_on),
             ],
         }
 
