@@ -62,16 +62,16 @@ async def export_case(
     """
     session_root = workspace / SESSIONS_DIRNAME / session_id
     scratch = session_root / f"export-{uuid4().hex}"
-    try:
-        exchange: dict[str, Any] = await manager.invoke(
-            session_id, "export_exchange", {}, timeout=EXPORT_TIMEOUT
+    exchange: dict[str, Any] = await manager.invoke(
+        session_id, "export_exchange", {}, timeout=EXPORT_TIMEOUT
+    )
+    source = Path(exchange["case_path"]) if exchange.get("case_path") else None
+    if source is not None and any(_same(source, target) for target in targets):
+        raise FileExistsError(
+            f"{targets[0].name} is the case that is open; an export is a copy under another name"
         )
-        source = Path(exchange["case_path"]) if exchange.get("case_path") else None
-        if source is not None and any(_same(source, target) for target in targets):
-            raise FileExistsError(
-                f"{targets[0].name} is the case that is open; an export is a copy under another name"
-            )
-        scratch.mkdir(parents=True)
+    scratch.mkdir(parents=True)
+    try:
         write_owner_marker(session_root)
         made, notes = await _write(manager, session_id, fmt, exchange, scratch)
         put_in_place(list(zip(made, targets, strict=False)))

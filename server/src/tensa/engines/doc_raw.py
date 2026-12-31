@@ -27,6 +27,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.file_numbers import device_id, numbered_for_files, numbering_notes
 from tensa.engines.keys import named
+from tensa.engines.language.holding import fixed_beside
 from tensa.engines.left_out import absent_as_zero, left_out
 from tensa.engines.to_earth import (
     Step,
@@ -321,10 +322,23 @@ def _branch_line(
     )
 
 
+def _source_reactance(generator: GeneratorRecord) -> float | None:
+    """The reactance behind which PSS/E has the unit in a fault: the subtransient one, unless the
+    case gives the source another."""
+    return generator.x_subtransient_pu if generator.x_source_pu is None else generator.x_source_pu
+
+
 def _generator_line(
-    generator: GeneratorRecord, bus: BusRecord, base_mva: float, ident: str, voltage: float | None
+    generator: GeneratorRecord,
+    bus: BusRecord,
+    base_mva: float,
+    ident: str,
+    voltage: float | None,
+    fixed: float | None,
 ) -> str:
-    """One generator record, including its source impedance on MBASE."""
+    """One generator record, including its source impedance on MBASE. ``fixed`` is the reactive
+    power of a unit that holds no voltage beside one that does."""
+    q_max, q_min = (generator.q_max_mvar, generator.q_min_mvar) if fixed is None else (fixed, fixed)
     p_max = generator.op.p_max_mw if generator.op is not None else None
     p_min = generator.op.p_min_mw if generator.op is not None else None
     return ", ".join(
@@ -333,13 +347,13 @@ def _generator_line(
             _quoted(ident, 2),
             _number(generator.p_mw),
             _number(generator.q_mvar),
-            _number(generator.q_max_mvar, 9999.0),
-            _number(generator.q_min_mvar, -9999.0),
+            _number(q_max, 9999.0),
+            _number(q_min, -9999.0),
             _number(voltage, 1.0),
             str(generator.regulated_bus or 0),
             repr(generator.mbase_mva if generator.mbase_mva is not None else base_mva),
             _number(generator.r_source_pu),
-            _number(generator.x_source_pu, 1.0),
+            _number(_source_reactance(generator), 1.0),
             "0.0",
             "0.0",
             "1.0",
@@ -526,7 +540,7 @@ def _named_losses(
             "0 MW",
         ),
         ([u.key for u in units if u.mbase_mva is None], "MVA base", "that of the system"),
-        ([u.key for u in units if u.x_source_pu is None], "source reactance", "1 pu"),
+        ([u.key for u in units if _source_reactance(u) is None], "source reactance", "1 pu"),
     ):
         if keys:
             notes.append(
@@ -664,9 +678,11 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
         for item in charging
     )
     lines.append("0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA")
-    voltages = set_points(document)
+    voltages, stated = set_points(document), fixed_beside(document)
     lines.extend(
-        _generator_line(unit, buses[unit.bus], base_mva, ids[unit.key], voltages.get(unit.key))
+        _generator_line(
+            unit, buses[unit.bus], base_mva, ids[unit.key], voltages.get(unit.key), stated.get(unit.key)
+        )
         for unit in document.generators
     )
     lines.append("0 / END OF GENERATOR DATA, BEGIN BRANCH DATA")
@@ -733,6 +749,12 @@ def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     notes = [*numbering_notes(given, document), *format_defaults(document, "RAW")]
+    if stated := fixed_beside(document):
+        notes.append(
+            f"These units hold no voltage and another on their bus does: {named(list(stated))}. A RAW "
+            "file says so by two reactive limits at the set value, so it does not have the limits of "
+            "the case."
+        )
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )

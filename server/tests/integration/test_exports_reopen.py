@@ -97,14 +97,14 @@ def _through(document: CaseDocument, voltages: dict[int, complex]) -> dict[tuple
     return found
 
 
-def _holds(written: CaseDocument, path: Path) -> CaseDocument:
+def _holds(written: CaseDocument, path: Path, close_pu: float = _CLOSE_PU) -> CaseDocument:
     """``path`` read and solved, held to ``written``."""
     read = read_case_file(path).held.document
     voltages = _voltages(read)
-    assert left_over(written, voltages) < _CLOSE_PU
+    assert left_over(written, voltages) < close_pu
     of_file, of_case = _through(read, voltages), _through(written, _voltages(written))
     assert of_file.keys() == of_case.keys()
-    assert max((abs(of_file[ends] - of_case[ends]) for ends in of_case), default=0.0) < _CLOSE_PU
+    assert max((abs(of_file[ends] - of_case[ends]) for ends in of_case), default=0.0) < close_pu
     return read
 
 

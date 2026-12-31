@@ -28,7 +28,7 @@ from tensa.engines.andes.elements import (
 from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
 from tensa.engines.andes.loads import hold_voltage_loads
 from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
-from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
+from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, system_base
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.language.holding import holding
@@ -249,16 +249,24 @@ def build_system(
         )
 
     net = network_of(document)
+    held = holding(document)
     bus_idx: dict[int, int | str] = {}
     for bus in document.buses:
         bus_idx[bus.number] = handle(bus.key, "Bus", bus.number)
-        add("Bus", bus_idx[bus.number], bus.name, bus.in_service, params_of(bus, net)[1])
+        on = bus.in_service and bus.type != "isolated"
+        add("Bus", bus_idx[bus.number], bus.name, on, params_of(bus, net)[1])
 
     def add_record(record: Record) -> int | str:
-        model, params = params_of(record, net, known.get(record.key, (None,))[0])
+        wanted = known.get(record.key, (None,))[0]
+        if isinstance(record, GeneratorRecord) and record.key not in held.volts:
+            wanted = wanted or "PV"  # a Slack would hold the angle of its bus through a run
+        model, params = params_of(record, net, wanted)
         for own in ("bus", "bus1", "bus2", "busr"):
             if own in params:
                 params[own] = bus_idx[params[own]]
+        if model == "Line" and params.get("r") is None:
+            # None is no resistance, in every engine, and ANDES would put 1e-8 pu.
+            params["r"] = 0.0
         idx = handle(record.key, model)
         add(model, idx, record.name, record.in_service, params)
         return idx
@@ -267,8 +275,12 @@ def build_system(
         add_record(line)
     for transformer in document.transformers:
         add_record(transformer)
-    held = holding(document)
+    # A machine reads the id of its unit, and ANDES reads them all as numbers or all as text.
+    lettered = any(isinstance(unit.more.get("subidx"), str) for unit in document.generators)
     for generator in document.generators:
+        if lettered:
+            more = {**generator.more, "subidx": generator.id}
+            generator = generator.model_copy(update={"more": more})
         voltage = held.volts.get(generator.key)
         if voltage is not None and voltage != generator.v_set_pu:
             generator = generator.model_copy(update={"v_set_pu": voltage})

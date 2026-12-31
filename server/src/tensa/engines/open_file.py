@@ -34,6 +34,7 @@ from tensa.engines.case_facts import CaseFactsError, read_case_facts
 from tensa.engines.doc_raw import on_system_base
 from tensa.engines.keys import branch_key, load_key, named
 from tensa.engines.language.held import HELD_MARK, book_of, follow_keys, from_dict, open_case
+from tensa.engines.language.holding import without_fixed_set_points
 from tensa.engines.language.saved import open_workbook
 from tensa.engines.language.workbook import is_tensa_workbook
 from tensa.engines.to_earth import line_scale, number
@@ -213,12 +214,13 @@ def _with_stated_limits(unit: GeneratorRecord) -> GeneratorRecord:
     return unit.model_copy(update=changed)
 
 
-def _with_the_limits_it_states(read: ReadCase) -> ReadCase:
-    """``read`` with no limit where its file has a number that stands for none."""
+def _with_what_it_states(read: ReadCase) -> ReadCase:
+    """``read`` with no limit where its file has a number that stands for none, and no voltage
+    held by a unit whose limits leave it no reactive power to hold one with."""
     document = read.held.document
     units = [_with_stated_limits(unit) for unit in document.generators]
-    held = open_case(document.model_copy(update={"generators": units}), read.held.handles)
-    return ReadCase(held, read.book, read.identity)
+    stated = without_fixed_set_points(document.model_copy(update={"generators": units}))
+    return ReadCase(open_case(stated, read.held.handles), read.book, read.identity)
 
 
 def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:
@@ -243,7 +245,7 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
             found = read_with_andes(path, addfiles)
             if path.suffix.lower() not in (".raw", ".m"):
                 return found
-            return _with_the_limits_it_states(_with_what_is_left_out(found, path))
+            return _with_what_it_states(_with_what_is_left_out(found, path))
         if addfiles:
             raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
         held = open_case(read(path))

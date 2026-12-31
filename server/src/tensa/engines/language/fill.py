@@ -319,9 +319,11 @@ class _Filling:
                 )
 
     def _bus(self, record: BusRecord, fields: Mapping[str, Any]) -> BusRecord:
-        """A bus made the reference has its generator hold the angle: the first in service on it."""
+        """A bus made the reference has a generator in service on it hold the angle: the first with
+        a voltage set point, and the first where none has one."""
         if fields.get("type") == "ref":
             units = [u for u in self.document.generators if u.bus == record.number and u.in_service]
+            units.sort(key=lambda unit: unit.v_set_pu is None)
             if not units or not record.in_service:
                 self._refuse(
                     record.key, "type",

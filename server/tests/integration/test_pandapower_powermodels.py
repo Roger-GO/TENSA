@@ -74,7 +74,7 @@ def test_least_losses_with_the_dc_loss_equations() -> None:
 def test_a_reactive_limit_the_case_does_not_give_is_none(formulation: str, missing: str) -> None:
     # The load takes 60 MVAr and unit 2 may give or take 10, so unit 1 has to do the rest.
     def answer(**limits: Any) -> dict[str, Any]:
-        given = two_units(r_pu=0.01)
+        given = two_units(None, r_pu=0.01)
         given["loads"][0]["q_mvar"] = 60.0 if missing == "q_max_mvar" else -60.0
         first, second = given["generators"]
         first.update(limits)

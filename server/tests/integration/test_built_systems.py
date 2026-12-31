@@ -20,12 +20,14 @@ from tensa.api.app import make_app
 from tensa.core.andes_models import group_of
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.core.wrapper import Wrapper
+from tensa.engines.andes.build import build_system
 from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.language.psse import split_records, write_records
 from tensa.engines.registry import ENGINE_NAMES, engine_unavailable_reason
 from tests._build_models import BASE, base_system
 from tests._crash import NO_CORE_DUMP_CODE
 from tests._repo import SERVER_DIR
+from tests._varied import varied_document
 
 pytestmark = pytest.mark.integration
 
@@ -391,3 +393,11 @@ def test_a_model_of_an_opened_case_is_listed(
         for idx in model.idx.v
     }
     assert held_by_andes == told
+
+
+def test_a_branch_without_a_resistance_has_none_in_andes() -> None:
+    document = varied_document(0)
+    lines = [line.model_copy(update={"r_pu": None}) for line in document.lines]
+    built = build_system(document.model_copy(update={"lines": lines}))
+    of_lines = [built.handles[line.key][1] for line in lines]
+    assert list(built.system.Line.get("r", of_lines)) == [0.0] * len(lines)

@@ -447,14 +447,11 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
                 readiness = workbook_readiness(build_case_document(cast("Wrapper", self)))
                 save_workbook(self.held, tmp_path, readiness=readiness)
-            elif format == "xlsx":
-                from andes.io import xlsx
+            elif format in ("xlsx", "json"):
+                from tensa.engines.andes.files import write_andes_file
 
-                xlsx.write(ss, str(tmp_path), overwrite=True)
-            elif format == "json":
-                from andes.io import json as andes_json
-
-                andes_json.write(ss, str(tmp_path), overwrite=True)
+                held = self.held
+                notes += write_andes_file(ss, tmp_path, held.document, held.handles)
             elif format == "raw":
                 from tensa.engines.doc_raw import RAW_HOLDS_NO, write_raw_document
                 from tensa.engines.language.psse import write_records

@@ -55,6 +55,10 @@ NO_PMIN_PU = -1.0
 DEFAULT_FREQ_HZ = 60.0
 _MACHINE_VALUES = ("ra", "xd1", "xd2", "Sn", "Vn")
 
+#: The ones a machine has of its unit and its bus where the case gives it none (``build.py``),
+#: and not the constant ANDES has for them.
+_OF_THE_UNIT = frozenset({"ra", "Sn", "Vn"})
+
 
 @dataclass(frozen=True)
 class Network:
@@ -510,7 +514,9 @@ def source_of(
         known = kinds()[machine.kind]["params"]
         classical = machine.kind == "GENCLS"
         for name in _MACHINE_VALUES:
-            value = machine.params.get(name, known.get(name, {}).get("default"))
+            value = machine.params.get(name)
+            if value is None and name not in _OF_THE_UNIT:
+                value = known.get(name, {}).get("default")
             if isinstance(value, int | float):
                 values[name] = float(value)
     mbase = values.get("Sn") or static.get("Sn")

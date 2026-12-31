@@ -47,6 +47,12 @@ def hold_voltage_loads(
         )
 
 
+def voltage_loads(ss: Any) -> VoltageLoads | None:
+    """The loads :func:`hold_voltage_loads` kept on ``ss``."""
+    found: VoltageLoads | None = getattr(ss, _HELD, None)
+    return found
+
+
 def _set_at_the_voltage(ss: Any, loads: VoltageLoads) -> float:
     """Hold each load at what it draws at the voltage of its bus; the largest change, in pu."""
     v = np.asarray(ss.Bus.get("v", loads.buses), dtype=float)
@@ -71,7 +77,7 @@ def solve_with_voltage_loads(ss: Any, solve: Callable[[], None]) -> bool:
     converge ends it. The iterations of every round are counted.
     """
     solve()
-    loads: VoltageLoads | None = getattr(ss, _HELD, None)
+    loads = voltage_loads(ss)
     if loads is None:
         return True
     tolerance = min(float(ss.PFlow.config.tol), 1e-6)
@@ -86,4 +92,4 @@ def solve_with_voltage_loads(ss: Any, solve: Callable[[], None]) -> bool:
     return False
 
 
-__all__ = ["VoltageLoads", "hold_voltage_loads", "solve_with_voltage_loads"]
+__all__ = ["VoltageLoads", "hold_voltage_loads", "solve_with_voltage_loads", "voltage_loads"]
