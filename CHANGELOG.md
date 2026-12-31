@@ -11,6 +11,7 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 - A line or a transformer can be added with a rating of its own (`Sn`, `Vn1`, `Vn2`). Its impedance is then on that base, and the form says what it comes to on the system base.
 
 ### Changed
+- `tensa warm-cache --engine sienna` also compiles the engine's own Julia modules, in 10 to 20 minutes and about half a gigabyte of disk, so the first run of an analysis in a session no longer compiles for minutes: the first optimal power flow of `case14.m` took 290 s and takes 31 s. `--no-compile` leaves it out. An installation set up before runs as it did, and `GET /engines` has a `slow_reason` with the command.
 - A session belongs to TENSA and has no engine. Opening, editing and saving a case need none, so a system no engine could run opens and can be edited. Every route that calculates takes an optional `engine`, left out the first that has the operation and is installed, and its answer names the one that ran. `POST /sessions` takes no engine; a request, a snapshot or a bundle of an older version that names one still works.
 - Disturbances belong to the case. They are added once and every engine that runs a simulation goes through them.
 - A case with dynamic models an engine lacks opens. A run that needs them is refused in that engine with the list, unless it is sent `leave_out_unsupported: true`. `on_unsupported` of a load is accepted and does nothing.
