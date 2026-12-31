@@ -63,6 +63,7 @@ The notes of an export say where the file differs from the case, with the elemen
 - Neither has a place for the charging of a transformer that is off its nominal ratio (RAW) or for the conductance of a branch (MATPOWER). These are written as shunts at the buses, which gives the same network.
 - A file of PowerSystems keeps what its types have no field for in the `ext` of each component. TENSA reads it back from there; other programs do not. Keep the files together, because the first one names the others.
 - pandapower takes one voltage dependence for the loads of a bus, the mean by power, which gives the same sum.
+- RAW, MATPOWER, pandapower and VeraGrid files cannot tell a load the case says is constant power from one it says nothing of. Both come back with nothing said, and a time-domain run then takes both as constant impedance. The notes name the loads that lose the statement. The other formats keep it.
 
 ## Installing an engine
 

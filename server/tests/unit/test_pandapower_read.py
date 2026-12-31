@@ -631,6 +631,14 @@ def test_voltage_dependent_loads() -> None:
     )
 
 
+def test_a_load_of_an_ordinary_network_states_no_dependence() -> None:
+    """Every load has the four columns, at zero until somebody sets one."""
+    net = _two_level()
+    _trafo(net)
+    assert not net.load[["const_z_p_percent", "const_i_q_percent"]].to_numpy().any()
+    assert {load.zip for load in _hold(net).loads} == {None}
+
+
 def test_motors_wards_storages_and_loads_by_phase() -> None:
     net = _two_level()
     _trafo(net)

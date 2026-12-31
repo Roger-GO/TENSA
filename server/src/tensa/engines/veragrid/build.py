@@ -38,7 +38,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_raw import on_system_base
 from tensa.engines.language import kinds
 from tensa.engines.language.holding import holding
-from tensa.engines.left_out import starts_from_another_state
+from tensa.engines.left_out import PARTS, starts_from_another_state
 from tensa.engines.veragrid.keymap import KeyMap
 
 #: What VeraGrid writes for a limit that is not given, in MW, MVAr and MVA.
@@ -746,6 +746,11 @@ class GridBuilder:
                 [
                     unit.key for unit in document.generators if starts_from_another_state(unit)
                 ],
+            ),
+            *(
+                (what, about(document))
+                for part, what, about in PARTS
+                if part in ("constant_power", "shares_of_zero")
             ),
             (
                 "a source reactance beside the subtransient one",

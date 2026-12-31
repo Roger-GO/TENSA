@@ -212,6 +212,25 @@ def test_a_load_with_three_parts() -> None:
 
 
 @pytest.mark.parametrize(
+    ("kind", "powers", "stated"),
+    [
+        ("PowerLoad", {"active_power": 0.4, "reactive_power": 0.1}, False),
+        ("StandardLoad", {"constant_active_power": 0.4, "constant_reactive_power": 0.1}, False),
+        # Its exponents are what somebody said of the voltage.
+        ("ExponentialLoad", {"active_power": 0.4, "reactive_power": 0.1, "α": 0.0, "β": 0.0}, True),
+    ],
+)
+def test_a_load_of_power_alone_states_it_only_by_its_exponents(
+    kind: str, powers: dict[str, float], stated: bool
+) -> None:
+    system = System()
+    system.add(kind, "Mill", bus=system.bus(1, "REF", 230.0), base_power=50.0, available=True, **powers)
+    (load,) = system.read().loads
+    assert (load.p_mw, load.q_mvar) == (20.0, 5.0)
+    assert (load.zip is not None and load.zip.constant_power()) is stated
+
+
+@pytest.mark.parametrize(
     ("units", "scale"), [("NATURAL_UNITS", 1.0), ("SYSTEM_BASE", 100.0), ("DEVICE_BASE", 250.0)]
 )
 def test_a_cost_says_the_unit_of_its_power(units: str, scale: float) -> None:
