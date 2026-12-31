@@ -81,7 +81,12 @@ class Solved:
 class RepeatedPowerFlow:
     """One grid whose loads, schedule and ratios change, solved as often as asked."""
 
-    def __init__(self, grid: Any, keys: KeyMap, document: CaseDocument) -> None:
+    def __init__(
+        self, grid: Any, keys: KeyMap, document: CaseDocument, *, needs_reference: bool = False
+    ) -> None:
+        """With ``needs_reference`` a part of the network without a reference bus has no supply.
+        VeraGrid's own rule lets a unit there that holds a voltage meet the balance."""
+        self._needs_reference = needs_reference
         self.grid = grid
         self.document = document
         self._units = keys.generators
@@ -167,6 +172,7 @@ class RepeatedPowerFlow:
         """Newton's method from a flat start, or a DC power flow; None where there is no
         solution."""
         import VeraGridEngine as vg
+        from VeraGridEngine.enumerations import BusMode
         from VeraGridEngine.Simulations.PowerFlow.power_flow_worker import multi_island_pf_nc
 
         options = vg.PowerFlowOptions(
@@ -178,6 +184,9 @@ class RepeatedPowerFlow:
         # VeraGrid writes the bus it makes a reference into the arrays it is given.
         types = self.network.bus_data.bus_types
         case_types = np.array(types)
+        if self._needs_reference:
+            for buses in self._parts_without_reference():
+                types[buses] = BusMode.PQ_tpe.value
         try:
             with np.errstate(all="ignore"):
                 result = multi_island_pf_nc(self.network, options)
@@ -252,7 +261,7 @@ class RepeatedPowerFlow:
         choice, which it makes by the output of the units and so afresh at every step."""
         from VeraGridEngine.enumerations import BusMode
 
-        parts = self._parts_without_reference()
+        parts = [] if self._needs_reference else self._parts_without_reference()
         if any(len(buses) > 1 for buses in parts):
             return None
         answer = np.asarray(self.network.bus_data.bus_types) == BusMode.Slack_tpe.value
@@ -261,7 +270,7 @@ class RepeatedPowerFlow:
 
     def notes(self) -> list[str]:
         """What VeraGrid does with the parts of the case that have no reference bus."""
-        return islands_without_reference(self.document)
+        return [] if self._needs_reference else islands_without_reference(self.document)
 
 
 __all__ = ["TOLERANCE_PU", "RepeatedPowerFlow", "Solved"]

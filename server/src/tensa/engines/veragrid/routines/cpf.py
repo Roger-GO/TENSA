@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from tensa.core.errors import ElementValidationError
-from tensa.engines.routines import Answer
+from tensa.engines.routines import NOSE_NOTE, Answer
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _load_power, _positions, newton_options
 
@@ -163,7 +163,7 @@ def _trace(part: _Part, voltage: Any, rise: Any) -> _Path:
     angles = np.angle(v)
     turned = False
     step = 0.01
-    while not turned and step >= _SMALLEST_STEP:
+    while step >= _SMALLEST_STEP:
         middle = (np.max(angles) + np.min(angles)) / 2.0
         found = continuation_nr(
             Ybus=matrices.Ybus, Cf=branches.Cf, Ct=branches.Ct, Yf=matrices.Yf, Yt=matrices.Yt,
@@ -173,7 +173,7 @@ def _trace(part: _Part, voltage: Any, rise: Any) -> _Path:
             bus_installed_power=circuit.bus_data.installed_power,
             vd=places.vd, pv=places.pv, pq=places.pq, pqv=places.pqv, p=places.p,
             step=step, approximation_order=CpfParametrization.PseudoArcLength, adapt_step=True,
-            step_min=min(step, 1.0e-4), step_max=10.0 * step, error_tol=1.0e-4, tol=1.0e-6,
+            step_min=0.01 * step, step_max=10.0 * step, error_tol=1.0e-4, tol=1.0e-6,
             max_it=20, stop_at=CpfStopAt.Nose, original_bus_types=circuit.bus_data.bus_types,
         )  # fmt: skip
         since = loading[-1]
@@ -186,8 +186,8 @@ def _trace(part: _Part, voltage: Any, rise: Any) -> _Path:
             loading.append(since + float(factor))
             volts.append(v)
             powers.append(power)
-        if loading[-1] - since <= _NO_ADVANCE * max(since, 1.0):
-            # Nothing gained from here, so the next attempt is a finer one.
+        if turned or loading[-1] - since <= _NO_ADVANCE * max(since, 1.0):
+            # The nose is between two points, or nothing was gained: on from here in finer steps.
             step /= 10.0
     size = np.zeros((len(loading), len(voltage)))
     reactive = np.zeros((len(loading), len(voltage)))
@@ -441,8 +441,14 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         own = np.asarray(curve.voltage)
         for column, place in enumerate(curve.at):
             voltage[:, place] = np.interp(last.loading, curve.loading, own[:, column])
+    dead = np.abs(np.asarray(base.voltage)) == 0.0
     drawn = sum(float(load.P) for load in keys.loads.values() if load.active)
-    lines = {key: voltage[:, column].tolist() for column, key in enumerate(study.bus_keys)}
+    lines: dict[str, list[float | None]] = {
+        key: [None] * len(voltage) if dead[column] else voltage[:, column].tolist()
+        for column, key in enumerate(study.bus_keys)
+    }
+    if last.nose_found:
+        notes.append(NOSE_NOTE)
     return Answer(
         method=_METHOD,
         status=last.status,

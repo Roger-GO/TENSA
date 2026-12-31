@@ -29,6 +29,10 @@ METHODS: dict[str, float | None] = {
     "unbalanced_fault": 0.2,
     # The relays see those currents, and an inverse-time curve multiplies the difference.
     "protection": None,
+    # Each continuation ends within a step of the nose, where the voltage falls with the square
+    # root of what is left of the loading: 5e-5 of that is up to 7e-3 of a voltage. The loadings
+    # are held closer in tests/unit/routines/test_veragrid_cpf.py.
+    "cpf": 0.01,
 }
 SEEDS = range(8)
 

@@ -9,11 +9,8 @@ import numpy as np
 from tensa.engines.outage_series import DcNetwork
 from tensa.engines.veragrid.repeated import RepeatedPowerFlow
 
-#: What VeraGrid does with a part an outage cuts off.
-CUT_OFF = (
-    "A part that an outage leaves without a reference is carried by a unit there that holds a "
-    "voltage, as VeraGrid has it; one without such a unit has no supply and is not counted."
-)
+#: What becomes of a part of the network that an outage cuts off, by the rule of every engine.
+CUT_OFF = "Buses an outage leaves without a reference have no supply and are not counted."
 
 
 class Outages:
@@ -24,7 +21,7 @@ class Outages:
         follow the load."""
         _exchange, document, _grid, _keys = state.require()
         grid, keys = state.fresh_grid(for_dc=dc)
-        self.flow = RepeatedPowerFlow(grid, keys, document)
+        self.flow = RepeatedPowerFlow(grid, keys, document, needs_reference=True)
         self.branch_keys, self.rates = self.flow.branch_keys, self.flow.rates
         self._follows = follows
         # A line to a bus out of service carries nothing, so the network without it is the same.
