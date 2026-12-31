@@ -10,6 +10,7 @@ import type { SelectedElement } from '@/store/case';
 import { findTopologyEntry } from '@/lib/topology';
 import { cn } from '@/lib/cn';
 import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import {
   CONSTANTS_PARAM,
@@ -364,6 +365,7 @@ export interface ElementFormFieldsProps {
  * ElementInspector) surfaces empty-state copy in those cases.
  */
 export function ElementFormFields({ className }: ElementFormFieldsProps) {
+  const measurementsNote = useMeasurementsNote();
   const selectedElement = useCaseStore((s) => s.selectedElement);
   const topology = useCurrentTopology();
   const runUnderWay = useRunUnderWay();
@@ -436,6 +438,11 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
     <div data-testid="element-form-fields" className={cn('flex min-h-0 flex-col gap-2', className)}>
       {hasEditableParams ? (
         <p data-testid="inspector-edit-hint" className="text-muted-foreground text-xs">
+      {hasEditableParams && runUnderWay === null && measurementsNote !== null ? (
+        <p data-testid="inspector-measurements-note" className="text-warning text-xs">
+          {measurementsNote}
+        </p>
+      ) : null}
           {runUnderWay ?? editHint(entry.kind)}
         </p>
       ) : null}

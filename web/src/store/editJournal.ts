@@ -232,7 +232,7 @@ function followChange(): void {
   useAnalysesStore.getState().followCase();
   // The measurements of the state estimation are of the case before too, and the
   // session drops them with it.
-  useAnalyzeStore.getState().setSeMeasurementsCount(null);
+  useAnalyzeStore.getState().dropSeMeasurements('change');
 }
 
 export const useEditJournalStore = create<EditJournalState>((set, get) => ({

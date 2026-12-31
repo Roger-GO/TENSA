@@ -250,6 +250,7 @@ export function __resetCascadeForTests(): void {
     cpfResult: null,
     seResult: null,
     seMeasurementsCount: null,
+    seMeasurementsDropped: null,
   });
   useRunsStore.setState({ runs: {}, activeRunId: null, overlayRunIds: new Set<string>() });
   useAnimationStore.setState({ busOverlayByRun: {} });

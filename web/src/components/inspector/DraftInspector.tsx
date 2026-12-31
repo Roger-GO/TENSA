@@ -19,6 +19,7 @@ import {
 } from '@/components/sld/drafts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
@@ -60,6 +61,7 @@ export interface DraftInspectorProps {
 export function DraftInspector({ draft, caseKey, className }: DraftInspectorProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const topology = useCurrentTopology();
+  const measurementsNote = useMeasurementsNote();
   const schema = useTopologySchema();
   const runUnderWay = useRunUnderWay();
   const addMutation = useAddElement();
@@ -206,6 +208,11 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
             'rounded-[var(--radius-sm)] border border-dashed px-2 py-1.5 text-[11px] leading-snug',
           )}
         >
+        {measurementsNote !== null ? (
+          <p data-testid="draft-measurements-note" className="text-warning text-xs">
+            {measurementsNote}
+          </p>
+        ) : null}
           A draft is on the diagram but not in the system: no run sees it. What you enter here is
           kept in this browser as you type.{' '}
           <span data-testid="draft-inspector-summary" className="font-semibold">

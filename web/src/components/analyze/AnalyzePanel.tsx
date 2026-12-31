@@ -39,6 +39,7 @@ import type { SeRunVars } from '@/api/queries';
 import type { EigResult, SeResult } from '@/api/types';
 import { formatSignificant } from '@/lib/series';
 import { directionRows } from '@/lib/cpfOptions';
+import { MEASUREMENTS_DROPPED, useMeasurementsNote } from '@/lib/measurementsNote';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
@@ -591,6 +592,8 @@ function sameSeRunOptions(a: SeRunOptionsSnapshot, b: SeRunOptionsSnapshot): boo
 export function SeSetup({ className }: { className?: string }) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const seMeasurementsCount = useAnalyzeStore((s) => s.seMeasurementsCount);
+  const dropped = useAnalyzeStore((s) => s.seMeasurementsDropped);
+  const measurementsNote = useMeasurementsNote();
   const seGenerate = useSeGenerateMeasurements();
   const seRun = useSeRun();
   const form = useAnalyzeStore((s) => s.seForm);
@@ -665,6 +668,15 @@ export function SeSetup({ className }: { className?: string }) {
             </span>
           ) : null}
         </div>
+        {measurementsNote !== null || dropped !== null ? (
+          <p
+            role="status"
+            data-testid="se-measurements-note"
+            className="text-muted-foreground text-xs leading-snug"
+          >
+            {measurementsNote ?? (dropped === null ? null : MEASUREMENTS_DROPPED[dropped])}
+          </p>
+        ) : null}
         <RunReadinessNote
           routine="se"
           testId="analyze-se-run"

@@ -7,6 +7,7 @@ import { useCaseStore } from '@/store/case';
 import { ProblemDetailsError } from '@/api/client';
 import type { ParamValue } from '@/api/types';
 import { cn } from '@/lib/cn';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
@@ -89,6 +90,7 @@ export interface AddElementPanelProps {
 export function AddElementPanel({ className }: AddElementPanelProps) {
   const open = useCaseStore((s) => s.addPanelOpen);
   const requestedKind = useCaseStore((s) => s.addPanelKind);
+  const measurementsNote = useMeasurementsNote();
   const dirty = useCaseStore((s) => s.addPanelDirty);
   const setKind = useCaseStore((s) => s.setAddPanelKind);
   const closeAddPanel = useCaseStore((s) => s.closeAddPanel);
@@ -241,6 +243,11 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
         <div className="flex flex-col gap-1">
           {allShown && everyKind.length > ELEMENT_KINDS.length ? (
             <div className="mb-1 flex flex-col gap-1">
+        {measurementsNote !== null ? (
+          <p data-testid="add-element-measurements-note" className="text-warning text-xs">
+            {measurementsNote}
+          </p>
+        ) : null}
               <label
                 htmlFor="add-element-group"
                 className="text-muted-foreground text-xs font-medium"
