@@ -13,6 +13,7 @@
 import { create } from 'zustand';
 import type { TopologyEntry, TopologySummary, SidecarLayout, WorkspacePath } from '@/api/types';
 import type { ControllerSubKind } from '@/lib/controllers';
+import { settledSelection } from '@/lib/topology';
 import type { ConnectorStyle } from '@/components/sld/connections';
 import type { FigureSettings } from '@/components/sld/figure/figureSettings';
 
@@ -30,6 +31,13 @@ export interface CaseSelection {
    * instead of a filename and reword "Change case" to "Discard system".
    */
   blank?: boolean;
+  /**
+   * The frequency (Hz) and the base power (MVA) a system built here was started with
+   * (`lib/blankSystem.ts`): what it is started with again after a reload of the page or a
+   * lost session, since the edits replayed into it are per unit on that base.
+   */
+  freqHz?: number;
+  baseMva?: number;
 }
 
 /**
@@ -42,7 +50,7 @@ export type StaticElementKind = 'bus' | 'line' | 'transformer' | 'generator' | '
 
 /**
  * A handle to one element on the SLD canvas. Written by `SldCanvas`
- * (Unit 8) on node click; read by `ElementInspector` (Unit 9) to drive
+ * (Unit 8) on node click; read by `RightInspector` to drive
  * the right-dock inspector.
  *
  * `kind` mirrors the topology bucket name; `idx` is the ANDES idx as a
@@ -302,10 +310,15 @@ export const useCaseStore = create<CaseState>((set) => ({
   setFigureSettings: (settings: Partial<FigureSettings> | null) =>
     set({ figureSettings: settings }),
   setUnitExpansion: (next: Record<string, boolean>) => set({ unitExpansion: next }),
-  setTopology: (topology: TopologySummary | null) => set({ topology }),
+  setTopology: (topology: TopologySummary | null) =>
+    set((s) => ({
+      topology,
+      selectedElement: settledSelection(s.selectedElement, topology),
+    })),
   setLayoutSidecar: (sidecar: SidecarLayout | null) => set({ layoutSidecar: sidecar }),
   setDiagramLayout: (layout: SidecarLayout | null) => set({ diagramLayout: layout }),
-  setSelectedElement: (element: SelectedElement | null) => set({ selectedElement: element }),
+  setSelectedElement: (element: SelectedElement | null) =>
+    set((s) => ({ selectedElement: settledSelection(element, s.topology) })),
   setPendingDependents: (entries: TopologyEntry[]) => set({ pendingDependents: entries }),
   clearPendingDependents: () => set({ pendingDependents: [] }),
   openAddPanel: (kind: string | null) =>

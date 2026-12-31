@@ -11,6 +11,7 @@ from tensa.core.errors import NoCaseLoadedError
 from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.case_doc import build_case_document
 from tensa.engines.case_doc import DYNAMICS_NOTE
+from tensa.engines.open_file import read_case_file
 
 
 def _kundur() -> Path:
@@ -330,3 +331,21 @@ def test_a_generator_has_the_rating_of_its_machine(tmp_path: Path, name: str) ->
             assert record.mbase_mva == pytest.approx(rating)
             if str(entry.idx) in {str(gen) for gen in ss.GENCLS.gen.v}:
                 assert record.x_source_pu == pytest.approx(reactance)
+
+
+def test_a_reactive_limit_that_stands_for_none_is_not_given(tmp_path: Path) -> None:
+    """ANDES has 999 pu where a unit was given no limit; a real one is kept."""
+    import andes
+
+    ss = andes.System(no_output=True, default_config=True)
+    for number in (1, 2):
+        ss.add("Bus", {"idx": number, "Vn": 110.0})
+    ss.add("Slack", {"idx": "a", "bus": 1, "Vn": 110.0})
+    ss.add("PV", {"idx": "b", "bus": 2, "Vn": 110.0, "p0": 0.1, "qmax": 0.4, "qmin": -0.2})
+    path = tmp_path / "units.xlsx"
+    andes.io.xlsx.write(ss, str(path))
+    one, two = sorted(
+        read_case_file(path).held.document.generators, key=lambda unit: unit.bus
+    )
+    assert (one.q_min_mvar, one.q_max_mvar) == (None, None)
+    assert (two.q_min_mvar, two.q_max_mvar) == pytest.approx((-20.0, 40.0))

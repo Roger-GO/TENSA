@@ -16,6 +16,7 @@ import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { engineSaveFormats } from '@/lib/engines';
 import type { SaveFormat } from '@/lib/engines';
+import { EXPORT_CASE_COMMAND } from '@/lib/exportWording';
 import { midSentence } from '@/lib/midSentence';
 import { useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
@@ -431,7 +432,7 @@ export function SaveSystemDialog({
                   onClick={onExport}
                   disabled={saveMutation.isPending}
                 >
-                  Export for another engine...
+                  {EXPORT_CASE_COMMAND}
                 </Button>
               ) : null}
               <Button

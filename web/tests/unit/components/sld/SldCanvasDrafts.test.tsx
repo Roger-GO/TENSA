@@ -74,6 +74,7 @@ const drawn: {
 const setCenter = vi.fn();
 
 vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
   const React = await import('react');
   return {
     // The wrapper of each node and edge is drawn, as React Flow draws it:
@@ -88,6 +89,7 @@ vi.mock('@xyflow/react', async () => {
       onEdgeClick: (event: unknown, edge: DrawnEdge) => void;
       children?: ReactNode;
     }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
       Object.assign(drawn, {
         nodes: props.nodes,
         edges: props.edges,
@@ -141,6 +143,7 @@ vi.mock('@xyflow/react', async () => {
       getZoom: () => 1,
       getNodes: () => [],
       fitView: vi.fn(),
+      getNodesBounds: () => ({ x: 0, y: 0, width: 600, height: 400 }),
       // The screen is the diagram, one to one.
       screenToFlowPosition: (p: { x: number; y: number }) => p,
       flowToScreenPosition: (p: { x: number; y: number }) => p,
@@ -473,6 +476,8 @@ describe('a draft on the diagram', () => {
     });
     await draw();
     await waitFor(() => expect(node('draft-1')).toBeDefined());
+    // At rest: its size was reported and what is kept of the picture is kept.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
     const before = node('draft-1')!.data;
     // More of a number that was begun: the draft holds it, the diagram is as it was.
     give('draft-1', { Sn: '100' });

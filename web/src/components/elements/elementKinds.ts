@@ -14,12 +14,12 @@ import type { TopologySchema } from '@/api/types';
  *
  * ``value`` is the UI handle (e.g., "Transformer2W"); ``submitModel`` is what
  * the substrate's ``add_element`` endpoint expects (e.g., "Line": ANDES models
- * 2W transformers as Lines with a non-default ``tap``).
+ * 2W transformers as Lines).
  *
- * ``defaultParams`` pre-fills the form on kind selection so transformer
- * adds default to ``tap=1.05`` (off-nominal, required for the
- * Line→Transformer split heuristic to route the new device into the
- * transformers bucket).
+ * ``defaultParams`` is what the kind itself sets. A transformer opens at its
+ * nominal ratio (``tap=1``), since any other is a voltage nobody asked for, and
+ * is marked with ANDES's ``trans`` flag, which is what makes the server list
+ * and draw it as a transformer, between two buses of one voltage as well.
  *
  * ``description`` is the one line the palette shows under the name: what the
  * element is, and what it needs first when it cannot stand alone. Each says
@@ -82,7 +82,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     label: 'Transformer (2W)',
     group: 'Transformers',
     submitModel: 'Line',
-    defaultParams: { tap: 1.05 },
+    defaultParams: { tap: 1, trans: 1 },
     description: 'A two-winding transformer between two buses.',
     keywords: ['trafo', 'xfmr', 'tap', 'branch', 'two-winding'],
   },

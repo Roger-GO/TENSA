@@ -227,20 +227,21 @@ const INITIAL = {
   replaced: false,
 };
 
-/** The case is about to be another than the one the results on the page are of. */
-function markResultsStale(): void {
-  useAnalysesStore.getState().markStale();
-  useStaleResultsStore.getState().markStale();
+/** The case is another by now than the one the results on the page may be of. */
+function followChange(): void {
+  useAnalysesStore.getState().followCase();
   // The measurements of the state estimation are of the case before too, and the
   // session drops them with it.
-  useAnalyzeStore.getState().setSeMeasurementsCount(null);
+  useAnalyzeStore.getState().dropSeMeasurements('change');
 }
 
 export const useEditJournalStore = create<EditJournalState>((set, get) => ({
   ...INITIAL,
   record: (op) => {
-    // Every operation changes the case: a reload takes it back to its file.
-    markResultsStale();
+    const selection = useCaseStore.getState().selection;
+    const fromFile = selection !== null && selection.primaryPath !== null;
+    useStaleResultsStore.getState().take(op, fromFile);
+    followChange();
     const state = get();
     const rev = state.revision + 1;
     // A reload is the open file again, whatever replaced the system before it.
@@ -256,8 +257,7 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
     }
     let entries = [...state.entries, { ...op, rev }];
     if (op.op === 'reload') {
-      const selection = useCaseStore.getState().selection;
-      entries = compactJournal(entries, selection !== null && selection.primaryPath !== null);
+      entries = compactJournal(entries, fromFile);
     }
     if (entries.length > MAX_JOURNAL_ENTRIES) {
       set({ entries: [], revision: rev, replayable: false, opaqueRevision: rev, replaced });
@@ -266,12 +266,14 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
     set({ entries, revision: rev, replaced });
   },
   markOpaque: () => {
-    markResultsStale();
+    useStaleResultsStore.getState().replace(false);
+    followChange();
     const rev = get().revision + 1;
     set({ entries: [], revision: rev, replayable: false, opaqueRevision: rev });
   },
   markReplaced: () => {
-    markResultsStale();
+    useStaleResultsStore.getState().replace(true);
+    followChange();
     const rev = get().revision + 1;
     set({
       entries: [],
@@ -288,8 +290,19 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
       const rev = s.revision + 1;
       return { entries: [], revision: rev, savedRevision: rev, fileSavedRevision: rev };
     }),
-  truncateAfter: (rev) => set((s) => ({ entries: s.entries.filter((e) => e.rev <= rev) })),
-  reset: () => set({ ...INITIAL, entries: [] }),
+  truncateAfter: (rev) => {
+    const held = get().entries;
+    const entries = held.filter((e) => e.rev <= rev);
+    set({ entries });
+    if (entries.length === held.length) return;
+    // The case has only these of its edits now.
+    useStaleResultsStore.getState().cut(entries);
+    followChange();
+  },
+  reset: () => {
+    set({ ...INITIAL, entries: [] });
+    useStaleResultsStore.getState().reset();
+  },
 }));
 
 /**

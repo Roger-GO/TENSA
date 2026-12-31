@@ -399,22 +399,12 @@ describe('<GeneratorsGrid /> editing', () => {
 });
 
 describe('<LoadsGrid /> editing', () => {
-  it('writes the set-points of a PQ load, and leaves a ZIP load, which has none, alone', async () => {
+  it('writes the set-points of a PQ load', async () => {
     const user = userEvent.setup();
     render(<LoadsGrid />);
     expect(cell('loads', 'load-PQ_1', 'p')).not.toHaveAttribute('data-editable');
     await typeInto(user, cell('loads', 'load-PQ_1', 'p0'), '0.55');
     expect(puts()).toEqual([['/sessions/s1/elements/PQ/PQ_1', { params: { p0: 0.55 } }]]);
-    // A ZIP is the dynamic model of the static load it names: the power is that load's.
-    expect(cell('loads', 'load-Z_1', 'p0')).not.toHaveAttribute('data-editable');
-    expect(cell('loads', 'load-Z_1', 'q0')).not.toHaveAttribute('data-editable');
-    expect(cell('loads', 'load-Z_1', 'p0')).toHaveTextContent('—');
-  });
-
-  it('lists a ZIP load on the bus of the static load it takes over', () => {
-    render(<LoadsGrid />);
-    expect(cell('loads', 'load-PQ_1', 'bus')).toHaveTextContent('1');
-    expect(cell('loads', 'load-Z_1', 'bus')).toHaveTextContent('1');
   });
 
   it('labels the set-points per unit, not MW', () => {

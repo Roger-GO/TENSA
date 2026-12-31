@@ -38,7 +38,7 @@ import { queryKeys } from './keys';
  * some more: a page that stops waiting ends the run, and it can be stopped by hand.
  */
 const RUN_ANALYSIS_TIMEOUT_MS = 6.5 * 60 * 60 * 1000;
-/** A case written for another engine, which may have to start to write it. */
+/** The case written to a file, which an engine may have to start for. */
 const EXPORT_TIMEOUT_MS = 30 * 60 * 1000;
 
 function sessionPath(sessionId: string | null, path: string): string {
@@ -255,7 +255,7 @@ export function useExportFormats(enabled: boolean): UseQueryResult<ExportFormats
   });
 }
 
-/** Write the open case in another engine's format into the workspace. */
+/** Write the open case into the workspace, in the format of the request. */
 export function useExportCase(): UseMutationResult<ExportCaseResponse, Error, ExportCaseRequest> {
   const sessionId = useSessionStore((s) => s.sessionId);
   const client = useQueryClient();

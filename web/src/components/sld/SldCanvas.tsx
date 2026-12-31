@@ -1586,6 +1586,15 @@ function SldCanvasInner({
       return before !== undefined && before !== (n.data as { parentBus?: unknown }).parentBus;
     });
   }, [nodes, caseKey, hungSeen]);
+  // React Flow measures a node a moment after it is first drawn, and the
+  // picture until then is made with the size a node is taken to have. A box
+  // taken too wide stands in the way of a line that is clear of the real one,
+  // and the way round it would take the place of the route the layout holds:
+  // what is kept is of a picture whose devices have all been measured.
+  const measured = useMemo(
+    () => nodes.every((n) => (n.type ?? 'bus') === 'bus' || sizes.has(n.id)),
+    [nodes, sizes],
+  );
   // Not from a graph whose positions are a render behind its layout (a
   // snapshot that was just restored, a layout that was just reset and whose
   // automatic arrangement is still on its way), and not from the edges of
@@ -1594,7 +1603,7 @@ function SldCanvasInner({
   // diagram yet, and routes kept from it would stand in for the ones the
   // layout brings.
   useEffect(() => {
-    if (dragging || !coordsAreCurrent || settled === null || inTransit) return;
+    if (dragging || !measured || !coordsAreCurrent || settled === null || inTransit) return;
     if (baseGraph === null || edges !== baseGraph.edges) return;
     if (settled.routes === draftRoutes) draftRoutesRoundsRef.current = 0;
     // Until the fields of the models are in, a draft is drawn without what
@@ -1671,7 +1680,17 @@ function SldCanvasInner({
     // case that was open, and what is drawn for that moment is the new
     // system under the name of the old one.
     if (routesToFollowRef.current) persistRequestedRef.current = true;
-  }, [settled, draftRoutes, dragging, coordsAreCurrent, baseGraph, edges, inTransit, draftsUnread]);
+  }, [
+    settled,
+    draftRoutes,
+    dragging,
+    measured,
+    coordsAreCurrent,
+    baseGraph,
+    edges,
+    inTransit,
+    draftsUnread,
+  ]);
 
   // How the lines run among the drafts is kept with the drafts
   // (`KeptDraftRoutes`): the ways round them that the picture is made with,
@@ -1683,7 +1702,8 @@ function SldCanvasInner({
   // the case before it, and that picture must not take the place of the one
   // kept for that case.
   useEffect(() => {
-    if (dragging || !coordsAreCurrent || settled === null || inTransit || draftsUnread) return;
+    if (dragging || !measured || !coordsAreCurrent || settled === null) return;
+    if (inTransit || draftsUnread) return;
     if (caseKey === null || baseGraph === null) return;
     if (edges !== baseGraph.edges || nodes !== baseGraph.nodes) return;
     useDraftsStore
@@ -1701,6 +1721,7 @@ function SldCanvasInner({
     settled,
     draftRoutes,
     dragging,
+    measured,
     coordsAreCurrent,
     baseGraph,
     nodes,

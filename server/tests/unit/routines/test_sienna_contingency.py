@@ -92,6 +92,8 @@ class _System:
                 raise SiennaError("No available sources at bus B1")
         numbers = [bus.number for bus in document.buses]
         lines = [b for b in self.branches if b.in_service and b.key not in self.off]
+        if not lines:
+            raise SiennaError("a network without a branch has nothing to factorise")
         part = {n: n for n in numbers}
         for _ in numbers:
             for b in lines:
@@ -159,7 +161,11 @@ def test_the_outages_of_a_small_network_by_hand(
         assert rows[key]["solved"], key
         assert rows[key]["max_loading_pct"] == pytest.approx(loading, abs=1e-6), key
         assert rows[key]["max_loading_key"] == on, key
-    assert answer["summary"] == {"studied": 9, "with_violations": 2, "not_solved": 0}
+    assert answer["summary"] == {"studied": 9, "with_violations": 2, "not_solved": 0, "with_load_lost": 4}
+    assert {key: (row["load_lost_mw"], row["buses_without_supply"]) for key, row in rows.items()
+            if row["load_lost_mw"]} == {
+        "branch:2-3-1": (10.0, 1), "branch:2-4-1": (30.0, 1), "branch:2-5-1": (5.0, 2),
+        "branch:5-6-1": (5.0, 1)}
     assert [(row["outage"], row["key"], row["quantity"]) for row in answer["tables"]["violations"]
             ] == [("branch:1-2-1", "branch:1-2-2", "loading"), ("branch:1-2-2", "branch:1-2-1", "loading")]
     # Nothing was done to the session's own System.
@@ -167,6 +173,20 @@ def test_the_outages_of_a_small_network_by_hand(
     voltage = rows["branch:2-5-1"]["v_min_key"], rows["branch:1-2-1"]["v_min_key"]
     # Buses 5 and 6 have no supply, and the lowest voltage of the stand-in is at the last bus.
     assert voltage == ((None, None) if method == "dc" else ("bus:4", "bus:6"))
+
+
+@pytest.mark.parametrize("method", ["dc", "ac"])
+def test_an_outage_that_leaves_the_reference_alone_is_solved(
+    monkeypatch: pytest.MonkeyPatch, method: str) -> None:
+    lines = [line.model_dump(by_alias=True) for line in _case().lines]
+    lines[1]["in_service"] = False
+    answer, _state = _run(monkeypatch, _case(lines=lines), outages=["branch:1-2-1"], method=method)
+    row = answer["tables"]["outages"][0]
+    # Nothing flows, and all the load is lost: 20 + 10 + 30 + 5 MW at buses 2 to 6.
+    assert row["solved"] and row["max_loading_pct"] is None
+    assert (row["load_lost_mw"], row["buses_without_supply"]) == (65.0, 5)
+    assert row["v_min_pu"] == (None if method == "dc" else pytest.approx(0.99))
+    assert answer["summary"]["not_solved"] == 0
 
 
 def test_left_out_every_branch_in_service_is_taken(monkeypatch: pytest.MonkeyPatch) -> None:

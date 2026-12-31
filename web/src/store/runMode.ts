@@ -33,6 +33,11 @@ import type { RunRoutine } from '@/lib/useRunReadiness';
  */
 export interface RunRequest {
   routine: RunRoutine;
+  /**
+   * The run is made again for a result that is old: what the change of the case took from
+   * the session, the measurements of a state estimation, is made again first.
+   */
+  again: boolean;
 }
 
 /** Routine currently selected in the Run menu. Defaults to PFlow. */
@@ -47,20 +52,20 @@ export interface RunModeState {
    * the run as a click on its button would.
    */
   runRequest: RunRequest | null;
-  requestRun: (routine: RunRoutine) => void;
+  requestRun: (routine: RunRoutine, again?: boolean) => void;
   /** Take the request when it is for one of `routines`: it is answered once. */
-  takeRunRequest: (routines: readonly RunRoutine[]) => RunRoutine | null;
+  takeRunRequest: (routines: readonly RunRoutine[]) => RunRequest | null;
 }
 
 export const useRunModeStore = create<RunModeState>((set, get) => ({
   activeRoutine: 'pflow',
   setActiveRoutine: (next) => set({ activeRoutine: next }),
   runRequest: null,
-  requestRun: (routine) => set({ runRequest: { routine } }),
+  requestRun: (routine, again = false) => set({ runRequest: { routine, again } }),
   takeRunRequest: (routines) => {
     const request = get().runRequest;
     if (request === null || !routines.includes(request.routine)) return null;
     set({ runRequest: null });
-    return request.routine;
+    return request;
   },
 }));

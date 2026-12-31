@@ -55,4 +55,4 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             converged=False,
             status=f"the intact case has no solution: {network.why}",
         )
-    return outage_answer(outages, answers, method=method, notes=[CUT_OFF])
+    return outage_answer(document, outages, answers, method=method, notes=[CUT_OFF])

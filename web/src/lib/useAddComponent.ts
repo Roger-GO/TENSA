@@ -6,12 +6,14 @@
  * row does. `place(kind)` puts a draft of that kind on the diagram, which is what a
  * row dropped where no diagram is drawn yet does (a drop on a diagram is the
  * canvas's own, since only it knows where the pointer was let go). With no case
- * open either first starts a blank system. `blockedReason` says why a row can do
+ * open either first starts a blank system of 60 Hz and 100 MVA, with no question: the New
+ * system button is the way to another frequency or base. `blockedReason` says why a row can do
  * neither right now, in a sentence the palette shows, so a row that does nothing is
  * never a mystery.
  */
 import { ProblemDetailsError } from '@/api/client';
 import { useBlankSystem, useCurrentTopology } from '@/api/queries';
+import { blankSelection, USUAL_BASE } from '@/lib/blankSystem';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
@@ -63,7 +65,7 @@ export function useAddComponent(): AddComponent {
     const fail = onError ?? ((message: string) => toast.error(message));
     blank.mutate(sessionId, {
       onSuccess: () => {
-        setCase({ primaryPath: null, addfiles: [], blank: true });
+        setCase(blankSelection(USUAL_BASE));
         then();
       },
       onError: (err) => {

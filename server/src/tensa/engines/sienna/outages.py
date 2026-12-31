@@ -152,6 +152,14 @@ class Outages:
     def solution(self, out: str | None) -> tuple[Any, list[float | None]] | None:
         """The loading of every branch in percent, not a number where it has none, and the
         voltage of every bus in pu, from the AC power flow; None without a solution."""
+        if out is not None and self._alone(out):
+            # The references are left, each at the voltage it holds in the intact case.
+            whole = self.solution(None)
+            lit = self._supplied(out)
+            return whole and (
+                np.full(len(self.branch_keys), np.nan),
+                [volts if on else None for volts, on in zip(whole[1], lit, strict=True)],
+            )
         solved = self._solve(out, dc=False)
         if solved is None:
             return None
@@ -170,7 +178,17 @@ class Outages:
         found = self.solution(out)
         return None if found is None else found[0]
 
+    def _alone(self, out: str | None) -> bool:
+        """Whether no branch is left that joins two buses with supply. PowerFlows has nothing to
+        solve then and fails, where the answer is that nothing flows."""
+        left = self._live & self._supplied(out)[self._ends[:, 0]]
+        if out in self._at:
+            left[self._at[out]] = False
+        return not left.any()
+
     def flows(self, out: str | None) -> Any | None:
+        if self._alone(out):
+            return np.full(len(self.branch_keys), np.nan)
         solved = self._solve(out, dc=True)
         return None if solved is None else self._by_branch(*solved, out, "p")
 

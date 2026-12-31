@@ -38,10 +38,10 @@ const ChangeCaseConfirmDialog = lazyNamed(
  *   `WorkspaceFilePicker`. The picker creates a session lazily and
  *   wires the case-load mutation.
  * - **Case loaded** (`case.selection !== null`): renders a summary card
- *   with the case name, how many buses it has, its dynamic data,
- *   a "Change case" button and an "Add element" button. Change case opens
- *   `ChangeCaseConfirmDialog` (R18: this is the appropriate use of a
- *   modal — destructive confirmation). Add element opens the Add element
+ *   with the case name, how many buses it has, its frequency and its base,
+ *   its dynamic data, a "Change case" button and an "Add element" button.
+ *   Change case opens `ChangeCaseConfirmDialog` (R18: this is the
+ *   appropriate use of a modal — destructive confirmation). Add element opens the Add element
  *   panel; while nothing can be added, it is greyed out and the card says
  *   why under it. After Save system as wrote a copy, the card says which
  *   file is still being edited and has a button that opens the copy; and
@@ -81,6 +81,13 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
 
   const isBlank = selection.blank === true;
   const openName = isBlank || !selection.primaryPath ? null : baseName(selection.primaryPath);
+  // The frequency and the base its per-unit values are on, as far as the case says them.
+  const systemBase = [
+    topology?.freq_hz != null ? `${topology.freq_hz} Hz` : '',
+    topology?.base_mva != null ? `system base ${topology.base_mva} MVA` : '',
+  ]
+    .filter((part) => part !== '')
+    .join(', ');
   // The copy Save system as wrote, while this is still the case it was made of.
   const savedCopy = useCaseStore((s) => s.savedCopy);
   const { openCase, isPending: opening } = useOpenCase();
@@ -109,6 +116,11 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
         {topology !== null && !isBlank ? (
           <p className="text-muted-foreground text-xs" data-testid="case-nav-loaded-size">
             {topology.buses.length} {topology.buses.length === 1 ? 'bus' : 'buses'}
+          </p>
+        ) : null}
+        {systemBase !== '' ? (
+          <p className="text-muted-foreground text-xs" data-testid="case-nav-base">
+            {systemBase}
           </p>
         ) : null}
         {savedCopy !== null ? (

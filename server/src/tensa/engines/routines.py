@@ -399,10 +399,13 @@ ROUTINES: tuple[Routine, ...] = (
             Column("studied", "Outages studied", unit="1"),
             Column("with_violations", "Outages past a limit", unit="1"),
             Column("not_solved", "Outages with no solution", unit="1"),
+            Column("with_load_lost", "Outages that leave load without supply", unit="1"),
         ),
         tables=(
             Table("outages", "Outages", ("key",), (
                 _key("Taken out"), Column("solved", "Solved", "flag"),
+                Column("load_lost_mw", "Load without supply", unit="MW"),
+                Column("buses_without_supply", "Buses without supply", unit="1"),
                 Column("max_loading_pct", "Highest loading", unit="%"),
                 Column("max_loading_key", "On", "key"),
                 Column("v_min_pu", "Lowest voltage", unit="pu"), Column("v_min_key", "At", "key"),

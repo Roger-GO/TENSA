@@ -62,6 +62,7 @@ import {
 import { List, type RowComponentProps } from 'react-window';
 import { clamp } from '@/lib/clamp';
 import { cn } from '@/lib/cn';
+import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { toast } from '@/lib/toast';
 import { isEditableTarget, useHotkeys } from '@/lib/useHotkeys';
@@ -135,6 +136,10 @@ export interface ColumnConfig<Row = unknown> {
   minWidth?: number;
   /** Defaults to ``true``; pass ``false`` to lock the column out of sort. */
   sortable?: boolean;
+  /** Hover text for a cell, for a value that is short for more. */
+  cellTitle?: (row: Row) => string | undefined;
+  /** Hover text of a cell the case gives no value for, where the usual words say too little. */
+  notGivenTitle?: string;
   /** How the cell reads, in place of three decimals for a number: a parameter that is small. */
   format?: (value: string | number | null) => string;
   /** Set on a column whose cells can be changed (see ``DataGridProps.editing``). */
@@ -210,10 +215,24 @@ export interface DataGridProps<Row = unknown> {
   copyable?: boolean;
   /** Makes the cells of columns with an ``edit`` changeable; implies the cell cursor. */
   editing?: GridEditing<Row>;
+  /**
+   * Whether the case leaves the value of a cell out. Such a cell reads ``not given``
+   * whatever its column's accessor has, which is what an engine takes in its place and is
+   * said on hover; it sorts, copies and exports as empty, and is typed into from empty.
+   */
+  notGiven?: CellNotGiven<Row>;
 }
 
+/** Whether the case leaves the value of a cell out (`DataGridProps.notGiven`). */
+type CellNotGiven<Row> = (row: Row, column: ColumnConfig<Row>) => boolean;
+
 /** A cell as it reads: the column's own format when it has one. */
-function displayOf<Row>(col: ColumnConfig<Row>, raw: string | number | null): string {
+function displayOf<Row>(
+  col: ColumnConfig<Row>,
+  raw: string | number | null,
+  isNotGiven: boolean,
+): string {
+  if (isNotGiven) return NOT_GIVEN;
   return col.format ? col.format(raw) : formatCellValue(raw, col.numeric === true);
 }
 
@@ -285,6 +304,7 @@ interface RowShared<Row> {
   focusedRowIndex: number;
   testId?: string;
   cells: CellView<Row> | null;
+  notGiven?: CellNotGiven<Row>;
 }
 
 interface VirtualRowData<Row> {
@@ -309,8 +329,16 @@ interface GridRowProps<Row> {
 
 /** One row, drawn the same whether the list is virtualized or not. */
 function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
-  const { columns, rowIdAccessor, onRowClick, selectedRowId, focusedRowIndex, testId, cells } =
-    shared;
+  const {
+    columns,
+    rowIdAccessor,
+    onRowClick,
+    selectedRowId,
+    focusedRowIndex,
+    testId,
+    cells,
+    notGiven,
+  } = shared;
   const id = rowIdAccessor(row);
   const isSelected = selectedRowId === id;
   const isFocused = focusedRowIndex === index;
@@ -343,7 +371,8 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
       )}
     >
       {columns.map((col, c) => {
-        const display = displayOf(col, col.accessor(row));
+        const isNotGiven = notGiven?.(row, col) === true;
+        const display = displayOf(col, col.accessor(row), isNotGiven);
         const isEditing = cells?.editor?.rowId === id && cells.editor.colKey === col.key;
         const editable = cells !== null && cells.canEdit(row, col);
         const isCursor =
@@ -363,6 +392,11 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
             data-active-cell={isCursor ? 'true' : undefined}
             data-in-range={inRange ? 'true' : undefined}
             data-pending={isPending ? 'true' : undefined}
+            title={
+              isNotGiven
+                ? (col.notGivenTitle ?? notGivenTitle(col.accessor(row)))
+                : col.cellTitle?.(row)
+            }
             style={columnStyle(col)}
             onClick={cells ? (e) => cells.onCellClick(index, c, e.shiftKey) : undefined}
             onDoubleClick={editable ? () => cells?.onCellDoubleClick(index, c) : undefined}
@@ -372,6 +406,7 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
                 ? 'text-foreground text-right font-mono tabular-nums'
                 : 'text-foreground font-mono',
               !col.width && !col.minWidth ? 'flex-1' : '',
+              isNotGiven ? 'text-muted-foreground' : '',
               editable ? 'cursor-text' : '',
               inRange ? 'bg-primary/10' : '',
               isCursor ? 'shadow-[inset_0_0_0_2px_var(--color-primary)]' : '',
@@ -421,6 +456,7 @@ export function DataGrid<Row>({
   filterable = false,
   copyable = false,
   editing,
+  notGiven,
 }: DataGridProps<Row>) {
   const [sort, setSort] = useState<SortState>({ column: null, direction: 'none' });
   const [query, setQuery] = useState('');
@@ -450,6 +486,13 @@ export function DataGrid<Row>({
     setEditorState(next);
   }, []);
 
+  /** What a cell holds of the case: nothing where the case does not give it. */
+  const valueOf = useCallback(
+    (row: Row, col: ColumnConfig<Row>) =>
+      notGiven?.(row, col) === true ? null : col.accessor(row),
+    [notGiven],
+  );
+
   const terms = useMemo(() => filterTerms(query), [query]);
 
   const filteredRows = useMemo(() => {
@@ -457,13 +500,13 @@ export function DataGrid<Row>({
     return rows.filter((row) =>
       rowMatches(
         columns.flatMap((col) => {
-          const raw = col.accessor(row);
-          return [cellText(raw), displayOf(col, raw)];
+          const raw = valueOf(row, col);
+          return [cellText(raw), displayOf(col, raw, notGiven?.(row, col) === true)];
         }),
         terms,
       ),
     );
-  }, [rows, columns, terms]);
+  }, [rows, columns, terms, valueOf, notGiven]);
 
   const sortedRows = useMemo(() => {
     if (sort.column === null || sort.direction === 'none') return filteredRows;
@@ -471,9 +514,9 @@ export function DataGrid<Row>({
     if (!col) return filteredRows;
     const direction = sort.direction;
     return [...filteredRows].sort((a, b) =>
-      compareValues(col.accessor(a), col.accessor(b), direction),
+      compareValues(valueOf(a, col), valueOf(b, col), direction),
     );
-  }, [filteredRows, columns, sort]);
+  }, [filteredRows, columns, sort, valueOf]);
 
   // CSV export: the rows in the order shown, the column labels as headers.
   const caseName = useExportCaseName();
@@ -483,9 +526,9 @@ export function DataGrid<Row>({
         ? null
         : recordsToCsv({
             columns: columns.map((c) => c.label),
-            rows: sortedRows.map((row) => columns.map((c) => c.accessor(row))),
+            rows: sortedRows.map((row) => columns.map((c) => valueOf(row, c))),
           }),
-    [sortedRows, columns],
+    [sortedRows, columns, valueOf],
   );
 
   // Clamp the cursor to the current row range. Without this, a row
@@ -650,7 +693,7 @@ export function DataGrid<Row>({
     const row = sortedRows[rowIndex];
     const col = columns[colIndex];
     if (row === undefined || col === undefined || !editing || !editing.canEdit(row, col)) return;
-    const original = cellText(col.accessor(row));
+    const original = cellText(valueOf(row, col));
     setFocusedRowIndex(rowIndex);
     setFocusedColIndex(colIndex);
     setAnchor(null);
@@ -760,7 +803,7 @@ export function DataGrid<Row>({
       const row = sortedRows[r];
       if (row === undefined) continue;
       matrix.push(
-        columns.slice(range.col0, range.col1 + 1).map((col) => cellText(col.accessor(row))),
+        columns.slice(range.col0, range.col1 + 1).map((col) => cellText(valueOf(row, col))),
       );
     }
     e.clipboardData.setData('text/plain', toTsv(matrix));
@@ -829,7 +872,7 @@ export function DataGrid<Row>({
   const copyTable = async () => {
     const text = toTsv([
       columns.map((col) => col.label),
-      ...sortedRows.map((row) => columns.map((col) => cellText(col.accessor(row)))),
+      ...sortedRows.map((row) => columns.map((col) => cellText(valueOf(row, col)))),
     ]);
     try {
       await navigator.clipboard.writeText(text);
@@ -864,6 +907,7 @@ export function DataGrid<Row>({
     focusedRowIndex,
     testId,
     cells,
+    notGiven,
   };
 
   // What to do with the cells means nothing in a table with no rows.

@@ -23,6 +23,7 @@ import { ProblemDetailsError } from '@/api/client';
 import { queryKeys, useCurrentTopology, useEditElement, useTopologySchema } from '@/api/queries';
 import type { ParamValue } from '@/api/types';
 import { announceEdit } from '@/lib/announceEdit';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import { useSessionStore } from '@/store/session';
 import type { CellEdit, CommitResult, GridEditing } from './DataGrid';
@@ -72,6 +73,7 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
   const schema = useTopologySchema();
   const sessionId = useSessionStore((s) => s.sessionId);
   const lockedReason = useRunUnderWay();
+  const measurementsNote = useMeasurementsNote();
   const editElement = useEditElement();
 
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -194,6 +196,8 @@ export function useGridEditing<Row>(target: GridEditTarget<Row>): GridEditing<Ro
     error,
     dismissError,
     lockedReason,
-    hint: lockedReason ?? (editable ? EDIT_HINT : undefined),
+    hint:
+      lockedReason ??
+      (editable ? [EDIT_HINT, measurementsNote].filter(Boolean).join(' ') : undefined),
   };
 }

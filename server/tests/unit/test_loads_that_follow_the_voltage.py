@@ -103,3 +103,18 @@ def test_loads_that_never_settle_are_said_to(tmp_path: Path, monkeypatch: pytest
     assert MOST_ROUNDS > 10
     monkeypatch.setattr(loads, "MOST_ROUNDS", 1)
     assert not _wrapper(_varying(0), tmp_path).run_pflow(tolerance=1e-9).converged
+
+
+def test_the_tables_show_a_load_as_the_case_has_it_after_a_run_too(tmp_path: Path) -> None:
+    wrapper = _wrapper(_varying(2), tmp_path)
+    before = {(e.kind, str(e.idx)): dict(e.params) for e in wrapper.topology_snapshot().loads}
+    assert any(kind == "ZIP" for kind, _ in before)
+    assert wrapper.run_pflow().converged
+    drawn = wrapper._ss.PQ.p0.v
+    asked = [before["PQ", str(idx)]["p0"] for idx in wrapper._ss.PQ.idx.v]
+    assert drawn != pytest.approx(asked, rel=1e-4)  # the run did write what each load draws
+    after = {(e.kind, str(e.idx)): dict(e.params) for e in wrapper.topology_snapshot().loads}
+    assert after == before
+    for model, idx in before:
+        entry = wrapper._lookup_topology_entry(model, idx)
+        assert entry is not None and entry.params == before[model, idx]

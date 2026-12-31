@@ -159,6 +159,7 @@ describe('taking back what a run left', () => {
     expect(useStaleResultsStore.getState().stale.size).toBe(0);
     // The measurements were of the system before.
     expect(useAnalyzeStore.getState().seMeasurementsCount).toBeNull();
+    expect(useAnalyzeStore.getState().seMeasurementsDropped).toBe('run');
   });
 
   it('asks again while a read holds the session', async () => {

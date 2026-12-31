@@ -19,7 +19,8 @@
  * the user closes the case. So a mark found when the page starts names a case
  * that was open when the page went away. `closed` holds it from then until a
  * case is open again, or until it turns out that it cannot be opened
- * (`forget`). A request that got no answer says nothing about the case, so
+ * (`forget`). For a system built from scratch the mark holds its frequency and its base
+ * power too, without which the edits would be replayed onto another base. A request that got no answer says nothing about the case, so
  * the page then only stops waiting for it (`postpone`): the mark stays, and
  * the next reload asks again.
  *
@@ -35,6 +36,7 @@
  * on a first visit, and nothing else changed.
  */
 import { create } from 'zustand';
+import { baseOf } from '@/lib/blankSystem';
 import { DEFAULT_ENGINE } from '@/lib/engines';
 import type { CaseSelection } from './case';
 import { useSessionStore } from './session';
@@ -56,6 +58,9 @@ export interface CaseFromScratch {
   primaryPath: null;
   addfiles: [];
   blank: true;
+  /** What it was started with, for the edits to be replayed on the same base. */
+  freqHz?: number;
+  baseMva?: number;
   engine?: string;
 }
 
@@ -77,7 +82,7 @@ function markFrom(value: unknown): OpenCaseMark | null {
   const v = value as Record<string, unknown>;
   const engine = typeof v.engine === 'string' && v.engine.length > 0 ? { engine: v.engine } : {};
   if (v.blank === true && v.primaryPath === null) {
-    return { primaryPath: null, addfiles: [], blank: true, ...engine };
+    return { primaryPath: null, addfiles: [], blank: true, ...baseOf(v), ...engine };
   }
   if (
     typeof v.primaryPath === 'string' &&
@@ -169,7 +174,13 @@ export const useReloadedCaseStore = create<ReloadedCaseState>((set) => ({
       selection === null
         ? null
         : selection.primaryPath === null
-          ? { primaryPath: null, addfiles: [], blank: true, ...named }
+          ? {
+              primaryPath: null,
+              addfiles: [],
+              blank: true,
+              ...baseOf(selection),
+              ...named,
+            }
           : { primaryPath: selection.primaryPath, addfiles: [...selection.addfiles], ...named };
     writeOpenCaseMark(mark);
     if (mark === null || isOnFile(mark)) dropBlankDrafts();

@@ -18,6 +18,7 @@ vi.mock('@/api/queries', async () => {
   return { ...actual, useCurrentTopology: () => mockTopology };
 });
 
+import { PropertiesAccordion } from '@/components/inspector/PropertiesAccordion';
 import { LoadsGrid } from '@/components/data-grid/LoadsGrid';
 
 const TOPOLOGY: TopologySummary = {
@@ -86,6 +87,103 @@ describe('<LoadsGrid />', () => {
     mockTopology = TOPOLOGY;
     render(<LoadsGrid />);
     expect(screen.getByTestId('loads-grid-row-load-0')).toBeInTheDocument();
+  });
+
+  describe('a record of how a load varies with the voltage', () => {
+    const load = (idx: string, bus: number) => ({
+      idx,
+      name: idx,
+      kind: 'PQ',
+      group: 'StaticLoad',
+      params: { bus, p0: 0.5, q0: 0.1, u: 1 },
+    });
+    const record = (idx: string, pq: string, shares: number[], u = 1) => {
+      const [kpp, kpi, kpz, kqp, kqi, kqz] = shares as [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
+      return {
+        idx,
+        name: idx,
+        kind: 'ZIP',
+        group: 'DynLoad',
+        params: { pq, kpp, kpi, kpz, kqp, kqi, kqz, u },
+      };
+    };
+    const withRecords = {
+      ...TOPOLOGY,
+      loads: [
+        load('A', 1),
+        load('B', 1),
+        load('C', 1),
+        load('D', 1),
+        record('ZIP_1', 'A', [40, 30, 30, 0, 0, 100]),
+        record('ZIP_2', 'B', [100, 0, 0, 100, 0, 0]),
+        record('ZIP_3', 'C', [0, 0, 100, 0, 0, 100], 0),
+        record('ZIP_4', 'gone', [0, 0, 100, 0, 0, 100]),
+      ],
+    } as TopologySummary;
+    const dependence = (id: string) => screen.getByTestId(`loads-grid-cell-load-${id}-dependence`);
+
+    it('is a column of the load it is of, and no row', () => {
+      mockTopology = withRecords;
+      render(<LoadsGrid />);
+      for (const id of ['ZIP_1', 'ZIP_2', 'ZIP_3']) {
+        expect(screen.queryByTestId(`loads-grid-row-load-${id}`)).toBeNull();
+      }
+      expect(dependence('A')).toHaveTextContent('mixed');
+      expect(dependence('A').title).toBe(
+        'ZIP ZIP_1. Active power: 40% constant power, 30% constant current, 30% constant impedance. Reactive power: 100% constant impedance.',
+      );
+      expect(dependence('B')).toHaveTextContent('constant power');
+      expect(dependence('C')).toHaveTextContent('constant impedance (off)');
+      expect(dependence('D')).toHaveTextContent('—');
+    });
+
+    it('keeps its row when it names no listed load', () => {
+      mockTopology = withRecords;
+      render(<LoadsGrid />);
+      expect(screen.getByTestId('loads-grid-row-load-ZIP_4')).toBeInTheDocument();
+      expect(dependence('ZIP_4')).toHaveTextContent('constant impedance');
+    });
+
+    it('is reached from the row of its load, in the Inspector, and leads back', async () => {
+      const user = userEvent.setup();
+      mockTopology = withRecords;
+      render(
+        <>
+          <LoadsGrid />
+          <PropertiesAccordion />
+        </>,
+      );
+      await user.click(screen.getByTestId('loads-grid-row-load-A'));
+      await user.click(screen.getByTestId('load-dependence-row-ZIP-ZIP_1'));
+      expect(useCaseStore.getState().selectedElement).toEqual({
+        kind: 'load',
+        idx: 'ZIP_1',
+        modelClass: 'ZIP',
+      });
+      expect(screen.getByTestId('inspector-properties')).toHaveTextContent('kpz');
+      // The load stays picked on the diagram and in the table.
+      expect(useSldStore.getState().selectedNodeId).toBe('load-A');
+      expect(screen.getByTestId('loads-grid-row-load-A')).toHaveAttribute('data-selected', 'true');
+      await user.click(screen.getByTestId('load-dependence-row-PQ-A'));
+      expect(useCaseStore.getState().selectedElement?.idx).toBe('A');
+      // A load with no record has no such section.
+      await user.click(screen.getByTestId('loads-grid-row-load-D'));
+      expect(screen.queryByTestId('load-dependence-section')).toBeNull();
+    });
+
+    it('marks the row of its load when it is what is selected', () => {
+      mockTopology = withRecords;
+      useSldStore.setState({ selectedNodeId: 'load-ZIP_2' });
+      render(<LoadsGrid />);
+      expect(screen.getByTestId('loads-grid-row-load-B')).toHaveAttribute('data-selected', 'true');
+    });
   });
 
   it('row click sets selectedElement to {kind:"load", idx}', async () => {

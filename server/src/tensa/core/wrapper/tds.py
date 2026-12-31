@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 import numpy as np
 
 from tensa.core.errors import SetupFailedError, TdsRequestError, short_repr
+from tensa.core.fault_clearing import start_from_before_the_fault
 from tensa.core.open_lines import give_open_lines_their_admittance
+from tensa.core.sound_steps import keep_voltages_sound
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
 from tensa.core.wrapper.base import WrapperBase
@@ -482,6 +484,8 @@ class TdsMixin(WrapperBase):
         ss.exit_code = 1 if _starts_from_failed_init(ss) else 0
         if float(ss.dae.t) <= 0.0:
             aim_load_steps(ss)
+        start_from_before_the_fault(ss)
+        keep_voltages_sound(ss)
         try:
             ss.TDS.run()
         except Exception as exc:  # noqa: BLE001

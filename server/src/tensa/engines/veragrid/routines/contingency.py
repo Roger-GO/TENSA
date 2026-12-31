@@ -45,4 +45,4 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             status="the intact case has no solution",
             notes=notes,
         )
-    return outage_answer(outages, answers, method=method, notes=notes)
+    return outage_answer(document, outages, answers, method=method, notes=notes)

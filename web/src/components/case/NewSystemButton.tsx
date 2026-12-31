@@ -2,27 +2,24 @@ import { useState } from 'react';
 import { useBlankSystem } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { blankSelection, type SystemBase } from '@/lib/blankSystem';
 import { cn } from '@/lib/cn';
 import { LazyMount } from '@/components/ui/Lazy';
 import { describeError } from '@/lib/describeError';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { ProblemDetailsError } from '@/api/client';
 
-const NewSystemConfirmDialog = lazyNamed(
-  () => import('@/components/case/NewSystemConfirmDialog'),
-  'NewSystemConfirmDialog',
+const NewSystemDialog = lazyNamed(
+  () => import('@/components/case/NewSystemDialog'),
+  'NewSystemDialog',
   'overlay',
 );
 
 /**
- * NewSystemButton: starts a system with nothing in it, to be built in the page, and
- * switches the canvas to the empty-state prompt.
- *
- * Behavior:
- *
- * - With no current case: clicking fires `useBlankSystem()` directly.
- * - With a case open: asks first (per R18, since the open system and its results
- *   go), and tells the substrate to put the empty system in its place.
+ * NewSystemButton: starts a system with nothing in it, to be built in the page. It opens
+ * the dialog that asks for the frequency and the base of the new system and, with a system
+ * open, says that the open one goes with its results (R18). The server is then told to put
+ * the empty system in its place.
  */
 export interface NewSystemButtonProps {
   className?: string;
@@ -33,34 +30,25 @@ export function NewSystemButton({ className }: NewSystemButtonProps) {
   const selection = useCaseStore((s) => s.selection);
   const setCase = useCaseStore((s) => s.setCase);
   const blank = useBlankSystem();
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const hasLoadedCase = selection !== null;
-
-  const fireBlank = () => {
+  const start = (base: SystemBase) => {
     if (!sessionId) return;
     setError(null);
-    blank.mutate(hasLoadedCase ? { sessionId, replace: true } : sessionId, {
-      onSuccess: () => {
-        setCase({ primaryPath: null, addfiles: [], blank: true });
+    blank.mutate(
+      { sessionId, base, replace: selection !== null },
+      {
+        onSuccess: () => setCase(blankSelection(base)),
+        onError: (err) => {
+          setError(
+            err instanceof ProblemDetailsError && err.status === 409
+              ? 'A system is already loaded. Reload the page and try again.'
+              : `${describeError(err)}.`,
+          );
+        },
       },
-      onError: (err) => {
-        setError(
-          err instanceof ProblemDetailsError && err.status === 409
-            ? 'A system is already loaded. Reload the page and try again.'
-            : `${describeError(err)}.`,
-        );
-      },
-    });
-  };
-
-  const handleClick = () => {
-    if (hasLoadedCase) {
-      setConfirmOpen(true);
-      return;
-    }
-    fireBlank();
+    );
   };
 
   return (
@@ -68,7 +56,7 @@ export function NewSystemButton({ className }: NewSystemButtonProps) {
       <div className={className}>
         <button
           type="button"
-          onClick={handleClick}
+          onClick={() => setAsking(true)}
           disabled={!sessionId || blank.isPending}
           data-testid="new-system-button"
           title="Start with an empty system and build it here."
@@ -92,14 +80,16 @@ export function NewSystemButton({ className }: NewSystemButtonProps) {
           </p>
         ) : null}
       </div>
-      <LazyMount when={confirmOpen} onLoadFailed={() => setConfirmOpen(false)}>
-        <NewSystemConfirmDialog
-          open={confirmOpen}
-          fromFile={selection?.primaryPath != null}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={() => {
-            setConfirmOpen(false);
-            fireBlank();
+      <LazyMount when={asking} onLoadFailed={() => setAsking(false)}>
+        <NewSystemDialog
+          open={asking}
+          replaces={
+            selection === null ? 'nothing' : selection.primaryPath === null ? 'built' : 'file'
+          }
+          onCancel={() => setAsking(false)}
+          onStart={(base) => {
+            setAsking(false);
+            start(base);
           }}
         />
       </LazyMount>
