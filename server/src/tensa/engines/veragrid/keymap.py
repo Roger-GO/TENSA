@@ -10,14 +10,18 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from tensa.engines.case_doc import GeneratorRecord
+
 
 @dataclass
 class KeyMap:
     """Key to VeraGrid device object, one dict per kind, each in the grid's own order.
 
     ``branches`` holds lines and transformers together, as a ``branch:`` key does.
-    ``left_out`` holds, by generator, the dynamic models VeraGrid could not take from the
-    case and why. ``drawn`` are the loads that stand for the shunts in a DC study.
+    ``left_out`` holds, by unit or load, the dynamic models VeraGrid could not take from the
+    case and why. ``lacking`` has every model it runs no study with, as ``lacking.py`` lists them,
+    and ``powers`` the units that keep none. ``drawn`` are the loads that stand for the shunts in
+    a DC study.
     """
 
     buses: dict[str, Any] = field(default_factory=dict)
@@ -26,6 +30,8 @@ class KeyMap:
     loads: dict[str, Any] = field(default_factory=dict)
     shunts: dict[str, Any] = field(default_factory=dict)
     left_out: dict[str, str] = field(default_factory=dict)
+    lacking: list[dict[str, str]] = field(default_factory=list)
+    powers: list[GeneratorRecord] = field(default_factory=list)
     drawn: list[Any] = field(default_factory=list)
     #: What was said of the dynamic models, which only a study that uses them has to tell.
     dynamics_notes: list[str] = field(default_factory=list)

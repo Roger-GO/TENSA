@@ -21,15 +21,24 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
-from tensa.engines.case_doc import BusRecord, CaseDocument, DeviceRecord, GeneratorRecord
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    DeviceRecord,
+    GeneratorRecord,
+    LoadRecord,
+)
 from tensa.engines.doc_raw import with_raw_ids
 from tensa.engines.fidelity import difference_entry, model_notes
 from tensa.engines.keys import named
 from tensa.engines.language import kinds
 from tensa.engines.language.psse import write_records
+from tensa.engines.left_without import units_left_without
 from tensa.engines.veragrid.beside import (
     CONVERTERS,
     carriers,
+    devices_lacking,
+    not_run,
     taken_as,
     with_own_values,
 )
@@ -52,10 +61,9 @@ def why_not_run(kind: str) -> str | None:
     The catalogue lists VeraGrid for the kinds that passed the trial of
     ``scripts/try_veragrid_kinds.py`` and gives the reason for those that did not.
     """
-    told = kinds()[kind]
-    if "veragrid" in told["engines"]:
+    if "veragrid" in kinds()[kind]["engines"]:
         return None
-    reason = told.get("not_run", {}).get("veragrid")
+    reason = not_run(kind)
     return f"VeraGrid does not run it: {reason}" if reason else "VeraGrid has no such model"
 
 
@@ -335,9 +343,10 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
 
     A model of a kind VeraGrid has not is left out and named. The rest of a unit or a load it
     takes whole or not at all, since with a record it cannot read the unit would run with other
-    equations than the case has. ``keys.left_out`` says of each that has no models why, and a
-    study in time refuses the case for it.
+    equations than the case has. ``keys.left_out`` says of each that has no models why. A study in
+    time is refused for what is in ``keys.lacking``, or goes without it where it was told to.
     """
+    case = document
     taken = taken_as(with_raw_ids(document))
     document = taken.document
     written = write_records(document)
@@ -425,6 +434,8 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     for place, said in incomplete.items():
         keys.left_out[place] = said
         notes.append(f"VeraGrid left out the dynamic models of {place}: {said}.")
+    keys.lacking = _lacking(case, on, keys.left_out)
+    keys.powers = units_left_without(case, keys.lacking)
     left = {key for key in devices if on.get(key, key) in keys.left_out}
     differing: list[Mapping[str, Any]] = []
     for key, device in devices.items():
@@ -441,6 +452,26 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
         *notes,
         *model_notes("VeraGrid", differing),
     ]
+
+
+def _lacking(
+    document: CaseDocument, on: Mapping[str, str], left_out: Mapping[str, str]
+) -> list[dict[str, str]]:
+    """The models no study runs with: those known from the case alone, and those of a unit or a
+    load whose record VeraGrid's reader did not take, with what it had against it."""
+    rows = devices_lacking(document)
+    known = {(row["model"], row["bus"], row["id"]) for row in rows}
+    kind_of = {device.key: device.kind for device in document.devices if device.in_service}
+    kind_of |= {named.key: named.model for named in document.dynamics if named.key not in kind_of}
+    carrying: list[GeneratorRecord | LoadRecord] = [*document.generators, *document.loads]
+    for record in carrying:
+        if record.key not in left_out or not record.in_service:
+            continue
+        for key, kind in kind_of.items():
+            row = {"model": kind, "bus": str(record.bus), "id": str(record.id).strip()}
+            if on.get(key) == record.key and tuple(row.values()) not in known:
+                rows.append(row | {"why": left_out[record.key]})
+    return rows
 
 
 def _injecting_at_rest(

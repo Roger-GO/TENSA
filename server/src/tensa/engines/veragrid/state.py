@@ -52,7 +52,11 @@ class VeraGridState:
         if joined is not None:
             notes = [*notes, *joined.notes]
         self.notes = notes
-        return {"notes": list(notes), "dynamics_notes": list(keys.dynamics_notes)}
+        return {
+            "notes": list(notes),
+            "dynamics_notes": list(keys.dynamics_notes),
+            "left_out": list(keys.lacking),
+        }
 
     def require(self) -> tuple[dict[str, Any], CaseDocument, Any, KeyMap]:
         if self.exchange is None or self.document is None or self.grid is None or self.keys is None:

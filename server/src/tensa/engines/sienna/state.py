@@ -44,6 +44,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.costs import curve_in_pieces, output_before, running_before
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
+from tensa.engines.left_without import said_of_units
 from tensa.engines.load_shares import load_notes
 from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.one_reference import taken_out_at, with_one_reference
@@ -448,6 +449,7 @@ class SiennaState(SiennaCase):
             *self._beyond_limits(),
             *self._load_notes(load_model, loads),
             *(str(text) for text in answer.get("changed") or []),
+            *self._without_models(answer),
         ]
         for text in self.eig_notes:
             log.info("%s", text)
@@ -499,6 +501,12 @@ class SiennaState(SiennaCase):
             if key is not None:
                 return key
         return None
+
+    def _without_models(self, answer: Mapping[str, Any]) -> list[str]:
+        """What a run or an analysis says of the units it had no dynamic model for."""
+        rows = answer.get("without_models") or []
+        keys = {self._unit_key(int(row["bus"]), str(row["id"])) for row in rows}
+        return said_of_units(unit for unit in self.held.document.generators if unit.key in keys)
 
     # ---- run_dispatch ---------------------------------------------------------
 
@@ -1075,6 +1083,7 @@ class SiennaState(SiennaCase):
         notes.extend(self._beyond_limits())
         notes.extend(self._load_notes(load_model, answer.get("loads") or {}))
         notes.extend(str(text) for text in answer.get("changed") or [])
+        notes.extend(self._without_models(answer))
 
         post_payload: dict[str, Any] | None = None
         post = answer.get("post")

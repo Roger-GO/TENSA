@@ -352,8 +352,18 @@ function _unsimulated_static(sys)
     ]
 end
 
-# How the name of a unit begins that runs as a source of constant power.
+# How the name of the load begins that stands for a unit whose dynamic models are left out.
 const CONSTANT_POWER = "tensa-power-"
+
+# The part of its first voltage down to which such a unit gives constant power. It is the same in
+# every engine (tensa/engines/left_without.py), so whoever loads this module says it.
+const KEEPS_DOWN_TO = Ref(NaN)
+
+function keep_power_down_to(part)
+    0.0 < part < 1.0 || error("the part $(part) is not between 0 and 1")
+    KEEPS_DOWN_TO[] = Float64(part)
+    return nothing
+end
 
 # Whether every dynamic model of a unit was left out of the System when it was built, which the
 # user asked for. Such a unit gives in a run the power it starts from.
@@ -362,28 +372,85 @@ function _is_left_out(s::TS.Session, g)
     return any(row -> (string(row["bus"]), string(row["id"])) == at, s.unsupported)
 end
 
-# Put a source of constant power in the place of each of `units` in the copy, by their names. PSID
-# has none, and a load that draws the opposite of it is one.
+# Put a source of power in the place of each of `units` in the copy, by their names. PSID has none.
+# A load that draws the opposite stands for it in the System, and `UnitWithoutModel` in the run.
 function _constant_powers_in_place!(sys, units)
-    said = String[]
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         base = PSY.get_base_power(sys)
         for name in units
             g = PSY.get_component(PSY.StaticInjection, sys, name)
             p, q, bus = PSY.get_active_power(g), PSY.get_reactive_power(g), PSY.get_bus(g)
-            push!(
-                said,
-                "The generator at bus $(_bus_number(g)), id $(_gen_id(g)) runs as a source of constant power, " *
-                "$(round(p * base; digits = 3)) MW and $(round(q * base; digits = 3)) MVAr, because its dynamic models are left out.",
-            )
+            unit = Dict{String, Any}("bus" => _bus_number(g), "id" => _gen_id(g))
             PSY.remove_component!(sys, g)
             PSY.add_component!(sys, PSY.StandardLoad(;
                 name = CONSTANT_POWER * name, available = true, bus = bus, base_power = base,
                 constant_active_power = -p, constant_reactive_power = -q,
+                ext = Dict{String, Any}("tensa" => unit),
             ))
         end
     end
-    return said
+    return nothing
+end
+
+_stands_for_unit(l) = startswith(PSY.get_name(l), CONSTANT_POWER)
+
+# The loads of the copy that stand for units without a model, and the bus and id of each unit.
+_unit_loads(sys) = [l for l in PSY.get_components(PSY.StandardLoad, sys) if _stands_for_unit(l)]
+_units_without_models(sys) = sort!([
+    (bus = PSY.get_ext(l)["tensa"]["bus"], id = PSY.get_ext(l)["tensa"]["id"]) for l in _unit_loads(sys)
+])
+
+# A unit without a model in a simulation: the power it gives, on the system base, down to the
+# square of the voltage `kept`, and below that the admittance that gives it there.
+mutable struct UnitWithoutModel
+    name::String
+    bus_ix::Int
+    p::Float64
+    q::Float64
+    kept::Float64
+end
+
+PSY.get_name(unit::UnitWithoutModel) = unit.name
+PSID.get_bus_ix(unit::UnitWithoutModel) = unit.bus_ix
+
+function PSID.device!(
+    voltage_r::T, voltage_i::T, current_r::AbstractArray{T}, current_i::AbstractArray{T},
+    ::AbstractArray{T}, ::AbstractArray{T}, unit::UnitWithoutModel, t,
+) where {T <: PSID.ACCEPTED_REAL_TYPES}
+    per = 1.0 / max(voltage_r^2 + voltage_i^2, unit.kept)
+    current_r[1] += per * (voltage_r * unit.p + voltage_i * unit.q)
+    current_i[1] += per * (voltage_i * unit.p - voltage_r * unit.q)
+    return
+end
+
+# PSID puts the loads of a bus together in one. The loads that stand for units are kept out of it
+# and follow the law above. The types are narrower than those of PSID's own method, which this
+# one calls for the rest.
+function PSID._construct_load_wrapper(
+    lookup::Dict{Int, Int}, map_bus_load::Dict{PSY.Bus, Vector{PSY.ElectricLoad}},
+    sys_base_power::Float64, sys::PSY.System,
+)
+    units = Any[]
+    others = Dict{PSY.Bus, Vector{PSY.ElectricLoad}}()
+    for (bus, loads) in map_bus_load
+        rest = filter(l -> !_stands_for_unit(l), loads)
+        isempty(rest) || (others[bus] = rest)
+        for l in loads
+            _stands_for_unit(l) || continue
+            isnan(KEEPS_DOWN_TO[]) && error("nothing has said down to which voltage a unit gives its power")
+            ratio = PSY.get_base_power(l) / sys_base_power
+            push!(units, UnitWithoutModel(
+                PSY.get_name(l), lookup[PSY.get_number(bus)], -l.constant_active_power * ratio,
+                -l.constant_reactive_power * ratio, (KEEPS_DOWN_TO[] * PSY.get_magnitude(bus))^2,
+            ))
+        end
+    end
+    wrapped = invoke(
+        PSID._construct_load_wrapper,
+        Tuple{Dict{Int, Int}, Dict{PSY.Bus, Vector{PSY.ElectricLoad}}, Any, PSY.System},
+        lookup, others, sys_base_power, sys,
+    )
+    return isempty(units) ? wrapped : Any[wrapped..., units...]
 end
 
 # The buses of the units that would give a constant power in a part of the network where no unit
@@ -441,7 +508,7 @@ end
 
 _loads(sys) = sort(
     [l for l in PSY.get_components(PSY.ElectricLoad, sys) if
-     TS._is_load(l) && PSY.get_available(l) && !startswith(PSY.get_name(l), CONSTANT_POWER)];
+     TS._is_load(l) && PSY.get_available(l) && !_stands_for_unit(l)];
     by = l -> (_bus_number(l), PSY.get_name(l)),
 )
 
@@ -702,7 +769,7 @@ function _prepared_copy(s::TS.Session, load_model; for_modes = false, covered = 
     _place_stabilisers!(sys)
     changed = _give_blocks_a_lag!(sys, !for_modes)
     loads = _apply_load_model!(sys, load_model)
-    append!(changed, _constant_powers_in_place!(sys, constant))
+    _constant_powers_in_place!(sys, constant)
     return sys, loads, changed
 end
 
@@ -1074,7 +1141,7 @@ function eig_json(s::TS.Session; load_model = "as-case", matrix_file = nothing):
                 matrix = matrix,
                 load_model = String(load_model),
                 loads = loads,
-                changed = changed,
+                changed = changed, without_models = _units_without_models(sys),
                 notes = notes,
                 timings = (build_s = build_s, eig_s = eig_s),
             ))
@@ -1112,7 +1179,7 @@ function tds_init_json(s::TS.Session; load_model = "as-case")::String
             if err !== nothing
                 return _to_json((
                     ok = true, initialized = false, error = err, n_states = 0,
-                    states = Any[], buses = Any[], loads = loads, changed = changed, notes = notes,
+                    states = Any[], buses = Any[], loads = loads, changed = changed, without_models = _units_without_models(sys), notes = notes,
                 ))
             end
             x0 = PSID.read_initial_conditions(sim)
@@ -1136,7 +1203,7 @@ function tds_init_json(s::TS.Session; load_model = "as-case")::String
                 states = [(device = x.device, bus = x.bus, id = x.id, state = x.state, value = x.value) for x in states],
                 buses = buses,
                 loads = loads,
-                changed = changed,
+                changed = changed, without_models = _units_without_models(sys),
                 notes = notes,
                 timings = (build_s = build_s,),
             ))
@@ -1292,6 +1359,17 @@ function _check_disturbances(text, tf::Float64, sys)
             wrong === nothing || return nothing, "$(label): $(wrong)"
             bus, id = address
             found = _entry_generator(_machines(sys), e, bus, id)
+            if found === nothing
+                # One whose models are left out gives a power, which ends.
+                at = filter(l -> PSY.get_ext(l)["tensa"] == Dict("bus" => bus, "id" => id), _unit_loads(sys))
+                if !isempty(at)
+                    name = PSY.get_name(first(at))
+                    any(c -> c.kind == :unit_off && c.name == name, checked) &&
+                        return nothing, "$(label): generator at bus $(bus) id $(id) is tripped twice"
+                    push!(checked, (kind = :unit_off, index = i, t = t, name = name))
+                    continue
+                end
+            end
             found === nothing && return nothing, "$(label): there is no generator with a dynamic model at bus $(bus) with id $(id)"
             any(c -> c.kind == :gen_trip && c.gen === found[1], checked) &&
                 return nothing, "$(label): generator at bus $(bus) id $(id) is tripped twice"
@@ -1325,6 +1403,8 @@ function _check_disturbances(text, tf::Float64, sys)
             signal === nothing && return nothing, "$(label): unknown signal $(repr(e["signal"])); the signals are $(join(sort(collect(keys(_SIGNALS))), ", "))"
             _is_number(e["value"]) || return nothing, "$(label): value must be a number"
             found = _entry_generator(_generators(sys), e, bus, id)
+            (bus = bus, id = id) in _units_without_models(sys) &&
+                return nothing, "$(label): the generator at bus $(bus) id $(id) runs without a dynamic model, so it has no setpoint"
             found === nothing && return nothing, "$(label): there is no generator in service at bus $(bus) with id $(id)"
             change = get(_METHODS, get(e, "method", "="), nothing)
             change === nothing && return nothing, "$(label): unknown method $(repr(e["method"]))"
@@ -1531,6 +1611,12 @@ function _perturbations(checked, sys)
             push!(out, (c.t, 1, c.index, PSID.GeneratorTrip(c.t, c.dyn)))
         elseif c.kind in (:load_step, :setpoint)
             push!(out, (c.t, 1, c.index, RunEvent(c.t, c)))
+        elseif c.kind == :unit_off
+            push!(out, (c.t, 1, c.index, RunEvent(c.t, c, inputs -> begin
+                unit = only(x for x in PSID.get_static_loads(inputs) if x isa UnitWithoutModel && x.name == c.name)
+                unit.p = unit.q = 0.0
+                return nothing
+            end)))
         end
     end
     sort!(out; by = x -> (x[1], x[2], x[3]))
@@ -1610,7 +1696,7 @@ function _resolve_load_steps!(events, sys, load_model)
         bus, name = PSY.get_name(PSY.get_bus(l)), PSY.get_name(l)
         exponential = l isa PSY.ExponentialLoad
         e.apply = inputs -> begin
-            w = only(x for x in PSID.get_static_loads(inputs) if PSY.get_name(x) == bus)
+            w = only(x for x in PSID.get_static_loads(inputs) if !(x isa UnitWithoutModel) && PSY.get_name(x) == bus)
             if exponential
                 held = PSID.get_exp_params(w)[PSID.get_exp_names(w)[name]]
                 held.P_exp += sum(dp)
@@ -2056,7 +2142,7 @@ function tds_run_json(
                 t_end = isempty(ts) ? 0.0 : ts[end],
                 load_model = String(load_model),
                 loads = loads,
-                changed = changed,
+                changed = changed, without_models = _units_without_models(sys),
                 notes = notes,
                 timings = (build_s = build_s, run_s = run_s),
             ))
