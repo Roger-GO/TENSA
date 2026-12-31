@@ -169,7 +169,9 @@ def test_backward_euler_is_close_to_the_trapezoidal_trajectory_and_not_the_same(
     assert abs(backeuler.omega.max() - trapezoidal.omega.max()) < 5e-4
     assert abs(backeuler.omega[-1] - trapezoidal.omega[-1]) < 1e-4
     assert abs(backeuler.values[DELTA][-1] - trapezoidal.values[DELTA][-1]) < 1e-2
-    assert np.max(np.abs(backeuler.omega - trapezoidal.omega)) > 1e-5
+    # ANDES shortens a step that takes many iterations, so the two need not share their steps.
+    beside = np.interp(trapezoidal.t, backeuler.t, backeuler.omega)
+    assert np.max(np.abs(beside - trapezoidal.omega)) > 1e-5
     # Damped more: its peak is the lower one.
     assert backeuler.omega.max() < trapezoidal.omega.max()
 

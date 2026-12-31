@@ -44,7 +44,7 @@ export async function recreateBlankSystem(
  * Replay ``entries`` into the replacement session, then bring the client in line
  * with what the session now holds: the journal is cut back to the entries that
  * were applied (a refused one ends the replay, and later entries would build on a
- * session that lacks it), and the topology is read again.
+ * session that lacks it), and what the page has read of the session is read again.
  *
  * A replay that ends without an answer (the connection, a timeout, a page that
  * is going away) was not refused. The page goes on with what was applied, and
@@ -62,7 +62,11 @@ export async function replayEditsInto(
     if (outcome.error instanceof ProblemDetailsError) cut();
     else withoutKeeping(cut);
   }
-  void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
+  // What was read of the session while the edits were on their way (the topology, what each
+  // analysis still needs) is of a case that had only some of them.
+  void queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey.includes(sessionId),
+  });
   return outcome;
 }
 

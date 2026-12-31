@@ -24,7 +24,11 @@ from tensa.engines.andes.bases import published
 from tensa.engines.andes.build import device_records, event_devices_of, with_the_rest
 from tensa.engines.andes.case_doc import LoadedSystem, network_document
 from tensa.engines.andes.events import EventDevice, events_of
-from tensa.engines.andes.files import take_the_keys_of, with_units_that_hold_nothing
+from tensa.engines.andes.files import (
+    take_the_keys_of,
+    with_the_rest_of,
+    with_units_that_hold_nothing,
+)
 from tensa.engines.andes.keys import assign_andes_keys
 from tensa.engines.angle_limits import AngleLimit, read_angle_limits
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
@@ -264,6 +268,8 @@ def case_of_system(
         )
     kept = {key: handle for key, handle in handles.items() if key not in gone}
     document = document.model_copy(update={"events": events, "notes": notes})
+    if case_path is not None and saved:
+        document = with_the_rest_of(document, case_path)
     return ReadCase(open_case(document, kept | names), book, identity)
 
 
