@@ -1796,8 +1796,8 @@
         "unit": "pu",
         "label": null,
         "group": null,
-        "info": "Voltage above which the load is treated as a constant impedance.",
-        "default": 1.2,
+        "info": "Voltage above which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage.",
+        "default": null,
         "refers_to": null,
         "more": true
       },
@@ -1808,8 +1808,8 @@
         "unit": "pu",
         "label": null,
         "group": null,
-        "info": "Voltage below which the load is treated as a constant impedance.",
-        "default": 0.8,
+        "info": "Voltage below which the power flow of ANDES takes the load as a constant impedance. Empty for a load of constant power at any voltage.",
+        "default": null,
         "refers_to": null,
         "more": true
       },

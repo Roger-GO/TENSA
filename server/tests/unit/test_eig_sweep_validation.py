@@ -69,7 +69,11 @@ class _Built:
     def __init__(self, log: list[_Built], *, mu: Any = None, converge: bool = True) -> None:
         self.GENROU = _Model([10.0, 12.0])
         self.models = {"GENROU": self.GENROU}
-        self.Bus = SimpleNamespace(config=SimpleNamespace(flat_start=0))
+        self.Bus = SimpleNamespace(
+            config=SimpleNamespace(flat_start=0), idx2uid=[0, 0, 1].__getitem__,
+            v0=SimpleNamespace(v=[1.0, 1.0]), a0=SimpleNamespace(v=[0.0, 0.0]),
+            v=SimpleNamespace(v=[1.0, 1.0]), u=SimpleNamespace(v=[1.0, 1.0]),
+        )
         self.Fault = SimpleNamespace(rf=SimpleNamespace(v=[]), xf=SimpleNamespace(v=[]))
         self.PFlow = SimpleNamespace(
             config=SimpleNamespace(

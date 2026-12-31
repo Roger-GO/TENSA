@@ -1790,9 +1790,6 @@
         "every-machine",
         "areas"
       ],
-      "not_ready_for": [
-        "ring_down"
-      ],
       "default": false,
       "provenance": {
         "kind": "andes",
@@ -1983,9 +1980,6 @@
         "machine-impedance",
         "every-machine",
         "areas"
-      ],
-      "not_ready_for": [
-        "ring_down"
       ],
       "default": false,
       "provenance": {

@@ -377,6 +377,9 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
         raise CaseLoadError(
             str(path), f"this file goes with {system.name} and is read with it, so open {system.name}"
         )
+    if addfiles and path.suffix.lower() != ".raw":
+        # The other formats have the dynamic models of a case in its one file.
+        raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
     try:
         if path.suffix.lower() == ".json" and HELD_MARK.encode() in _head(path):
             held = from_dict(json.loads(path.read_text(encoding="utf-8")))
@@ -397,8 +400,6 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
                 return whole
             told = _with_fault_reactances(whole.held.document)
             return ReadCase(open_case(told, whole.held.handles), whole.book, whole.identity)
-        if addfiles:
-            raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
         held = open_case(read(path))
     except CaseLoadError:
         raise
