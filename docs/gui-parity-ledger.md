@@ -15,15 +15,15 @@ Every substrate capability must be reachable from a GUI surface, or be explicitl
 | `analysis-panel` | 11 |
 | `auto` | 6 |
 | `bundle-dialog` | 2 |
-| `command-palette` | 8 |
-| `data-grid` | 1 |
-| `disturbance-panel` | 2 |
+| `command-palette` | 6 |
+| `data-grid` | 2 |
+| `disturbance-panel` | 3 |
 | `example-dialog` | 2 |
-| `inspector` | 9 |
+| `inspector` | 4 |
 | `left-sidebar` | 3 |
 | `messages-panel` | 2 |
 | `model-doc-dialog` | 2 |
-| `none` | 13 |
+| `none` | 12 |
 | `pmu-dialog` | 4 |
 | `profile-dialog` | 4 |
 | `report-dialog` | 1 |
@@ -33,7 +33,7 @@ Every substrate capability must be reachable from a GUI surface, or be explicitl
 | `sweep-dialog` | 1 |
 | `workspace` | 4 |
 | `ybus-dialog` | 1 |
-| **total** | **95** |
+| **total** | **89** |
 
 ## OpenAPI routes
 
@@ -64,13 +64,14 @@ Every substrate capability must be reachable from a GUI surface, or be explicitl
 | `POST` | `/api/sessions/{session_id}/bundle/export` | `bundle-dialog` |  |
 | `POST` | `/api/sessions/{session_id}/bundle/import` | `bundle-dialog` |  |
 | `POST` | `/api/sessions/{session_id}/case` | `left-sidebar` |  |
-| `GET` | `/api/sessions/{session_id}/case/neutral` | `none` | no web surface reads the case document yet; the Phase 8 editing unit that builds a session from one adds it |
+| `GET` | `/api/sessions/{session_id}/case/neutral` | `data-grid` |  |
 | `GET` | `/api/sessions/{session_id}/connectivity` | `workspace` |  |
 | `POST` | `/api/sessions/{session_id}/cpf` | `analysis-panel` |  |
 | `POST` | `/api/sessions/{session_id}/cpf/qv` | `analysis-panel` |  |
 | `GET` | `/api/sessions/{session_id}/dae-variables` | `run-controls` |  |
 | `POST` | `/api/sessions/{session_id}/dispatch` | `none` | The Analysis tab runs an optimal power flow through runAnalysis; this route holds the same dispatch as Sienna answers it, for scripts. |
 | `POST` | `/api/sessions/{session_id}/disturbances` | `disturbance-panel` |  |
+| `DELETE` | `/api/sessions/{session_id}/disturbances` | `disturbance-panel` |  |
 | `GET` | `/api/sessions/{session_id}/disturbances` | `none` | Recorded disturbances are mirrored in the disturbance-panel Zustand store and rehydrated from snapshot restore; the web client never re-reads them via this GET (read-back endpoint kept for API/agent parity). |
 | `POST` | `/api/sessions/{session_id}/eig` | `analysis-panel` |  |
 | `GET` | `/api/sessions/{session_id}/eig/modes/{mode_idx}/participation` | `analysis-panel` |  |
