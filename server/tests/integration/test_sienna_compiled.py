@@ -35,7 +35,7 @@ from tensa.engines.open_file import read_case_file
 from tensa.engines.sienna.state import SiennaState
 
 case = Path(str(files("tensa") / "examples" / "cases" / "wscc9.xlsx"))
-told = read_case_file(case).document.model_dump(mode="json", by_alias=True)
+told = read_case_file(case).held.document.model_dump(mode="json", by_alias=True)
 for price, unit in enumerate(told["generators"], start=10):
     cost = {"kind": "polynomial", "coefficients": [0.01 * price, price, 0.0]}
     unit["op"] = {"p_min_mw": 0.0, "p_max_mw": 300.0, "cost": cost}
