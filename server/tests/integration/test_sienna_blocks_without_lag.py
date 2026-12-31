@@ -30,6 +30,10 @@ pytestmark = [
 _LEFT_OUT = re.compile(r"^\s*\d+\s+'(ESST3A|IEEEG1|ST2CUT|EXST1|TGOV1)'.*?/\s*?$", re.M | re.S)
 
 
+#: The input code of an IEEEST record, after the bus, the name and the id.
+_INPUT = re.compile(r"('IEEEST'\s+\S+\s+)\d+")
+
+
 @pytest.fixture()
 def client(tmp_path: Path) -> Iterator[TestClient]:
     import andes
@@ -38,7 +42,10 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
     dyr = _LEFT_OUT.sub("", (folder / "ieee14.dyr").read_text())
     # The IEEEST needs an exciter to act on: a SEXS, which the engines have alike.
     dyr += "\n  3 'SEXS' 1  0.1  10.0  100.0  0.1  -5.0  5.0 /\n"
-    assert "'IEEEST'" in dyr and "'ESST3A'" not in dyr
+    # The record of the case has the electrical power for its input, which Sienna's stabiliser does
+    # not measure and which is refused (``test_stabiliser_inputs.py``): here it is the rotor speed.
+    dyr, changed = _INPUT.subn(r"\g<1>1", dyr)
+    assert changed == 1 and "'ESST3A'" not in dyr
     (tmp_path / "bypass.raw").write_bytes((folder / "ieee14.raw").read_bytes())
     (tmp_path / "bypass.dyr").write_text(dyr)
     app = make_app(
