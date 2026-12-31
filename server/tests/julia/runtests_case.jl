@@ -37,8 +37,11 @@ transformer(from, to, ckt; given...) = record(
 )
 unit(at, id; given...) = record(
     ["name", "p_mw", "q_mvar", "v_set_pu", "angle_set_deg", "regulated_bus", "q_min_mvar", "q_max_mvar",
-     "mbase_mva", "r_source_pu", "x_source_pu", "x_subtransient_pu", "op"];
+     "mbase_mva", "r_source_pu", "x_source_pu", "x_subtransient_pu", "rated_power_factor", "op"];
     key = "gen:$(at)-$(id)", bus = at, id = id, given...,
+)
+shunt(at, id; given...) = record(
+    ["name", "g_mw", "b_mvar"]; key = "shunt:$(at)-$(id)", bus = at, id = id, given...,
 )
 load(at, id; given...) = record(
     ["name", "p_mw", "q_mvar", "zip"]; key = "load:$(at)-$(id)", bus = at, id = id, given...,
@@ -403,6 +406,32 @@ end
 @testset "what no network can be made of is refused" begin
     @test_throws "MVA base" built(; base_mva = nothing)
     @test_throws "branch:1-2-9" built(; transformers = [], lines = [line(1, 2, "9"; r_pu = 0.01)])
+end
+
+@testset "a field of a record PowerSystems has no place for is kept with the element" begin
+    made = document(;
+        lines = [line(1, 2, "2"; r_pu = 0.01, x_pu = 0.1)],
+        generators = [unit(1, "1"; p_mw = 20.0, v_set_pu = 1.02, rated_power_factor = 0.85)],
+        loads = [load(2, "1"; p_mw = 20.0)],
+        shunts = [shunt(2, "1"; b_mvar = 4.0)],
+    )
+    # One the builder has never heard of, as a field is that a record gains one day.
+    for kind in ("buses", "lines", "transformers", "generators", "loads", "shunts"), item in made[kind]
+        item["of_tomorrow"] = kind
+    end
+    s, _ = build_case(JSON3.write(made), rules(made))
+    left(component) = PSY.get_ext(component)["tensa"]["left"]
+    @test left(PSY.get_bus(s.sys, 1))["of_tomorrow"] == "buses"
+    for (type, kind) in (
+        (PSY.Line, "lines"), (PSY.TapTransformer, "transformers"), (PSY.ThermalStandard, "generators"),
+        (PSY.StandardLoad, "loads"), (PSY.FixedAdmittance, "shunts"),
+    )
+        component = first(c for c in PSY.get_components(type, s.sys) if haskey(PSY.get_ext(c)["tensa"], "left"))
+        @test left(component)["of_tomorrow"] == kind
+        # What has a place is not said a second time.
+        @test !any(name -> haskey(left(component), name), ("key", "in_service", "p_mw", "x_pu", "b_mvar"))
+    end
+    @test left(only_of(PSY.ThermalStandard, s.sys))["rated_power_factor"] == 0.85
 end
 
 @testset "a file PowerSystems reads again" begin
