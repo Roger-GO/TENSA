@@ -59,3 +59,23 @@ def test_buses_a_closed_jumper_joins_start_at_one_angle() -> None:
     jumper = {"key": "jumper:1", "kind": "Jumper", "refs": {"bus1": "bus:3", "bus2": "bus:4"}}
     data = document.model_dump(by_alias=True) | {"devices": [jumper]}
     assert starting_voltages(validate_case_document(data))[4][1] == pytest.approx(-140.0 - _DROP)
+
+
+def test_a_shunt_draws_and_a_series_capacitor_turns_the_other_way() -> None:
+    """The conductance draws 40 MW at 1 pu, as the load does, through -0.05 pu to bus 3."""
+    data = _case().model_dump(by_alias=True)
+    data["lines"][0]["x_pu"] = -0.05
+    data["shunts"] = [{"key": "shunt:3-1", "bus": 3, "id": "1", "g_mw": 40.0, "b_mvar": 0.0}]
+    start = starting_voltages(validate_case_document(data))
+    assert start[2][1] == pytest.approx(-140.0 - 2 * _DROP)
+    assert start[3][1] == pytest.approx(-140.0 - 2 * _DROP + _DROP / 4)
+
+
+def test_reactances_that_cancel_at_a_bus_still_give_it_an_angle() -> None:
+    data = _case().model_dump(by_alias=True)
+    data["lines"] = [
+        {"key": "branch:2-3-1", "from": 2, "to": 3, "ckt": "1", "x_pu": 0.05},
+        {"key": "branch:2-3-2", "from": 2, "to": 3, "ckt": "2", "x_pu": -0.05},
+    ]
+    start = starting_voltages(validate_case_document(data))
+    assert start[3] == pytest.approx((1.0, -140.0 - _DROP))
