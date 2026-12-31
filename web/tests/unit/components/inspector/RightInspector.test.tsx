@@ -229,7 +229,10 @@ describe('<RightInspector />', () => {
         description: 'Undo (Ctrl+Z or Edit > Undo) brings it back.',
       }),
     );
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe('/api/sessions/sess-1/elements/PV/G1');
+    const deletes = fetchSpy.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'DELETE',
+    );
+    expect(deletes.map(([url]) => String(url))).toEqual(['/api/sessions/sess-1/elements/PV/G1']);
     fetchSpy.mockRestore();
     success.mockRestore();
     useSessionStore.setState({ sessionId: null });

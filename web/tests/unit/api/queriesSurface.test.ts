@@ -175,6 +175,7 @@ const PUBLIC_VALUES = [
   'useLoadCase',
   'useModelDoc',
   'useNetworkMatrix',
+  'useNotGiven',
   'usePutSidecar',
   'useRedoEdit',
   'useRefreshTopology',

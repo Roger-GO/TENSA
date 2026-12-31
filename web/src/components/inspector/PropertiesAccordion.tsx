@@ -2,6 +2,7 @@ import { useCaseStore } from '@/store/case';
 import { cn } from '@/lib/cn';
 import { ElementFormFields } from './ElementFormFields';
 import { GeneratingUnitSection } from './GeneratingUnitSection';
+import { LoadDependenceSection } from './LoadDependenceSection';
 import { RouteSection } from './RouteSection';
 
 /**
@@ -32,6 +33,8 @@ export function PropertiesAccordion({ className }: PropertiesAccordionProps) {
               its machine and their controllers, each one press away. */}
           {selectedElement.kind === 'generator' || selectedElement.kind === 'controller' ? (
             <GeneratingUnitSection />
+          {/* A load and the record of how it varies with the voltage. */}
+          {selectedElement.kind === 'load' ? <LoadDependenceSection /> : null}
           ) : null}
           {/* How the line is drawn on the diagram, and its route moved by hand or reset. */}
           {selectedElement.kind === 'line' || selectedElement.kind === 'transformer' ? (

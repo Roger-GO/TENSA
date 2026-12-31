@@ -4,11 +4,12 @@ import { useCaseStore } from '@/store/case';
 import { editedParams, useEditJournalStore } from '@/store/editJournal';
 import { usePflowStore } from '@/store/pflow';
 import { useUnitsStore } from '@/store/units';
-import { useCurrentTopology, useTopologySchema } from '@/api/queries';
+import { useCurrentTopology, useNotGiven, useTopologySchema } from '@/api/queries';
 import type { ParamValue, TopologyEntry, TopologyParamMeta } from '@/api/types';
 import type { SelectedElement } from '@/store/case';
 import { findTopologyEntry } from '@/lib/topology';
 import { cn } from '@/lib/cn';
+import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
 import { useRunUnderWay } from '@/lib/runUnderWay';
 import {
   CONSTANTS_PARAM,
@@ -141,6 +142,7 @@ function PropertiesBody({
     values: Readonly<Record<string, ParamValue>>;
   }>({ source: null, values: EMPTY_OVERRIDES });
   const unitMode = useUnitsStore((s) => s.mode);
+  const notGiven = useNotGiven();
   const [showMore, setShowMore] = useState(false);
   // The params changed since the case was opened, each marked beside its name.
   const journal = useEditJournalStore((s) => s.entries);
@@ -267,6 +269,7 @@ function PropertiesBody({
             );
           }
           const isIdentifierField = isIdentifierParam(key, meta);
+          const leftOut = !(key in overrides) && value !== '' && notGiven(entry, key);
           const canEditThisField = editable && meta !== undefined && !isIdentifierField;
           // A power per unit of the system base, in the unit a user thinks in:
           // at rest too, since the value is typed in pu whatever the display units.
@@ -289,6 +292,7 @@ function PropertiesBody({
                     idx={String(entry.idx)}
                     meta={meta}
                     value={value}
+                    notGiven={leftOut}
                     enabled
                     onUpdated={(next) =>
                       setMirror((curr) => ({
@@ -298,14 +302,22 @@ function PropertiesBody({
                     }
                   />
                 ) : (
-                  <span>
-                    {formatValue(value)}
+                  <span title={leftOut ? notGivenTitle(value) : undefined}>
+                    {leftOut ? NOT_GIVEN : formatValue(value)}
                     {meta?.unit ? (
                       <span className="text-muted-foreground ml-1 text-[10px]">{meta.unit}</span>
                     ) : null}
                   </span>
                 )}
-                {equivalent !== null ? (
+                {leftOut ? (
+                  <span
+                    data-testid={`inspector-stands-in-${key}`}
+                    className="text-muted-foreground block text-[10px]"
+                  >
+                    {`${formatValue(value)} is taken where one is needed`}
+                  </span>
+                ) : null}
+                {equivalent !== null && !leftOut ? (
                   <span
                     data-testid={`inspector-equivalent-${key}`}
                     className="text-muted-foreground block text-[10px]"

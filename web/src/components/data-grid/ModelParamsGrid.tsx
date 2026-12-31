@@ -26,7 +26,7 @@ import { useMemo, useState } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology, useTopologySchema } from '@/api/queries';
+import { useCurrentTopology, useNotGiven, useTopologySchema } from '@/api/queries';
 import type { ParamValue, TopologyEntry, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { cn } from '@/lib/cn';
 import { finiteOrNull, isFiniteNumber } from '@/lib/finite';
@@ -40,6 +40,7 @@ export type ModelFamily = 'machines' | 'exciters' | 'governors' | 'others';
 
 interface ModelRow {
   rowId: string;
+  entry: TopologyEntry;
   idx: string;
   name: string;
   /** The model (`GENROU`, `IEEEX1`). */
@@ -253,6 +254,7 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
       const idx = String(entry.idx);
       const row: ModelRow = {
         rowId: `${entry.kind}-${idx}`,
+        entry,
         idx,
         name: entry.name,
         kind: entry.kind,
@@ -285,6 +287,7 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   );
 
   const editing = useGridEditing(EDIT_TARGET);
+  const notGiven = useNotGiven();
 
   const onRowClick = (id: string) => {
     const row = rows.find((r) => r.rowId === id);
@@ -385,6 +388,12 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
         filterable
         copyable
         editing={editing}
+        notGiven={(row, column) => {
+          if (column.key === 'idx' || column.key === 'name') return false;
+          // Every other column is a parameter the model has. H is read from M.
+          const param = DERIVED[row.kind]?.[column.key] ? 'M' : column.key;
+          return !(param in row.params) || notGiven(row.entry, param);
+        }}
       />
     </div>
   );
