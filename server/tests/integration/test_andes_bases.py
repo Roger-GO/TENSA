@@ -317,7 +317,7 @@ def test_the_base_of_the_system_changes_nothing(name: str) -> None:
 
 @pytest.mark.parametrize(
     ("name", "constant"),
-    [("IEEEG1", "UO"), ("REGCA1", "Rrpwr"), ("REPCA1-limited", "Qmax"), ("REGCV1", "kw"), ("Motor3", "c1")],
+    [("IEEEG1", "UO"), ("REGCA1", "Lvpl1"), ("REPCA1-limited", "Qmax"), ("REGCV1", "kw"), ("Motor3", "c1")],
 )
 def test_a_constant_on_another_base_is_seen(name: str, constant: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the factor of one constant the two runs part, or one of them does not get through."""

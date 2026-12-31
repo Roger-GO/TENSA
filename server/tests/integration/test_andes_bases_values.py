@@ -238,8 +238,12 @@ def test_a_psse_record_has_the_value_of_the_document(opened: Callable[[CaseDocum
     read = _read(path, path.with_suffix(".dyr")).document
     governor = next(one for one in read.devices if one.kind == "IEEEG1")
     given = CASES["IEEEG1"].devices[2][3]
+    # A record has no rating of the turbine: its powers are per unit of the machine.
+    ratio = given["Tn"] / CASES["IEEEG1"].devices[0][3]["Sn"]
     assert {name: governor.params[name] for name in given if name != "Tn"} == {
-        name: value for name, value in given.items() if name != "Tn"
+        name: pytest.approx(value * (ratio if name in ("K", "UO", "UC", "PMAX", "PMIN") else 1.0), rel=1e-9)
+        for name, value in given.items()
+        if name != "Tn"
     }
 
 
