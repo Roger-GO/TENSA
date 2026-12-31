@@ -1,0 +1,85 @@
+"""Sienna gives the answer of the other engines, on the systems of ``test_engines_alike.py``."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import asdict
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tensa.core.errors import EngineUnavailableError
+from tensa.engines.language.running import as_it_runs, dead_buses
+from tensa.engines.registry import engine_unavailable_reason
+from tensa.engines.routines import ROUTINES
+from tensa.engines.sienna.state import SiennaState
+from tests._alike import RUNTIMES, answers, apart, options_for, shares, states
+from tests._whole import whole_system
+
+pytestmark = [pytest.mark.sienna, pytest.mark.integration]
+
+SAME = 1.0e-5
+SEEDS = range(4)
+#: What Sienna and one of the others do.
+SHARED = [
+    item.routine for item in ROUTINES
+    if "sienna" in item.engines and {"andes", *RUNTIMES} & set(item.engines)
+]  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    reason = engine_unavailable_reason("sienna")
+    if reason is not None:
+        pytest.skip(reason)
+    yield tmp_path_factory.mktemp("alike")
+    _held.cache_clear()
+
+
+@cache
+def _held(seed: int, folder: Path) -> tuple[Any, dict[str, Any]]:
+    document = whole_system(seed)
+    held = states(document, folder)
+    sienna = SiennaState(workspace=str(folder), session_id=f"s{seed}", owner_pid=None)
+    try:
+        sienna.load_document(as_it_runs(document), "drop")
+    except EngineUnavailableError as exc:
+        pytest.skip(str(exc))
+    return document, {"sienna": sienna, **held}
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_bus_unit_and_total_of_a_power_flow(seed: int, folder: Path) -> None:
+    document, held = _held(seed, folder)
+    ours = asdict(held["sienna"].run_pflow())
+    theirs = RUNTIMES["pandapower"]().dispatch(held["pandapower"], "run_pflow", {}, None, None, None)
+    assert ours["converged"] and theirs["converged"]
+
+    def by_key(answer: dict[str, Any], kind: str, name: str) -> dict[str, Any]:
+        return {answer["keys"][kind].get(str(idx), str(idx)): row for idx, row in answer[name].items()}
+
+    size = document.base_mva or 100.0
+    for name in ("bus_voltages", "bus_angles"):
+        found = by_key(ours, "bus", name)
+        assert len(found) == len(document.buses) - len(dead_buses(document))
+        assert found == pytest.approx(by_key(theirs, "bus", name), abs=1e-6), name
+    mine, other = (by_key(answer, "generator", "generator_outputs") for answer in (ours, theirs))
+    for quantity in ("p", "q"):
+        assert {key: row[quantity] for key, row in mine.items()} == pytest.approx(
+            {key: other[key][quantity] for key in mine}, abs=SAME * size
+        ), quantity
+    assert ours["summary"] == pytest.approx(theirs["summary"], abs=SAME * size)
+
+
+@pytest.mark.parametrize("routine", SHARED)
+@pytest.mark.parametrize("seed", SEEDS)
+def test_sienna_gives_the_answer_of_the_others(seed: int, routine: str, folder: Path) -> None:
+    document, held = _held(seed, folder)
+    told = answers(held, routine, options_for(document, routine))
+    refused = {name: str(answer) for name, answer in told.items() if isinstance(answer, Exception)}
+    assert not refused
+    for engine, comparison in apart(told).items():
+        assert not any(comparison["only"].values()), (engine, comparison["only"])
+        assert {n: found for n, found in shares(comparison).items() if found[0] > SAME} == {}, engine
