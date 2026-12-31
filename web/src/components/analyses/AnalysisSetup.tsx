@@ -101,14 +101,6 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
           <h2 className="text-foreground text-sm font-medium">{analysis.label}</h2>
           <p className="text-muted-foreground text-xs">{analysis.description}</p>
         </header>
-        <LazyMount when={needs} fallback={<MissingSentences analysis={analysis} />}>
-          <AnalysisNeeds
-            routine={routine}
-            label={analysis.label}
-            engines={chosen}
-            enabled={needs}
-          />
-        </LazyMount>
         <div className="px-3">
           <EngineChoice
             engines={analysis.engines}
@@ -117,6 +109,16 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
             onChange={(engines) => setEngines(routine, engines)}
           />
         </div>
+        {/* Under the engines: what one still needs comes and goes with its box, and over the
+            list it would move the next box out from under the pointer. */}
+        <LazyMount when={needs} fallback={<MissingSentences analysis={analysis} />}>
+          <AnalysisNeeds
+            routine={routine}
+            label={analysis.label}
+            engines={chosen}
+            enabled={needs}
+          />
+        </LazyMount>
         <RunFooterContext value={foot}>
           {live !== undefined ? (
             <div data-testid="analysis-live-setup" className="border-border min-w-0 border-t">

@@ -219,6 +219,58 @@ describe('the form', () => {
     expect(fills()).toHaveLength(0);
   });
 
+  it('takes every suggestion with one press, and the next step has the keyboard', async () => {
+    const user = userEvent.setup();
+    openPanel();
+    await user.type(await cost('North'), '20');
+    await user.click(screen.getByRole('button', { name: 'Use the 2 suggested values' }));
+    expect(most('North')).toHaveValue('80');
+    expect(most('South')).toHaveValue('62.5');
+    // What was typed stays, and nothing is in the case until it is asked for.
+    expect(await cost('North')).toHaveValue('20');
+    expect(fills()).toHaveLength(0);
+    await waitFor(() => expect(apply()).toHaveFocus());
+    expect(screen.queryByTestId('analysis-use-suggested')).toBeNull();
+  });
+
+  it('gives each value a row of its own where the panel has no room for the columns', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    const user = userEvent.setup();
+    openPanel();
+    const north = await cost('North');
+    expect(screen.getByTestId('need-table-stacked')).toBeInTheDocument();
+    // Two rows of the table for one generator, and the arrow goes to what is under the field.
+    expect(within(north.closest('tr')!).getAllByRole('textbox')).toHaveLength(1);
+    await user.click(north);
+    await user.keyboard('{ArrowDown}');
+    expect(most('North')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await cost('South')).toHaveFocus();
+    // The Tab key goes the way the rows are read.
+    const order = screen
+      .getAllByRole('textbox')
+      .map((el) => el.getAttribute('aria-label'))
+      .filter((label) => label?.includes('Generator 1'));
+    expect(order).toEqual([
+      'Cost of a MWh ($/MWh), Generator 1 at North',
+      'Upper active limit (MW), Generator 1 at North',
+      'Cost of a MWh ($/MWh), Generator 1 at South',
+      'Upper active limit (MW), Generator 1 at South',
+    ]);
+    await user.type(north, '20');
+    await user.click(screen.getByRole('button', { name: 'Use 20 for all 2: Cost of a MWh' }));
+    expect(await cost('South')).toHaveValue('20');
+    width.mockRestore();
+  });
+
+  it('stands under the engines, so that ticking one moves none of them', async () => {
+    openPanel();
+    await cost('North');
+    const engines = screen.getByTestId('analysis-engines');
+    const needs = screen.getByTestId('analysis-needs');
+    expect(engines.compareDocumentPosition(needs)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('takes a block of a spreadsheet, and says what had no field', async () => {
     const user = userEvent.setup();
     openPanel();

@@ -25,7 +25,16 @@ import { whereEditIsKept } from '@/lib/announceEdit';
 import { useAnalysesStore } from '@/store/analyses';
 import { NeedTableForm } from './NeedTableForm';
 import { needLabel } from './options';
-import { placeId, placesOnce, readFill, tablesOf, valueCount, type NeedTable } from './needs';
+import {
+  openSuggestions,
+  placeId,
+  placesOnce,
+  readFill,
+  tablesOf,
+  takeSuggestions,
+  valueCount,
+  type NeedTable,
+} from './needs';
 
 /** A value the server would not take, with the text it was refused for. */
 interface Refused {
@@ -163,6 +172,7 @@ export function AnalysisNeeds({
       }}
     />
   );
+  const suggested = canFill ? openSuggestions(always, drafts) : [];
   const shown = always.length + sometimes.length + assumed.length > 0;
   const cells = Object.keys(errors).length;
 
@@ -205,6 +215,28 @@ export function AnalysisNeeds({
                   ),
                 ])} still needs`}
           </h3>
+          {suggested.length > 1 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              data-testid="analysis-use-suggested"
+              title="Each stays to be changed, and none is in the case before you fill them in."
+              onClick={() => {
+                setFilled(null);
+                setFills(takeSuggestions(suggested));
+                // This button goes with what it was for: the next step is to fill them in.
+                requestAnimationFrame(() =>
+                  rootRef.current
+                    ?.querySelector<HTMLElement>('[data-testid="analysis-fill-apply"]')
+                    ?.focus(),
+                );
+              }}
+            >
+              Use the {suggested.length} suggested values
+            </Button>
+          ) : null}
           {inTables(always).map(form)}
         </section>
       ) : null}
