@@ -322,11 +322,11 @@ end
 
 # What `_network_as_modelled!` put into a copy: `far` has the name of the second part of a
 # split circuit by the name of the circuit, `stubs` the branches that stand for the shunts,
-# each with the name of the branch whose charging the shunt is (empty for a shunt of the
-# case), `buses` the numbers of the buses added for both.
+# each with the name of the branch the shunt is a part of and the end it is at (an empty name
+# for a shunt of the case), `buses` the numbers of the buses added for both.
 struct Added
     far::Dict{String, String}
-    stubs::Dict{String, String}
+    stubs::Dict{String, Tuple{String, Symbol}}
     buses::Set{Int}
 end
 
@@ -419,11 +419,11 @@ function _ac_quantities(res, sys, added::Added)
     total_losses_mw = 0.0
     total_shunt_mw = 0.0
     second_parts = Set(values(added.far))
-    # The charging the adapter put on the `to` bus of a transformer is the branch's own.
-    charging = Dict(name => ends[stub][2] for (stub, name) in added.stubs if !isempty(name))
+    # What the adapter put at a bus for a branch is the branch's own.
+    own = Dict((name, side) => ends[stub][1:2] for (stub, (name, side)) in added.stubs if !isempty(name))
     for (name, (pf, qf, pt, qt)) in ends
         if haskey(added.stubs, name)
-            total_shunt_mw += pf + pt
+            isempty(added.stubs[name][1]) && (total_shunt_mw += pf + pt)
             continue
         end
         name in second_parts && continue
@@ -432,7 +432,7 @@ function _ac_quantities(res, sys, added::Added)
             _, _, pt, qt = ends[added.far[name]]
             _, t = TS._arc_numbers(component[added.far[name]])
         end
-        qt += get(charging, name, 0.0)
+        (pf, qf), (pt, qt) = (pf, qf) .+ get(own, (name, :from), (0.0, 0.0)), (pt, qt) .+ get(own, (name, :to), (0.0, 0.0))
         total_losses_mw += pf + pt
         push!(branches, (
             name = name,
@@ -553,8 +553,9 @@ end
 # PowerSimulations' AC model hands PowerModels an empty shunt table and has no device model
 # for a shunt, and what a transformer draws at its first side it does hand over. Each shunt
 # is therefore put on a transformer that leads to an unloaded bus, which draws the shunt's
-# power at the shunt's bus and carries nothing.
-function _shunts_as_branches!(sys, added::Added)
+# power at the shunt's bus and carries nothing. `part_of` has the branch each shunt of the
+# adapter is a part of, by the name of the shunt.
+function _shunts_as_branches!(sys, added::Added, part_of)
     base_mva = PSY.get_base_power(sys)
     for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance), c in collect(PSY.get_components(T, sys))
         PSY.get_available(c) || continue
@@ -568,8 +569,8 @@ function _shunts_as_branches!(sys, added::Added)
             arc = _add_arc!(sys, bus, stub), r = 0.0, x = 0.1, primary_shunt = y,
             rating = TS.UNRATED_PU, base_power = base_mva,
         ))
-        charged = TS._charged_branch(sys, c)
-        added.stubs[name] = charged === nothing ? "" : PSY.get_name(charged)
+        side = startswith(PSY.get_name(c), "earth-from-") ? :from : :to
+        added.stubs[name] = (get(part_of, PSY.get_name(c), ""), side)
     end
     return nothing
 end
@@ -577,20 +578,53 @@ end
 # Make the copy `sys` a network PowerSimulations models as it is: circuits in parallel apart
 # from one another and, for the AC equations, the bus shunts on branches.
 function _network_as_modelled!(sys, network)
-    added = Added(Dict{String, String}(), Dict{String, String}(), Set{Int}())
+    added = Added(Dict{String, String}(), Dict{String, Tuple{String, Symbol}}(), Set{Int}())
     network == PSI.CopperPlatePowerModel && return added
+    if network != PSI.ACPPowerModel
+        # Every network model of PowerSimulations reads the voltage limits of a bus, and stops
+        # at one without. A network without voltages makes no use of them.
+        for bus in PSY.get_components(b -> PSY.get_voltage_limits(b) === nothing, PSY.ACBus, sys)
+            PSY.set_voltage_limits!(bus, (min = 0.0, max = 2.0))
+        end
+    else
+        # PowerSimulations hands over a line without its conductance, and PowerModels has what a
+        # transformer draws behind the ratio, where PowerSystems has it before.
+        TS._losses_as_shunts!(sys, PSY.get_components(TS._is_line, PSY.ACBranch, sys))
+        for br in PSY.get_components(PSY.TwoWindingTransformer, sys)
+            br.primary_shunt *= TS._tap(br)^2
+        end
+    end
+    # Read before a split takes a circuit off one of its buses.
+    part_of = Dict{String, String}()
+    for c in PSY.get_components(TS._adapter_shunt, PSY.FixedAdmittance, sys)
+        br = TS._charged_branch(sys, c)
+        br === nothing || (part_of[PSY.get_name(c)] = PSY.get_name(br))
+    end
     _split_parallel!(sys, added)
-    network == PSI.ACPPowerModel && _shunts_as_branches!(sys, added)
+    network == PSI.ACPPowerModel && _shunts_as_branches!(sys, added, part_of)
     return added
 end
 
+# What a study over several periods says of the conductance of the shunts, which it is without:
+# the load profile it makes of each load would move them as well.
+function _shunts_left_out(sys)
+    drawn = sum(
+        real(PSY.get_Y(c)) for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance)
+        for c in PSY.get_components(PSY.get_available, T, sys) if !TS._adapter_shunt(c); init = 0.0,
+    ) * PSY.get_base_power(sys)
+    drawn == 0.0 && return Dict{String, Any}[]
+    text = "the shunts draw $(round(drawn; digits = 4)) MW at 1 pu, which is no part of this study: it balances the loads alone"
+    return [Dict{String, Any}("level" => "warning", "text" => text)]
+end
+
 # In a linear network, which has every voltage at 1 pu, a shunt is a load of its conductance.
+# What a branch loses to earth is no part of it, as the losses in its series part are none.
 # The names of the loads added.
 function _shunts_as_loads!(sys)
     base_mva = PSY.get_base_power(sys)
     names = Set{String}()
     for T in (PSY.FixedAdmittance, PSY.SwitchedAdmittance), c in collect(PSY.get_components(T, sys))
-        g = PSY.get_available(c) ? Float64(real(PSY.get_Y(c))) : 0.0
+        g = PSY.get_available(c) && !TS._adapter_shunt(c) ? Float64(real(PSY.get_Y(c))) : 0.0
         g == 0.0 && continue
         name = "shunt-$(PSY.get_name(c))"
         PSY.add_component!(sys, PSY.PowerLoad(;
@@ -1264,6 +1298,7 @@ function _uc_json(
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
         (l, t) in logger.records
     ]
+    append!(notes, _shunts_left_out(s.sys))
 
     objective = PSI.get_objective_value(res)
 
@@ -1679,6 +1714,7 @@ function _sim_json(
         Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
         (l, t) in logger.records
     ]
+    append!(notes, _shunts_left_out(s.sys))
 
     base_load_mw = 0.0
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do

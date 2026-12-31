@@ -34,6 +34,7 @@ from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import write_sienna_file
 from tensa.engines.sienna.environment import sienna_unavailable_reason
 from tensa.engines.sienna.read import read_sienna_file
+from tensa.engines.sienna.runtime import _handle_load_document
 from tensa.engines.sienna.state import SiennaState
 from tests._exchange import andes_case
 from tests._sienna_documents import awkward_document, case_with_files
@@ -502,6 +503,34 @@ def test_the_handler_takes_the_document_as_data(document_of: Any, session: Any) 
     assert _HANDLERS["case_document"](state, {}) == data
     with pytest.raises(CaseLoadError):
         _HANDLERS["load_document"](state, {"document": {**data, "buses": "none"}})
+
+
+def test_a_load_says_what_differs_of_the_network_and_of_the_dynamics(
+    document_of: Any, session: Any
+) -> None:
+    """Two lists, since the notes on the dynamic models belong to the runs that use them only."""
+    document = document_of("ieee39")
+    machine = next(device for device in document.devices if device.kind == "GENROU")
+    exciter = {"key": f"{machine.key}/other", "kind": "ESST3A", "refs": {"syn": machine.key}, "params": {}}
+    shunt = {
+        "key": "shuntsw:1", "kind": "ShuntSw", "refs": {"bus": "bus:4"},
+        "params": {"g": 0.0, "b": 0.25, "gs": [0.0], "bs": [0.1], "ns": [2], "vref": 1.0, "dv": 0.05},
+    }  # fmt: skip
+    data = document.model_dump(mode="json", by_alias=True)
+    plain = _handle_load_document(session(), {"document": data, "on_unsupported": "drop"})
+    data["devices"] += [exciter, shunt]
+    state = session()
+    answer = _handle_load_document(state, {"document": data, "on_unsupported": "drop"})
+    more = [note for note in answer["notes"] if note not in plain["notes"]]
+    assert len(more) == 1
+    assert "shuntsw:1" in more[0] and "fixed" in more[0] and "voltages can differ" in more[0]
+    dynamic = [note for note in answer["dynamics_notes"] if note not in plain["dynamics_notes"]]
+    assert len(dynamic) == 1 and "ESST3A" in dynamic[0]
+    # The next load says its own only.
+    data = document.model_dump(mode="json", by_alias=True)
+    again = _handle_load_document(state, {"document": data, "on_unsupported": "drop"})
+    assert again["notes"] == plain["notes"]
+    assert again["dynamics_notes"] == plain["dynamics_notes"]
 
 
 def test_a_file_goes_where_it_can(document_of: Any, bridge: JuliaBridge, tmp_path: Path) -> None:

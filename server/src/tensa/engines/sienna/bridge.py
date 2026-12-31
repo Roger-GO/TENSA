@@ -422,7 +422,7 @@ class JuliaBridge(JuliaHost):
             )
 
     def build_case(
-        self, document_json: str, holding_json: str, scratch: Path, unsimulated: str
+        self, document_json: str, rules_json: str, scratch: Path, unsimulated: str
     ) -> tuple[Any, dict[str, Any]]:
         """Build a System from a case document (its JSON text) and the units that hold a voltage.
 
@@ -434,7 +434,7 @@ class JuliaBridge(JuliaHost):
         built = self._call(
             "build_case",
             document_json,
-            holding_json,
+            rules_json,
             _module=self._ts_case,
             scratch=str(scratch),
             unsimulated=unsimulated,
@@ -442,7 +442,7 @@ class JuliaBridge(JuliaHost):
         return built[0], self._json(built[1])
 
     def export_case(
-        self, document_json: str, holding_json: str, path: Path, scratch: Path
+        self, document_json: str, rules_json: str, path: Path, scratch: Path
     ) -> dict[str, Any]:
         """Write the System of a case document to ``path`` with PowerSystems' ``to_json``,
         and answer what the build says."""
@@ -451,7 +451,7 @@ class JuliaBridge(JuliaHost):
             self._call(
                 "export_case",
                 document_json,
-                holding_json,
+                rules_json,
                 str(path),
                 _module=self._ts_case,
                 scratch=str(scratch),

@@ -882,25 +882,49 @@ end
 # topology_json
 # ---------------------------------------------------------------------------
 
-# The branch whose charging a shunt of the adapter holds, or nothing.
+# The branch a shunt of the adapter is a part of, or nothing.
 function _charged_branch(sys, shunt)
-    m = match(r"^charging-(\d+)-(\d+)-(.+)$", PSY.get_name(shunt))
+    m = match(r"^(?:charging|earth-from|earth-to)-(\d+)-(\d+)-(.+)$", PSY.get_name(shunt))
     m === nothing && return nothing
     return _find_branch(sys, parse(Int, m.captures[1]), parse(Int, m.captures[2]), String(m.captures[3]))
 end
 
-# The charging the adapter added for each branch, keyed by branch name.
+# What the adapter put at the second bus of each transformer, by the name of the transformer.
 function _added_charging(sys)
-    added = Dict{String, Float64}()
+    added = Dict{String, ComplexF64}()
     for c in PSY.get_components(PSY.FixedAdmittance, sys)
-        br = _charged_branch(sys, c)
+        br = startswith(PSY.get_name(c), "charging-") ? _charged_branch(sys, c) : nothing
         br === nothing && continue
-        added[PSY.get_name(br)] = get(added, PSY.get_name(br), 0.0) + imag(PSY.get_Y(c))
+        added[PSY.get_name(br)] = get(added, PSY.get_name(br), 0.0im) + PSY.get_Y(c)
     end
     return added
 end
 
-_adapter_shunt(c) = c isa PSY.FixedAdmittance && startswith(PSY.get_name(c), "charging-")
+_adapter_shunt(c) =
+    c isa PSY.FixedAdmittance && any(p -> startswith(PSY.get_name(c), p), ("charging-", "earth-"))
+
+"""
+    _losses_as_shunts!(sys, lines)
+
+Put the conductance to earth of `lines` of a copy on shunts at their two buses, for a package
+that has the susceptance of a line alone. The shunts go with their line (`_charged_branch`).
+"""
+function _losses_as_shunts!(sys, lines)
+    for br in collect(lines)
+        g = br.g
+        f, t = _arc_numbers(br)
+        arc = PSY.get_arc(br)
+        for (side, bus, own) in (("from", PSY.get_from(arc), g.from), ("to", PSY.get_to(arc), g.to))
+            iszero(own) && continue
+            PSY.add_component!(sys, PSY.FixedAdmittance(;
+                name = "earth-$(side)-$(f)-$(t)-$(_branch_ckt(PSY.get_name(br)))",
+                available = PSY.get_available(br), bus = bus, Y = complex(own, 0.0),
+            ))
+        end
+        br.g = (from = 0.0, to = 0.0)
+    end
+    return sys
+end
 
 """
     topology_json(s::Session) -> String
@@ -953,7 +977,7 @@ function topology_json(s::Session)::String
                 # the adapter added. For any other transformer, its magnetising
                 # susceptance (0 in the test cases).
                 b_total = if haskey(added, name)
-                    imag(PSY.get_primary_shunt(br)) * _tap(br)^2 + added[name]
+                    imag(PSY.get_primary_shunt(br)) * _tap(br)^2 + imag(added[name])
                 else
                     imag(PSY.get_primary_shunt(br))
                 end
@@ -1061,7 +1085,7 @@ end
 # ---------------------------------------------------------------------------
 
 """
-    _branch_flows(br, v_from, v_to, added_b) -> (s_from, s_to)
+    _branch_flows(br, v_from, v_to, added) -> (s_from, s_to)
 
 Power leaving each end of a branch into it, in per unit on the system base,
 from the solved complex bus voltages at the arc's `from` and `to` buses. The
@@ -1069,16 +1093,16 @@ System keeps only one end of a branch's flow after
 `solve_and_store_power_flow!`, so both ends are computed here with the
 branch's own two-port admittances, `PNM.ybus_branch_entries`, which is what
 PowerNetworkMatrices builds the power flow's admittance matrix from (series
-impedance, charging or shunt on each end, tap and phase shift). `added_b` is
-the charging the adapter put on the `to` bus for this branch; it belongs to
-the branch, so its reactive power is counted in the `to` end. Must be called
+impedance, charging or shunt on each end, tap and phase shift). `added` is
+the admittance the adapter put on the `to` bus for this branch; it belongs to
+the branch, so its power is counted in the `to` end. Must be called
 with the unit system at SYSTEM_BASE.
 """
-function _branch_flows(br, v_from::ComplexF64, v_to::ComplexF64, added_b::Float64)
+function _branch_flows(br, v_from::ComplexF64, v_to::ComplexF64, added::ComplexF64)
     PSY.get_available(br) || return 0.0im, 0.0im
     y11, y12, y21, y22 = PNM.ybus_branch_entries(br)
     s_from = v_from * conj(y11 * v_from + y12 * v_to)
-    s_to = v_to * conj(y21 * v_from + y22 * v_to) + abs2(v_to) * conj(complex(0.0, added_b))
+    s_to = v_to * conj(y21 * v_from + y22 * v_to) + abs2(v_to) * conj(added)
     return ComplexF64(s_from), ComplexF64(s_to)
 end
 
@@ -1197,12 +1221,109 @@ function _share_p!(units, p_total::Float64)
     return nothing
 end
 
+# How far an entry of an admittance matrix of PowerNetworkMatrices is from its own sum, as a
+# part of what is added up in its row. The numbers of the matrix are of single precision.
+const ROUNDING = 1e-5
+
+# The power in per unit that goes into the network at each bus beside what the rounded admittance
+# matrix of `data` says, at the voltages of `data`. Zero where the network has a branch this
+# module does not describe, whose part is not known.
+function _lost_to_rounding(sys, data)
+    lookup = PF.get_bus_lookup(data)
+    volts = data.bus_magnitude[:, 1] .* cis.(data.bus_angles[:, 1])
+    current = zeros(ComplexF64, length(volts))
+    added = zeros(length(volts))
+    for br in PSY.get_components(PSY.get_available, PSY.ACBranch, sys)
+        _is_reported_branch(br) || continue
+        i, j = (get(lookup, n, 0) for n in _arc_numbers(br))
+        (i == 0 || j == 0) && continue
+        y11, y12, y21, y22 = PNM.ybus_branch_entries(br)
+        current[i] += y11 * volts[i] + y12 * volts[j]
+        current[j] += y21 * volts[i] + y22 * volts[j]
+        added[i] += abs(y11) + abs(y12)
+        added[j] += abs(y21) + abs(y22)
+    end
+    for c in PSY.get_components(PSY.get_available, PSY.FixedAdmittance, sys)
+        i = get(lookup, PSY.get_number(PSY.get_bus(c)), 0)
+        i == 0 && continue
+        current[i] += PSY.get_Y(c) * volts[i]
+        added[i] += abs(PSY.get_Y(c))
+    end
+    lost = current .- data.power_network_matrix.data * volts
+    all(abs.(lost) .<= ROUNDING .* added .* maximum(abs, volts)) || return zero(current)
+    return volts .* conj.(lost)
+end
+
+"""
+    _solve_exactly!(solve, sys, data) -> Bool
+
+Solve `data` with `solve` for the network as the System has it. PowerFlows solves with an
+admittance matrix of single precision, which leaves some 1e-5 pu at a bus of a network of low
+impedances. What the matrix leaves out at the voltages found is taken off what the buses give,
+and the case is solved again from there.
+"""
+function _solve_exactly!(solve, sys, data)
+    solve(data) || return false
+    first_answer = map(copy, (
+        data.bus_magnitude, data.bus_angles, data.bus_type, data.bus_active_power_injections,
+        data.bus_reactive_power_injections,
+    ))
+    _, _, types, p_given, q_given = first_answer
+    lost = _lost_to_rounding(sys, data)
+    iszero(lost) && return true
+    data.bus_active_power_injections[:, 1] .-= real.(lost)
+    data.bus_reactive_power_injections[:, 1] .-= imag.(lost)
+    if !solve(data)
+        # The first answer is a solution to the rounded matrix, and stays.
+        for (field, held) in zip(
+            (data.bus_magnitude, data.bus_angles, data.bus_type, data.bus_active_power_injections,
+                data.bus_reactive_power_injections), first_answer)
+            field .= held
+        end
+        return true
+    end
+    lost = _lost_to_rounding(sys, data)
+    for (i, bustype) in enumerate(types[:, 1])
+        if bustype == PSY.ACBusTypes.REF
+            data.bus_active_power_injections[i, 1] += real(lost[i])
+        else
+            data.bus_active_power_injections[i, 1] = p_given[i, 1]
+        end
+        if bustype == PSY.ACBusTypes.PQ
+            data.bus_reactive_power_injections[i, 1] = q_given[i, 1]
+        elseif data.bus_type[i, 1] == bustype
+            data.bus_reactive_power_injections[i, 1] += imag(lost[i])
+        end
+    end
+    return true
+end
+
+"""
+    _store_voltages!(sys, data)
+
+Put the solved type, magnitude and angle of every bus on the System, as PowerFlows'
+`write_power_flow_solution!` does. That function also stores the flow of every branch, and stops
+where a phase shifter is in parallel with another branch: PowerNetworkMatrices keeps one of the
+two for their buses, and the flow of one is then not the flow between the buses. `_branch_flows`
+works the flows out from the voltages.
+"""
+function _store_voltages!(sys, data)
+    lookup = PF.get_bus_lookup(data)
+    for bus in PSY.get_components(PSY.ACBus, sys)
+        ix = get(lookup, PSY.get_number(bus), nothing)
+        ix === nothing && continue
+        PSY.set_bustype!(bus, data.bus_type[ix, 1])
+        PSY.set_magnitude!(bus, data.bus_magnitude[ix, 1])
+        PSY.set_angle!(bus, data.bus_angles[ix, 1])
+    end
+    return nothing
+end
+
 """
     _store_unit_powers!(sys, pf, data, max_iterations, notes)
 
 Set the powers of the units of every PV and reference bus from the solved
-bus injections, which `write_power_flow_solution!` with `skip_redistribution`
-leaves to the caller. Each bus is shared first by PowerFlows' own rule
+bus injections. Each bus is shared first by PowerFlows' own rule
 (`_power_redistribution_ref`, `_reactive_power_redistribution_pv`): active
 power at a reference bus in proportion to the units' maximum active power,
 reactive power in proportion to their active power, each unit clamped to its
@@ -1350,7 +1471,7 @@ end
 
 Solve the AC power flow as PowerFlows' `solve_and_store_power_flow!` does
 (`PowerFlowData`, `solve_power_flow!` with `tol` and `maxIterations` passed
-only when given, `write_power_flow_solution!`; the values in effect are
+only when given, `_store_voltages!`; the values in effect are
 reported, PowerFlows' defaults being `DEFAULT_NR_TOL` and
 `DEFAULT_NR_MAX_ITER`), with the units' powers set by `_store_unit_powers!`,
 and read the solution back from the System with the
@@ -1401,8 +1522,10 @@ function pflow_json(
             data = _with_set_limits(() -> PF.PowerFlowData(pf, sys), sys)
             types = copy(data.bus_type)
             solved = try
-                enforce_q_limits ? _solve_within_q_limits!(data; kwargs...) :
-                PF.solve_power_flow!(data; kwargs...)
+                _solve_exactly!(sys, data) do data
+                    enforce_q_limits ? _solve_within_q_limits!(data; kwargs...) :
+                    PF.solve_power_flow!(data; kwargs...)
+                end
             catch err
                 # A method can also give up by throwing (a singular matrix, a
                 # line search that finds no step): no solution either way.
@@ -1424,7 +1547,7 @@ function pflow_json(
                     setpoints[PSY.get_number(b)] = PSY.get_magnitude(b)
                     PSY.set_bustype!(b, data.bus_type[ix, 1])
                 end
-                PF.write_power_flow_solution!(sys, pf, data, maxiter)
+                _store_voltages!(sys, data)
                 _store_unit_powers!(sys, pf, data, maxiter, shared)
                 enforce_q_limits && _store_held_units!(s, data, setpoints, shared)
             end
@@ -1455,7 +1578,7 @@ function pflow_json(
                 _is_reported_branch(br) || continue
                 f, t = _arc_numbers(br)
                 name = PSY.get_name(br)
-                s_from, s_to = _branch_flows(br, volts[f], volts[t], get(added, name, 0.0))
+                s_from, s_to = _branch_flows(br, volts[f], volts[t], get(added, name, 0.0im))
                 push!(branches, (
                     name = name,
                     from = f,
@@ -1607,6 +1730,12 @@ function _apply_set!(sys, entry, base_mva, applied, refused)
             value isa Bool ||
                 throw(ArgumentError("in_service of $(key) must be true or false"))
             PSY.set_available!(component, value)
+            # What a branch has to earth goes and comes with it.
+            if kind == "branch"
+                for c in collect(PSY.get_components(_adapter_shunt, PSY.FixedAdmittance, sys))
+                    _charged_branch(sys, c) === component && PSY.set_available!(c, value)
+                end
+            end
         elseif setter == :load_p
             # The operations read a load off its maximum, which the case files' readers
             # set to the load itself, so it goes with it.

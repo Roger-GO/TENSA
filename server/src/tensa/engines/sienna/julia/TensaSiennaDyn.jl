@@ -736,6 +736,8 @@ function _apply_ext!(sys, ext)
         br === nothing && return nothing, notes, "ext.sienna: there is no branch $(f)-$(t) circuit $(ckt)"
         r, x = PSY.get_r(br), PSY.get_x(br)
         y = 1.0 / complex(r, x)
+        # PSID keeps the charging of such a line on its buses and has no conductance there.
+        TS._is_line(br) && TS._losses_as_shunts!(sys, [br])
         # PowerSystems' add_component! of a DynamicBranch takes the static
         # branch it wraps out of the System and puts the dynamic one in its
         # place (PSID's own tests, data_tests/test11.jl and test25.jl). The

@@ -66,7 +66,11 @@ def _handle_load_case(state: SiennaState, args: dict[str, Any]) -> Any:
 
 
 def _handle_load_document(state: SiennaState, args: dict[str, Any]) -> Any:
-    """A session from a case document: ``document`` as JSON data, and ``on_unsupported``."""
+    """A session from a case document: ``document`` as JSON data, and ``on_unsupported``.
+
+    The answer is the topology with ``notes`` and ``dynamics_notes``: what a user should know of
+    the System's network, and of its dynamic models.
+    """
     from tensa.core.errors import CaseLoadError
     from tensa.engines.case_doc import CaseDocumentError, validate_case_document
 
@@ -76,11 +80,11 @@ def _handle_load_document(state: SiennaState, args: dict[str, Any]) -> Any:
     except CaseDocumentError as exc:
         raise CaseLoadError(str(data.get("name") or "the case"), str(exc)) from exc
     on_unsupported = args.get("on_unsupported")
-    return _serialize_dataclass(
-        state.load_document(
-            document, on_unsupported=on_unsupported if on_unsupported is not None else "refuse"
-        )
+    topology = state.load_document(
+        document, on_unsupported=on_unsupported if on_unsupported is not None else "refuse"
     )
+    answer: dict[str, Any] = _serialize_dataclass(topology)
+    return answer | {"notes": state.notes, "dynamics_notes": state.dynamics_notes}
 
 
 def _handle_reload_case(state: SiennaState, args: dict[str, Any]) -> Any:

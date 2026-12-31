@@ -366,6 +366,10 @@ class SiennaState:
         self._edited: CaseDocument | None = None
         self._addfiles: list[Path] | None = None
         self._on_unsupported: str = "refuse"
+        #: What a user should know of the System that was made of the case: of its network, and of
+        #: its dynamic models with what is left out of them.
+        self.notes: list[str] = []
+        self.dynamics_notes: list[str] = []
         self._identity: CaseIdentity | None = None
         self._key_book = KeyBook()
         self._keyed_case: tuple[Path, int, int] | None = None
@@ -434,6 +438,7 @@ class SiennaState:
         self._edited = None
         self._addfiles = None
         self._on_unsupported = "refuse"
+        self.notes, self.dynamics_notes = [], []
         self._identity = None
         self._key_book = KeyBook()
         self._keyed_case = None
@@ -714,6 +719,8 @@ class SiennaState:
         self._addfiles = None
         self._document = None
         self._adopt(session, topology, report, on_unsupported, keep_disturbances)
+        self.notes = [str(note) for note in answer["notes"]]
+        self.dynamics_notes = [str(note) for note in answer["dynamics_notes"]]
         self._log_report(report)
         return self._with_steps(
             topology_snapshot(topology, report, self._key_book, ratings=self._ratings())
@@ -1517,7 +1524,7 @@ class SiennaState:
 
     def _arc_axis_entry(self, entry: Mapping[str, Any]) -> dict[str, Any]:
         """One arc axis entry as ``{"from", "to", "keys"}``: the bus numbers of
-        the arc and the key of every branch of the topology on that arc
+        the arc and the key of every branch in service on that arc
         (parallel circuits share an arc)."""
         from_bus = int(entry["from"])
         to_bus = int(entry["to"])
@@ -1526,7 +1533,7 @@ class SiennaState:
         assert self._topology_json is not None  # noqa: S101
         for branch in self._topology_json.get("branches", []):
             ends = (int(branch["from"]), int(branch["to"]))
-            if (min(ends), max(ends)) != pair:
+            if (min(ends), max(ends)) != pair or not branch.get("available", True):
                 continue
             key = self._key_book.key_of("Line", str(branch.get("name")))
             if key is not None:

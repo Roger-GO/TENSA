@@ -35,12 +35,12 @@ _UNIT_GROUPS = frozenset(
     | {"RenAerodynamics", "RenPitch", "RenPlant", "DG", "Motor"}
 )
 #: Groups whose elements act on the network and have no record of their own.
-_NO_RECORD_GROUPS = frozenset(
+NO_RECORD_GROUPS = frozenset(
     {"Motor", "ACShort", "Interface", "StaticACDC", "DCTopology", "DCLink"}
 )
 #: How the note on the switched shunts begins, for an engine that has their steps.
 SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
-_SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
+SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
 #: How the note on what a branch has to earth begins, for an engine that takes it from ``more``.
 EARTH_NOTE = (
     "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
@@ -145,7 +145,7 @@ def plain_document(
     shunts = [*document.shunts]
     switched: list[str] = []
     for device in document.devices:
-        if device.kind not in _SWITCHED_SHUNTS:
+        if device.kind not in SWITCHED_SHUNTS:
             continue
         bus = net_bus(device, document)
         if bus is None:
@@ -189,7 +189,7 @@ def plain_document(
             "left out: " + ", ".join(unused)
         )
     apart = Counter(
-        device.kind for device in document.devices if kinds()[device.kind]["group"] in _NO_RECORD_GROUPS
+        device.kind for device in document.devices if kinds()[device.kind]["group"] in NO_RECORD_GROUPS
     )
     if apart:
         notes.append(

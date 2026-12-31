@@ -73,12 +73,27 @@ function document(; given...)
     return fields
 end
 
-# What `engines/language/holding.py` answers: here every unit with a set point holds it.
-holding(units; notes = String[]) = JSON3.write(Dict(
-    "volts" => Dict(u["key"] => u["v_set_pu"] for u in units if u["v_set_pu"] !== nothing), "notes" => notes,
-))
-session_of(; notes = String[], given...) = (made = document(; given...);
-    build_case(JSON3.write(made), holding(made["generators"]; notes = notes)))
+# What case_builder.py answers of the rules every engine shares: here every unit with a set point
+# holds it, and a branch has to earth its charging and what `earth` gives.
+function rules(made; notes = String[], earth = Dict(), switched = Dict())
+    halves = Dict{String, Any}()
+    vn = Dict(b["number"] => b["vn_kv"] for b in made["buses"])
+    # As the Python side has it: without a system base there is nothing to put on it.
+    branches = made["base_mva"] === nothing ? [] : [made["lines"]; made["transformers"]]
+    for br in branches
+        charging = something(br["b_pu"], 0.0) / 2
+        if haskey(br, "rate_mva")
+            step = something(br["vn_from_kv"], vn[br["from"]]) / vn[br["from"]]
+            charging *= something(br["rate_mva"], made["base_mva"]) / made["base_mva"] / step^2
+        end
+        halves[br["key"]] = [[0.0, charging], [0.0, charging]]
+    end
+    volts = Dict(u["key"] => u["v_set_pu"] for u in made["generators"] if u["v_set_pu"] !== nothing)
+    return JSON3.write(Dict("volts" => volts, "notes" => notes, "earth" => merge(halves, earth),
+        "switched" => switched, "network_groups" => ["DCLink"]))
+end
+session_of(; notes = String[], earth = Dict(), switched = Dict(), given...) = (made = document(; given...);
+    build_case(JSON3.write(made), rules(made; notes = notes, earth = earth, switched = switched)))
 built(; given...) = ((s, a) = session_of(; given...); (s.sys, JSON3.read(a)))
 only_of(T, sys) = only(collect(PSY.get_components(T, sys)))
 said(answer, words...) = any(note -> all(word -> occursin(word, note), words), answer.notes)
@@ -145,6 +160,62 @@ end
     @test PSY.get_quadratic_term(quadratic) ≈ 0.02
     @test PSY.get_proportional_term(quadratic) ≈ 15.0
     @test PSY.get_constant_term(quadratic) + fixed ≈ 10.0
+end
+
+@testset "what a branch has to earth beside equal charging" begin
+    cable = line(1, 2, "9"; r_pu = 0.0, x_pu = 0.1, b_pu = 0.02)
+    cable["more"] = Dict{String, Any}("g1" => 0.03, "b2" => 0.4)
+    winding = transformer(1, 2, "1"; r_pu = 0.0, x_pu = 0.1, tap = 1.05)
+    winding["more"] = Dict{String, Any}("g" => 0.02, "b1" => -0.1)
+    earth = Dict("branch:1-2-9" => [[0.03, 0.01], [0.0, 0.41]], "branch:1-2-1" => [[0.01, -0.1], [0.01, 0.0]])
+    s, _ = session_of(; lines = [cable], transformers = [winding], earth = earth)
+    made = only_of(PSY.Line, s.sys)
+    @test made.b == (from = 0.01, to = 0.41)
+    @test made.g == (from = 0.03, to = 0.0)
+    @test PSY.get_ext(made)["tensa"]["earth"] ==
+          Dict("b_pu" => 0.02, "stood" => [[0.03, 0.01], [0.0, 0.41]])
+    coil = only_of(PSY.TapTransformer, s.sys)
+    @test coil.primary_shunt ≈ complex(0.01, -0.1) / 1.05^2
+    half = only_of(PSY.FixedAdmittance, s.sys)
+    @test (half.Y, PSY.get_number(PSY.get_bus(half))) == (complex(0.01, 0.0), 2)
+
+    # The conductance of the line on shunts is the same network, and goes with the line.
+    copy = deepcopy(s.sys)
+    whole = TensaSienna.PNM.Ybus(copy).data
+    TensaSienna._losses_as_shunts!(copy, PSY.get_components(PSY.Line, copy))
+    @test only_of(PSY.Line, copy).g == (from = 0.0, to = 0.0)
+    @test TensaSienna.PNM.Ybus(copy).data ≈ whole
+    put = only(PSY.get_components(c -> startswith(PSY.get_name(c), "earth-"), PSY.FixedAdmittance, copy))
+    @test TensaSienna._charged_branch(copy, put) === only_of(PSY.Line, copy)
+
+    # A branch that a study takes out and puts back takes what it has to earth along.
+    for on in (false, true)
+        edit = [Dict("op" => "set", "key" => "branch:1-2-1", "name" => PSY.get_name(coil),
+            "field" => "in_service", "value" => on)]
+        @test isempty(JSON3.read(TensaSienna.apply_edits_json(s, JSON3.write(edit))).refused)
+        @test (PSY.get_available(coil), PSY.get_available(half)) == (on, on)
+    end
+end
+
+@testset "a switched shunt, and a device on the network PowerSystems has no model for" begin
+    device(key, kind, refs) = Dict{String, Any}("key" => key, "kind" => kind, "name" => nothing,
+        "in_service" => true, "values" => nothing, "refs" => refs, "params" => Dict{String, Any}())
+    devices = [
+        device("shunt:2-7", "ShuntSw", Dict{String, Any}("bus" => "bus:2")),
+        device("link:1", "R", Dict{String, Any}()),
+        device("gen:1-1/exciter", "EXDC2", Dict{String, Any}("syn" => "gen:1-1/machine")),
+    ]
+    switched = Dict("shunt:2-7" => Dict("bus" => 2, "y" => [0.0, 0.2]))
+    sys, answer = built(; devices = devices, switched = switched)
+    fixed = only(PSY.get_components(c -> PSY.get_name(c) == "2-shunt:2-7", PSY.FixedAdmittance, sys))
+    @test fixed.Y == complex(0.0, 0.2)
+    @test said(answer, "shunt:2-7", "fixed part")
+    @test !haskey(answer.left_out, Symbol("shunt:2-7"))
+    # What acts on the network is said with every study, a dynamic model with those that use it.
+    @test said(answer, "link:1", "left out")
+    @test any(note -> occursin("gen:1-1/exciter", note), answer.dynamics_notes)
+    @test !any(note -> occursin("link:1", note) || occursin("shunt:2-7", note), answer.dynamics_notes)
+    @test !said(answer, "exciter")
 end
 
 @testset "a load of three parts and one without a reactive power" begin
@@ -299,7 +370,7 @@ end
     # A file says it, since PowerFlows shares the power by itself.
     made = document(; given...)
     mktempdir() do folder
-        told = JSON3.read(export_case(JSON3.write(made), holding(units), joinpath(folder, "case.json")))
+        told = JSON3.read(export_case(JSON3.write(made), rules(made), joinpath(folder, "case.json")))
         @test said(told, "gen:1-2, gen:2-1, gen:2-3", "no field for that")
     end
 end
@@ -313,10 +384,11 @@ end
     mktempdir() do folder
         path = joinpath(folder, "case.json")
         profile = Dict{String, Any}("applies_to" => "*", "resolution_s" => 900.0, "factors" => [1.0, 0.5, 0.25])
-        export_case(JSON3.write(document(;
+        made = document(;
             loads = [load(2, "1"; p_mw = 20.0, q_mvar = 5.0)],
             series = Dict{String, Any}("start" => "2030-06-01T00:00:00", "load" => [profile]),
-        )), holding([]), path)
+        )
+        export_case(JSON3.write(made), rules(made), path)
         sys = PSY.System(path; runchecks = false)
         @test only_of(PSY.TapTransformer, sys).base_power == 75.0
         series = PSY.get_time_series_values(
