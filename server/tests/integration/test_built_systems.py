@@ -255,7 +255,12 @@ def test_a_machine_out_of_service_is_no_machine_of_any_engine(wrapper: Wrapper) 
     document = build_case_document(wrapper)
     assert {record.model for record in document.dynamics} == {"GENROU", "IEEET1"}
     assert {record.unit for record in document.dynamics} == {"gen:1-1"}
-    assert any("GENROU M2" in note and "IEEET1 E2" in note for note in document.notes)
+    assert any(
+        "GENROU of gen:2-1" in note and "IEEET1 of gen:2-1" in note for note in document.notes
+    )
+    # The case keeps the machine, as one that is off.
+    running = {record.key: record.in_service for record in document.devices}
+    assert running["gen:1-1/machine"] and not running["gen:2-1/machine"]
     assert all(generator.in_service for generator in document.generators)
 
     written = write_records(document)
@@ -275,7 +280,10 @@ def test_a_device_the_other_engines_have_no_record_of_is_named(wrapper: Wrapper)
     wrapper.edit_element("Line", "L23", {"g1": 0.01})
     document = build_case_document(wrapper)
     notes = " ".join(document.notes)
-    assert "ShuntSw" in notes and "Motor3 (1)" in notes and "L23" in notes and "L12" not in notes
+    assert "ShuntSw" in notes and "shunt:3-1" in notes and "Motor3 (1)" in notes
+    # The case holds all of them, and what a line has at one end more than at the other.
+    assert {record.kind for record in document.devices} == {"ShuntSw", "Motor3"}
+    assert {line.key: line.more for line in document.lines if line.more} == {"branch:2-3-1": {"g1": 0.01}}
     # Equal susceptances at both ends are part of the line's own.
     assert {line.key: line.b_pu for line in document.lines}["branch:1-2-1"] == pytest.approx(0.04)
     assert [shunt.b_mvar for shunt in document.shunts] == [pytest.approx(5.0)]

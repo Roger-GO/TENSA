@@ -191,6 +191,11 @@ class _Ratings:
         return {name: value for name, value in found.items() if value is not None}
 
 
+def ratings_of(document: CaseDocument, record: DeviceRecord) -> dict[str, Any]:
+    """The ratings of what ``record`` is connected to, for the ones it gives none of its own."""
+    return _Ratings(document).of(record)
+
+
 def build_system(
     document: CaseDocument,
     handles: Mapping[str, tuple[str, int | str]] | None = None,
@@ -365,5 +370,6 @@ __all__ = [
     "build_system",
     "device_records",
     "event_devices_of",
+    "ratings_of",
     "with_the_rest",
 ]

@@ -274,9 +274,21 @@ function _set_aim!(pm, aim::String, request)
     return nothing
 end
 
+# Free the reactive output of each unit from the limits the case does not give.
+function _open_limits!(pm, request)
+    haskey(PM.var(pm), :qg) || return nothing
+    for (index, limit) in request["open"]
+        index in PM.ids(pm, :gen) || continue
+        output = PM.var(pm, :qg, index)
+        limit == "qmin" ? JuMP.delete_lower_bound(output) : JuMP.delete_upper_bound(output)
+    end
+    return nothing
+end
+
 function _solve_aim(request)
     aim, formulation = request["aim"], request["formulation"]
     pm = PM.instantiate_model(request["data"], _MODELS[formulation], PM.build_opf)
+    _open_limits!(pm, request)
     _set_aim!(pm, aim, request)
     # With the DC equations these two are linear programs.
     linear = formulation == "dc" && (aim == "loading" || (aim == "cost" && request["linear_cost"]))
@@ -406,11 +418,17 @@ own solution per unit, or null where there is none.
 """
 function solve_json(request::AbstractString)::String
     asked = JSON3.read(request, Dict{String, Any})
-    # A reactive limit the case does not give is null in JSON, and none here. A list
-    # of JSON has no type, and PowerModels asks for one of numbers.
+    # A list of JSON has no type, and PowerModels asks for one of numbers. A reactive limit
+    # the case does not give is null: PowerModels wants a number to build with, and
+    # `_open_limits!` takes the bound away again.
+    asked["open"] = Tuple{Int, String}[]
     for gen in values(asked["data"]["gen"])
-        gen["qmin"] === nothing && (gen["qmin"] = -Inf)
-        gen["qmax"] === nothing && (gen["qmax"] = Inf)
+        for limit in ("qmin", "qmax")
+            if gen[limit] === nothing
+                push!(asked["open"], (gen["index"], limit))
+                gen[limit] = 0.0
+            end
+        end
         gen["cost"] = Float64.(gen["cost"])
     end
     answer = Logging.with_logger(Logging.NullLogger()) do

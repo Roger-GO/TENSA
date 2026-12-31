@@ -19,7 +19,7 @@ from uuid import uuid4
 from tensa.api.analysis_runs import load_side_case
 from tensa.core.layout import carry_layout_sidecar
 from tensa.core.session import SessionManager
-from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree
+from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree, write_owner_marker
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.doc_raw import RAW_HOLDS_NO, beyond_the_network
 from tensa.engines.exchange import held_case_of
@@ -60,7 +60,8 @@ async def export_case(
     Answers the files written, which leaves the ``.dyr`` out for a case with no dynamic
     model, and what they do not hold of the case.
     """
-    scratch = workspace / SESSIONS_DIRNAME / session_id / f"export-{uuid4().hex}"
+    session_root = workspace / SESSIONS_DIRNAME / session_id
+    scratch = session_root / f"export-{uuid4().hex}"
     try:
         exchange: dict[str, Any] = await manager.invoke(
             session_id, "export_exchange", {}, timeout=EXPORT_TIMEOUT
@@ -70,6 +71,8 @@ async def export_case(
             raise FileExistsError(
                 f"{targets[0].name} is the case that is open; an export is a copy under another name"
             )
+        scratch.mkdir(parents=True)
+        write_owner_marker(session_root)
         made, notes = await _write(manager, session_id, fmt, exchange, scratch)
         put_in_place(list(zip(made, targets, strict=False)))
         if fmt.format in ("tensa", "xlsx", "andes-json", "psse"):

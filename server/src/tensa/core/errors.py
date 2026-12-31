@@ -483,6 +483,10 @@ class SiennaError(AndesAppError):
         self.stage = stage
 
 
+class PowerModelsError(SiennaError):
+    """The same of a study pandapower's engine solves with PowerModels in Julia."""
+
+
 class WorkerDiedError(AndesAppError):
     """Raised when a session's worker subprocess dies mid-RPC — the parent
     detects this as a torn IPC pipe (``EOFError`` / ``BrokenPipeError`` /

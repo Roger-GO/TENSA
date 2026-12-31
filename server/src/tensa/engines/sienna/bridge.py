@@ -192,6 +192,8 @@ class JuliaHost:
     engine = "sienna"
     #: The first module's name in Julia.
     module = "TensaSienna"
+    #: What a refusal of the Julia side is raised as.
+    refusal: type[SiennaError] = SiennaError
 
     def __init__(self, scrub: Callable[[str], str] | None = None) -> None:
         self._scrub: Callable[[str], str] = PathScrubber() if scrub is None else scrub
@@ -351,7 +353,7 @@ class JuliaHost:
                 if first.startswith(prefix):
                     first = first[len(prefix) :]
                     break
-            raise SiennaError(first) from exc
+            raise self.refusal(first) from exc
 
 
 class JuliaBridge(JuliaHost):

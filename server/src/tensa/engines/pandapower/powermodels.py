@@ -26,7 +26,7 @@ from typing import Any
 
 import numpy as np
 
-from tensa.core.errors import ElementValidationError
+from tensa.core.errors import ElementValidationError, PowerModelsError
 from tensa.engines.angle_limits import angle_limits
 from tensa.engines.case_doc import GeneratorRecord
 from tensa.engines.costs import convex_polynomial, convex_segments, dispatch_cost
@@ -48,6 +48,7 @@ class PowerModelsBridge(JuliaHost):
 
     engine = "pandapower"
     module = "TensaPowerModels"
+    refusal = PowerModelsError
 
     def _module_path(self) -> Path:
         return environment.powermodels_module_path()

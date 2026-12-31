@@ -26,6 +26,8 @@ from tensa.engines.case_doc import (
     ShuntRecord,
     TransformerRecord,
 )
+from tensa.engines.keys import named
+from tensa.engines.language.holding import holding
 from tensa.engines.routines import BRANCH, ElementKind, Option, routine
 
 Row = dict[str, Any]
@@ -51,11 +53,30 @@ class _Case:
     def __init__(self, document: CaseDocument) -> None:
         self.document = document
         self.bus = {bus.number: bus for bus in document.buses}
-        self.held = {unit.bus for unit in document.generators if unit.in_service}
+        volts = holding(document).volts
+        self.held = {unit.bus for unit in document.generators if unit.key in volts}
+        self._near: dict[int, list[tuple[str, int]]] = {}
+        for branch in (*document.lines, *document.transformers):
+            if branch.in_service:
+                self._near.setdefault(branch.from_bus, []).append((branch.key, branch.to_bus))
+                self._near.setdefault(branch.to_bus, []).append((branch.key, branch.from_bus))
 
     def kv(self, number: int) -> float | None:
         bus = self.bus.get(number)
         return bus.vn_kv if bus is not None and bus.vn_kv else None
+
+    def fed_without(self, number: int, branch: str) -> bool:
+        """Whether a unit that holds a voltage reaches the bus with the branch open."""
+        seen, ahead = {number}, [number]
+        while ahead:
+            at = ahead.pop()
+            if at in self.held:
+                return True
+            for key, other in self._near.get(at, ()):
+                if key != branch and other not in seen:
+                    seen.add(other)
+                    ahead.append(other)
+        return False
 
     def of_kind(self, kind: ElementKind) -> Sequence[_Record]:
         lists: dict[str, Sequence[_Record]] = {
@@ -99,14 +120,22 @@ def _named_relay(case: _Case, record: Any) -> Row:
 
 
 def _tap_changer(case: _Case, record: Any) -> Row:
-    """The side with no unit that holds its voltage; of two such sides the one of lower voltage.
+    """The side with no unit that holds its voltage; of two such sides the one that is fed through
+    the transformer, else the one of lower voltage.
 
-    The network of the higher voltage is the stiffer one: taps that are to hold it run to their
-    last position and take the voltage of the side with the loads along.
+    Taps hardly move the side the power comes from. The network of the higher voltage is the
+    stiffer one: taps that are to hold it run to their last position and take the voltage of the
+    side with the loads along.
     """
     sides = (record.to_bus, record.from_bus)
     free = [number for number in sides if number not in case.held] or sides[:1]
+    if len(free) == 2:
+        free = [number for number in free if not case.fed_without(number, record.key)] or free
     return {"key": record.key, "bus": case.bus[min(free, key=lambda n: case.kv(n) or 0.0)].key}
+
+
+def _holds_both_sides(case: _Case, record: Any) -> bool:
+    return {record.from_bus, record.to_bus} <= case.held
 
 
 def _length_km(case: _Case, record: Any) -> float | None:
@@ -168,6 +197,8 @@ class _Source:
     #: The column that a case can lack the data for, and what then has to be done.
     lacks: tuple[str, str] | None = None
     note: str = ""
+    #: An element the study can do nothing with, and why; it gets a row only when it is asked for.
+    useless: tuple[Callable[[_Case, Any], bool], str] | None = None
 
 
 _NO_RATING = "has no rating in the case, so its pick-up current has to be given"
@@ -182,7 +213,11 @@ _BY_ELEMENT: dict[tuple[str, str], _Source] = {
     ("harmonics", "sources"): _Source(("load",), _named_only),
     ("protection", "relays"): _Source(BRANCH, _relay, ("pickup_ka", _NO_RATING)),
     ("protection_sequence", "relays"): _Source(BRANCH, _named_relay, ("pickup_ka", _NO_RATING)),
-    ("tap_control", "controls"): _Source(("transformer",), _tap_changer),
+    ("tap_control", "controls"): _Source(
+        ("transformer",), _tap_changer, useless=(
+            _holds_both_sides, "left out, since units hold the voltage on both sides"
+        )
+    ),
     ("line_temperature", "lines"): _Source(
         ("line",), _conductor_of, ("length_km", _NO_LENGTH), _LENGTH_NOTE
     ),
@@ -245,17 +280,24 @@ def case_rows(
     source = _BY_ELEMENT.get((name, option_name))
     if source is None:
         raise ElementValidationError(f"the case has no rows to give for {option_name} of {name}")
-    rows = [_with_typical(option, source.row(case, record)) for record in _picked(case, source, keys)]
-    notes = [source.note] if source.note and rows else []
+    picked = _picked(case, source, keys)
+    notes = []
+    if source.useless is not None and keys is None:
+        useless, why = source.useless
+        if out := [record.key for record in picked if useless(case, record)]:
+            notes.append(f"{named(out)}: {why}.")
+            picked = [record for record in picked if record.key not in out]
+    rows = [_with_typical(option, source.row(case, record)) for record in picked]
+    if source.note and rows:
+        notes.append(source.note)
     if source.lacks is not None:
         column, what = source.lacks
-        named = [next(str(row[one.name]) for one in option.columns if one.kind == "key")
+        missing = [next(str(row[one.name]) for one in option.columns if one.kind == "key")
                  for row in rows if row[column] is None]
         if name in ("investments", "expansion"):
-            named = [str(row["name"]).removeprefix("beside ") for row in rows if row[column] is None]
-        if named:
-            more = f" and {len(named) - 5} more" if len(named) > 5 else ""
-            notes.append(f"{', '.join(named[:5])}{more} {what}.")
+            missing = [str(row["name"]).removeprefix("beside ") for row in rows if row[column] is None]
+        if missing:
+            notes.append(f"{named(missing)} {what}.")
     return CaseRows(rows, notes)
 
 

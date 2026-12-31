@@ -181,6 +181,9 @@ class _Reduction:
             ward_reduction_linear,
         )
 
+        # The first end of a branch of the equivalent is the bus the case names first.
+        order = {key: place for place, key in enumerate(self.keys.buses)}
+        boundary = sorted(boundary, key=order.__getitem__)
         ybus = (
             compile_numerical_circuit_at(self.grid, scn_idx=0, t_idx=None)
             .get_admittance_matrices()

@@ -70,6 +70,26 @@ def test_least_losses_with_the_dc_loss_equations() -> None:
 
 
 @pytest.mark.parametrize("formulation", ["dc", "dc_losses", *_AC, "lpac", "soc", "qc"])
+@pytest.mark.parametrize("missing", ["q_min_mvar", "q_max_mvar"])
+def test_a_reactive_limit_the_case_does_not_give_is_none(formulation: str, missing: str) -> None:
+    # The load takes 60 MVAr and unit 2 may give or take 10, so unit 1 has to do the rest.
+    def answer(**limits: Any) -> dict[str, Any]:
+        given = two_units(r_pu=0.01)
+        given["loads"][0]["q_mvar"] = 60.0 if missing == "q_max_mvar" else -60.0
+        first, second = given["generators"]
+        first.update(limits)
+        second.update({"q_min_mvar": -10.0, "q_max_mvar": 10.0})
+        return study(open_case(given), "opf_aims", aim="losses", formulation=formulation)
+
+    free, wide = answer(**{missing: None}), answer(**{missing: -9000.0 if missing == "q_min_mvar" else 9000.0})
+    assert free["converged"] and wide["converged"], free
+    assert free["summary"]["objective"] == pytest.approx(wide["summary"]["objective"], abs=1e-4)
+    if formulation in _AC:
+        given = table(free, "generators")["gen:1-1"]["q_mvar"]
+        assert abs(given) > 45.0 and (given > 0) == (missing == "q_max_mvar")
+
+
+@pytest.mark.parametrize("formulation", ["dc", "dc_losses", *_AC, "lpac", "soc", "qc"])
 def test_least_loading_is_the_flow_nothing_else_can_carry(formulation: str) -> None:
     # A lossless line rated 50 MVA. Unit 2 can give 20 of the 100 MW, so 80 MW come over the
     # line however it is dispatched: 160 %, past the rating, which is the aim and no limit.
