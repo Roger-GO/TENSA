@@ -30,6 +30,8 @@ from tensa.core.wrapper.eig import (
     _settle_zero,
     _zero_tolerance,
 )
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.held import open_case
 
 pytestmark = pytest.mark.unit
 
@@ -82,13 +84,17 @@ def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
         PFlow=SimpleNamespace(converged=True),
         TDS=SimpleNamespace(initialized=False),
         EIG=_Routine(run=lambda: True, mu=mu, **eig),
-        dae=SimpleNamespace(x_name=[f"x{i}" for i in range(len(mu))]),
+        dae=SimpleNamespace(t=0.0, x_name=[f"x{i}" for i in range(len(mu))]),
+        PQ=SimpleNamespace(config=SimpleNamespace()),
+        ZIP=SimpleNamespace(n=0),
     )
 
 
 def _result(system: SimpleNamespace) -> EigResult:
     """``run_eig`` over a stand-in: its power flow is solved, so none is run."""
     wrapper = Wrapper()
+    # A case is open, which has no loads.
+    wrapper._held = open_case(CaseDocument(name="made up", base_mva=100.0), {})
     wrapper._ss = system  # type: ignore[assignment]
     wrapper.run_pflow = lambda *_, **__: SimpleNamespace(converged=True)  # type: ignore[assignment,method-assign,return-value]
     return wrapper.run_eig()

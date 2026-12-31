@@ -73,7 +73,7 @@ class VeraGridState:
         self.notes = notes if self.joined is None else [*notes, *self.joined.notes]
         return grid, keys
 
-    def run_eig(self, *, load_model: str) -> dict[str, Any]:
+    def run_eig(self, *, load_model: str | None) -> dict[str, Any]:
         """Linearise a fresh grid, leaving the steady-state grid untouched."""
         rms = import_module("tensa.engines.veragrid.rms")
 
@@ -89,7 +89,7 @@ class VeraGridState:
         t_end: float,
         step: float,
         disturbances: list[dict[str, Any]],
-        load_model: str,
+        load_model: str | None,
         abort_event: Any = None,
     ) -> dict[str, Any]:
         """Integrate a fresh grid so its events cannot affect a later study."""

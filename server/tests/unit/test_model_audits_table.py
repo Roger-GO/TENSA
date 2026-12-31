@@ -151,11 +151,13 @@ def test_the_differ_rows(audits: Any) -> None:
 #: the second input of an ESST1A, or one with a second filter alone. ``test_known_differences.py``
 #: reproduces both on a case of its own.
 _SHOWN_ELSEWHERE = {"esst1a-stabiliser-input", "ieeest-second-filter"}
+#: Those with VeraGrid, which the audits do not run: ``test_known_differences_veragrid.py``.
+_WITH_VERAGRID = {"regca1-lvpl-lag", "reecb1-measured-voltage"}
 
 
 def test_every_register_entry_has_its_audit_row(audits: Any) -> None:
     expects = {audit.expect for audit in audits.AUDITS}
-    for entry_id in _register_ids() - _SHOWN_ELSEWHERE:
+    for entry_id in _register_ids() - _SHOWN_ELSEWHERE - _WITH_VERAGRID:
         assert f"differ:{entry_id}" in expects, entry_id
 
 

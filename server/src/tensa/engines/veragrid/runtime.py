@@ -120,7 +120,7 @@ def _handle_network_matrix(state: VeraGridState, args: dict[str, Any]) -> Any:
 
 
 def _handle_run_eig(state: VeraGridState, args: dict[str, Any]) -> Any:
-    return state.run_eig(load_model=str(args.get("load_model") or "impedance"))
+    return state.run_eig(load_model=args.get("load_model"))
 
 
 def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any) -> Any:
@@ -133,7 +133,7 @@ def _handle_run_tds(state: VeraGridState, args: dict[str, Any], abort_event: Any
         t_end=float(t_end),
         step=float(step),
         disturbances=list(disturbances or []),
-        load_model=str(args.get("load_model") or "impedance"),
+        load_model=args.get("load_model"),
         abort_event=abort_event,
     )
 

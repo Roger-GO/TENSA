@@ -222,7 +222,7 @@ def test_generators_in_mw(wrapper: Wrapper) -> None:
     assert [record.bus for record in document.generators] == [1, 2, 3, 4]
 
 
-def test_loads_are_constant_power(wrapper: Wrapper) -> None:
+def test_a_load_whose_file_says_nothing_of_the_voltage_has_no_shares(wrapper: Wrapper) -> None:
     document = wrapper.case_document()
     assert len(document.loads) == 2
     by_key = {record.key: record for record in document.loads}
@@ -230,10 +230,7 @@ def test_loads_are_constant_power(wrapper: Wrapper) -> None:
     # kundur.raw: the load of id 2 at bus 7, P 1159 MW, Q -73.5 MVAr.
     assert load.p_mw == pytest.approx(1159.0)
     assert load.q_mvar == pytest.approx(-73.5)
-    # ANDES's PQ is constant power in the file: [0, 0, 1] for both.
-    assert load.zip is not None
-    assert load.zip.p == [0.0, 0.0, 1.0]
-    assert load.zip.q == [0.0, 0.0, 1.0]
+    assert load.zip is None
 
 
 def test_dynamics_records_and_note(wrapper: Wrapper) -> None:

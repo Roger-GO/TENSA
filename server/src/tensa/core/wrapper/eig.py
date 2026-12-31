@@ -36,7 +36,7 @@ from tensa.core.errors import (
 )
 from tensa.core.pflow_options import pflow_options_applied
 from tensa.core.wrapper.base import WrapperBase, _sanitize_message, set_up
-from tensa.core.wrapper.load_model import check_load_model, set_load_model
+from tensa.core.wrapper.load_model import check_load_model, notes_on_loads, set_load_model
 from tensa.core.wrapper.pflow import solve_pflow
 from tensa.engines.andes.references import device_position
 from tensa.engines.andes.stand_ins import STAND_INS
@@ -118,6 +118,7 @@ class EigMixin(WrapperBase):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
+            notes=notes_on_loads(ss, self.held.document),
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:

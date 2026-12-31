@@ -49,6 +49,6 @@ def test_a_run_has_the_loads_it_asked_for_and_not_those_of_the_one_before() -> N
     assert wrapper._require_loaded().PQ.config.p2p == own
 
 
-def test_a_model_the_loads_have_no_parts_for_is_refused() -> None:
-    with pytest.raises(TdsRequestError, match="'impedance' and 'power'"):
-        _wrapper().run_eig(load_model="as-case")
+def test_a_model_there_is_none_of_is_refused() -> None:
+    with pytest.raises(TdsRequestError, match="unknown load_model 'zip'"):
+        _wrapper().run_eig(load_model="zip")

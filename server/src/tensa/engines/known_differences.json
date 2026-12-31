@@ -80,5 +80,26 @@
     "small_signal": true,
     "evidence": "Kundur's Example 12.6 with ESST1A and IEEEST on each machine, A1 and A3 at 0.01 s and A2 and A4 at 0: the modes of ANDES are those with A3 at 0. With A2 and A4 at 0.0001 s2, which switch the filter on, the engines agree to four digits.",
     "check": "server/tests/integration/test_known_differences.py::test_ieeest_second_filter"
+  },
+  {
+    "id": "regca1-lvpl-lag",
+    "model": "REGCA1",
+    "engines": ["andes", "veragrid"],
+    "when": "Lvplsw is 1",
+    "summary": "The low voltage logic (LVPL) is the upper limit of the lag of the active current, and the current of ANDES keeps to it at once; VeraGrid limits the order that goes into the lag, so its current follows the limit with the delay Tg.",
+    "effect": "While the filtered voltage comes back after a dip, VeraGrid gives less active current. On a 40 MVA unit whose bus a fault takes to 0.32 p.u. the voltages are up to 0.0032 p.u. and the angles up to 0.0034 rad apart, and 0.0007 p.u. and 0.0002 rad with Lvplsw 0.",
+    "small_signal": false,
+    "evidence": "A four-bus system with REGCA1 and REECB1 on one unit and a fault, with the voltage of the REECB1 measured without delay: with Lvplsw 0 the voltages of the engines are more than three times closer than with Lvplsw 1, and the angles more than ten times.",
+    "check": "server/tests/integration/test_known_differences_veragrid.py::test_regca1_lvpl_lag"
+  },
+  {
+    "id": "reecb1-measured-voltage",
+    "model": "REECB1",
+    "engines": ["andes", "veragrid"],
+    "summary": "The control divides its power orders by the voltage to get currents; VeraGrid divides by the measured voltage, behind the lag Trv, as the published model does, and ANDES by the voltage itself.",
+    "effect": "The current of ANDES answers a change of the voltage a time Trv earlier. With Trv 0.02 s the voltage at a 40 MVA unit is up to 0.0017 p.u. apart in and after a fault that takes its bus to 0.79 p.u.",
+    "small_signal": true,
+    "evidence": "The same system with Lvplsw 0: with Trv 0.001 s the engines are 0.0001 p.u. apart.",
+    "check": "server/tests/integration/test_known_differences_veragrid.py::test_reecb1_measured_voltage"
   }
 ]

@@ -267,7 +267,8 @@ def fidelity_entries(
 
 
 def difference_entry(difference_id: str, key: str) -> dict[str, Any]:
-    """The fidelity entry of a device whose data make a difference that has a ``when``."""
+    """The fidelity entry of a device that has a difference, for one its data make and for an
+    engine that reports no state of each model."""
     known = next(entry for entry in KNOWN_DIFFERENCES if entry.id == difference_id)
     return {
         "key": key,

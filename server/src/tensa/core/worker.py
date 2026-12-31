@@ -906,7 +906,7 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     into ``{real, imag}`` pairs, damping ratios, frequencies, mode
     count, state names, ``tds_initialized`` flag).
 
-    ``load_model`` says what the loads are in it (``impedance`` or ``power``).
+    ``load_model`` says what the loads are in it (``impedance``, ``power`` or ``as-case``).
     """
     return _serialize_dataclass(
         wrapper.run_eig(load_model=args.get("load_model"), pflow=_starts_from(args))

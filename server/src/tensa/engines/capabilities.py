@@ -86,7 +86,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "pflow": {"methods": _pflow_methods(name), "fields": list(_PFLOW_FIELDS[name])}
         }
         if "tds" in routines:
-            loads = {"load_model": ["impedance", "power"]}
+            loads = {"load_model": ["impedance", "power", "as-case"]}
             # It solves the power flow both start from by itself, without settings.
             options["eig"] = {"options": loads, "fields": []}
             # A run answers when it has ended, and takes a fixed step and nothing of a solver.
@@ -187,12 +187,15 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                 "methods": list(METHODS),
                 "fields": list(_PFLOW_FIELDS[name]),
             },
-            "eig": {"options": {"load_model": ["impedance", "power"]}, "fields": ["pflow"]},
+            "eig": {
+                "options": {"load_model": ["impedance", "power", "as-case"]},
+                "fields": ["pflow"],
+            },
             "cpf": {"fields": ["pflow"]},
             "se": {"fields": ["pflow"]},
             "tds": {
                 "streaming": True,
-                "options": {"load_model": ["impedance", "power"]},
+                "options": {"load_model": ["impedance", "power", "as-case"]},
                 "fields": list(_ANDES_TDS_FIELDS),
             },
         },

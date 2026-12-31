@@ -445,18 +445,41 @@ _loads(sys) = sort(
     by = l -> (_bus_number(l), PSY.get_name(l)),
 )
 
-# What the load model does to the loads of `sys`: the count it converts and
-# the loads it leaves, with why. Changes nothing.
+# The shares of constant impedance, current and power the case gives a load, as (p, q), or
+# nothing where it says none. A load of TENSA's says so in its ext, since a StandardLoad with
+# nothing but a constant power is how one with no shares stands in the System, and a power of
+# zero has no parts to read them off. For a load of another System the parts are all there is:
+# with nothing but a constant power it says nothing of the voltage.
+function _shares(l)
+    l isa PSY.StandardLoad || return nothing
+    tensa = get(PSY.get_ext(l), "tensa", nothing)
+    held = tensa isa AbstractDict ? get(tensa, "held", nothing) : nothing
+    if held isa AbstractDict && haskey(held, "zip")
+        given = first(held["zip"])
+        given === nothing && return nothing
+        return (p = Float64.(collect(given["p"])), q = Float64.(collect(given["q"])))
+    end
+    p = [PSY.get_impedance_active_power(l), PSY.get_current_active_power(l), PSY.get_constant_active_power(l)]
+    q = [PSY.get_impedance_reactive_power(l), PSY.get_current_reactive_power(l), PSY.get_constant_reactive_power(l)]
+    tensa isa AbstractDict || any(!iszero, (p[1], p[2], q[1], q[2])) || return nothing
+    share(parts) = iszero(sum(parts)) ? [0.0, 0.0, 1.0] : parts ./ sum(parts)
+    return (p = share(p), q = share(q))
+end
+
+# What the load model does to the loads of `sys`: the count it makes one of its
+# laws and the loads with a model of their own, with why. As the case has them, a load
+# follows its shares and one without any is a constant impedance. Changes nothing.
 function _load_plan(sys, load_model)
     left = Any[]
     converted = 0
-    load_model == "as-case" && return (converted = 0, left = left)
     for l in _loads(sys)
         a = _load_action(l)
         if a === :convert
-            converted += 1
+            converted += load_model != "as-case" || _shares(l) === nothing
         else
-            push!(left, (name = PSY.get_name(l), bus = _bus_number(l), reason = a))
+            tensa = get(PSY.get_ext(l), "tensa", nothing)
+            key = tensa isa AbstractDict ? get(tensa, "key", nothing) : nothing
+            push!(left, (name = PSY.get_name(l), bus = _bus_number(l), key = key, reason = a))
         end
     end
     return (converted = converted, left = left)
@@ -468,17 +491,24 @@ end
 # PowerFlows and to PSID, while a StandardLoad's impedance part does not
 # (PowerFlows 0.16 reads it as power at 1.0 pu, PSID 0.16 as power at the
 # solved voltage). "power": every load draws its solved power as constant
-# power. "as-case": the loads are left as read.
+# power. "as-case": a load with shares keeps them, its current and impedance
+# parts put at the solved voltage for the same reason, and one with none
+# becomes the FixedAdmittance.
 function _apply_load_model!(sys, load_model)
     plan = _load_plan(sys, load_model)
-    load_model == "as-case" && return plan
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
         for l in _loads(sys)
             _load_action(l) === :convert || continue
             bus = PSY.get_bus(l)
             v0 = PSY.get_magnitude(bus)
             p, q = TS._load_pq(l, v0)
-            if load_model == "impedance"
+            shared = load_model == "as-case" && _shares(l) !== nothing
+            if shared
+                PSY.set_current_active_power!(l, PSY.get_current_active_power(l) * v0)
+                PSY.set_current_reactive_power!(l, PSY.get_current_reactive_power(l) * v0)
+                PSY.set_impedance_active_power!(l, PSY.get_impedance_active_power(l) * v0^2)
+                PSY.set_impedance_reactive_power!(l, PSY.get_impedance_reactive_power(l) * v0^2)
+            elseif load_model != "power"
                 # S = V^2 conj(Y): G = P / V^2, B = -Q / V^2.
                 PSY.add_component!(
                     sys,
@@ -498,7 +528,7 @@ function _apply_load_model!(sys, load_model)
     return plan
 end
 
-# The FixedAdmittance the load model "impedance" makes of a load.
+# The FixedAdmittance a load that is a constant impedance becomes.
 _converted_name(l) = "tensa-zload-" * PSY.get_name(l)
 
 # Make a load draw (p, q) per unit on the system base as constant power.
@@ -905,14 +935,14 @@ end
 # ---------------------------------------------------------------------------
 
 """
-    dyn_plan_json(s; load_model = "impedance") -> String
+    dyn_plan_json(s; load_model = "as-case") -> String
 
 What a dynamic run of this session is made of, without building anything:
 whether it can run (and why not), the machines with PSID's state names in
 PSID's order (`PSY.get_states`), the generators in service without a dynamic
 model, what the load model converts, and the column plan of a run.
 """
-function dyn_plan_json(s::TS.Session; load_model = "impedance")::String
+function dyn_plan_json(s::TS.Session; load_model = "as-case")::String
     return _guard(s) do
         bad = _check_load_model(load_model)
         bad === nothing || return _fail(s, "arguments", bad, Any[])
@@ -975,7 +1005,7 @@ function _reduced_state_names(sys, sm)
 end
 
 """
-    eig_json(s; load_model = "impedance", matrix_file = nothing) -> String
+    eig_json(s; load_model = "as-case", matrix_file = nothing) -> String
 
 Small-signal analysis at the solved operating point: PSID's
 `Simulation(ResidualModel, copy, sim_dir, (0.0, 1.0))`, then
@@ -984,7 +1014,7 @@ the rows of the reduced state matrix. With `matrix_file` (a path inside the
 session's scratch folder) that matrix is written there as raw Float64 in
 column-major order.
 """
-function eig_json(s::TS.Session; load_model = "impedance", matrix_file = nothing)::String
+function eig_json(s::TS.Session; load_model = "as-case", matrix_file = nothing)::String
     return _guard(s) do
         notes = Any[]
         bad = _check_load_model(load_model)
@@ -1057,7 +1087,7 @@ end
 # ---------------------------------------------------------------------------
 
 """
-    tds_init_json(s; load_model = "impedance") -> String
+    tds_init_json(s; load_model = "as-case") -> String
 
 Build the simulation of a run and report its initialisation without stepping
 (PSID's `read_initial_conditions`): every device state with its initial value
@@ -1065,7 +1095,7 @@ in the order of PSID's state vector, and every bus voltage. `n_states` is the
 length of that vector (bus voltage parts included). `initialized` is false,
 with PSID's reason in `notes` and `error`, when PSID found no steady state.
 """
-function tds_init_json(s::TS.Session; load_model = "impedance")::String
+function tds_init_json(s::TS.Session; load_model = "as-case")::String
     return _guard(s) do
         notes = Any[]
         bad = _check_load_model(load_model)
@@ -1535,21 +1565,24 @@ end
 
 # The parts of a quantity that is to sum to `total`: the parts it starts with
 # in proportion, so the load keeps its dependence on voltage. A quantity that
-# starts at zero has no proportions, and goes into the part `into`.
+# starts at zero has no proportions, and is divided as `into` says.
 function _scaled_parts(parts, total, into)
     old = sum(parts)
     abs(old) > 1e-9 * max(1.0, sum(abs, parts)) && return parts .* (total / old)
-    out = copy(parts)
-    out[into] += total - old
-    return out
+    return parts .+ (total - old) .* into
 end
 
-# The part a quantity that starts at zero goes into: that of the load model,
-# or for a load as the case has it the largest part of its other quantity.
-function _part_for(load_model, other)
-    load_model == "impedance" && return 3
-    load_model == "power" && return 1
-    return all(iszero, other) ? 1 : argmax(abs.(other))
+# How a quantity that starts at zero is divided over the parts, as (p, q): by the law of the load
+# model, and as the case has it by its shares, at the voltage the run starts from.
+function _parts_from_zero(l, load_model)
+    shares = load_model == "as-case" ? _shares(l) : nothing
+    if shares === nothing
+        law = load_model == "power" ? [1.0, 0.0, 0.0] : [0.0, 0.0, 1.0]
+        return (p = law, q = law)
+    end
+    v0 = PSY.get_magnitude(PSY.get_bus(l))
+    at_v0((z, i, s)) = [s, i * v0, z * v0^2] ./ (s + i * v0 + z * v0^2)
+    return (p = at_v0(shares.p), q = at_v0(shares.q))
 end
 
 # The change of a load's parts goes onto the ZIP load PSID holds at its bus,
@@ -1566,9 +1599,10 @@ function _resolve_load_steps!(events, sys, load_model)
         l = e.entry.load
         start = get!(() -> _load_parts(sys, l), first_parts, l)
         was = get(at, l, start)
+        into = _parts_from_zero(l, load_model)
         wanted(old, value) = e.entry.change(sum(old) * base, value) / base
-        p = e.entry.p === nothing ? was.p : _scaled_parts(start.p, wanted(was.p, e.entry.p), _part_for(load_model, start.q))
-        q = e.entry.q === nothing ? was.q : _scaled_parts(start.q, wanted(was.q, e.entry.q), _part_for(load_model, start.p))
+        p = e.entry.p === nothing ? was.p : _scaled_parts(start.p, wanted(was.p, e.entry.p), into.p)
+        q = e.entry.q === nothing ? was.q : _scaled_parts(start.q, wanted(was.q, e.entry.q), into.q)
         all(isfinite, p) && all(isfinite, q) ||
             return "entry $(e.entry.index) (load_step): the new power of $(PSY.get_name(l)) would not be a number"
         at[l] = (p = p, q = q)
@@ -1795,7 +1829,7 @@ end
 
 """
     tds_run_json(s; tf, step = nothing, disturbances = nothing,
-                 load_model = "impedance", ext = nothing, on_step = nothing) -> String
+                 load_model = "as-case", ext = nothing, on_step = nothing) -> String
 
 A time-domain run from 0 to `tf` seconds with IDA on PSID's ResidualModel,
 with `step` as the largest step (default 1/30 s). The rows are the solver's
@@ -1816,7 +1850,7 @@ function tds_run_json(
     tf = nothing,
     step = nothing,
     disturbances = nothing,
-    load_model = "impedance",
+    load_model = "as-case",
     ext = nothing,
     on_step = nothing,
     results_hook = nothing,

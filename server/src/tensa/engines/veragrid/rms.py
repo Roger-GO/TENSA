@@ -29,6 +29,7 @@ from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
+from tensa.engines.veragrid.rms_loads import attach_loads
 from tensa.engines.veragrid.rms_solver import prepared, shared_parts
 from tensa.engines.veragrid.rotor import rotor_of
 from tensa.engines.veragrid.static import case_angles, give_units_their_share, newton_options
@@ -42,26 +43,18 @@ _CLEARING_DT = 1e-6
 _INFINITE = 1.0e9
 
 
-def attach_rms(grid: Any, load_model: str) -> list[str]:
-    """Attach every RMS model VeraGrid needs and return what was changed.
+def attach_rms(
+    grid: Any, keys: KeyMap, document: CaseDocument, load_model: str | None
+) -> list[str]:
+    """Attach every RMS model VeraGrid needs and return what the loads are.
 
     Buses without models are initialised before
     the branch, load and shunt templates are attached; omitting any of these
     steps can produce plausible but incorrect dynamics without an exception.
     """
-    if load_model not in ("impedance", "power"):
-        raise AndesAppError(
-            f"unknown load_model {load_model!r}; expected 'impedance' or 'power'"
-        )
-
-    from VeraGridEngine.enumerations import VoltageDependentPowerModel
-    from VeraGridEngine.Templates.default_load_rms_template import get_load_rms_template
     from VeraGridEngine.Templates.Rms.buses.bus_rms_template import initialize_bus_rms
     from VeraGridEngine.Templates.Rms.buses.shunt_template import ShuntLoadBuild
     from VeraGridEngine.Templates.Rms.line.line_rms_template import get_line_rms_template
-    from VeraGridEngine.Templates.Rms.load_characteristics.load_rms_template import (
-        get_voltage_dependent_power_rms_template,
-    )
     from VeraGridEngine.Templates.Rms.transformers.transformer_rms_template import (
         get_transformer2w_rms,
     )
@@ -75,26 +68,10 @@ def attach_rms(grid: Any, load_model: str) -> list[str]:
         set_rms_model(line, get_line_rms_template(factory).block, factory)
     for transformer in grid.transformers2w:
         set_rms_model(transformer, get_transformer2w_rms(factory).block, factory)
-    for load in grid.get_loads():
-        if not load.rms_model.empty():
-            continue  # A motor or a composite load of the case.
-        # The voltage-dependent template has a constant-current and a constant-impedance
-        # law only; constant power is VeraGrid's plain load template.
-        template = (
-            get_voltage_dependent_power_rms_template(
-                factory, VoltageDependentPowerModel.ConstantImpedance
-            )
-            if load_model == "impedance"
-            else get_load_rms_template(factory)
-        )
-        set_rms_model(load, template.block, factory)
+    notes = attach_loads(grid, keys, document, load_model)
     for shunt in grid.get_shunts():
         set_rms_model(shunt, ShuntLoadBuild(factory).block, factory)
-
-    model_name = "ConstantImpedance" if load_model == "impedance" else "ConstantPower"
-    return [
-        f"Loads use VeraGrid's {model_name} RMS model.",
-    ]
+    return notes
 
 
 def _machine_model(generator: Any) -> str:
@@ -247,7 +224,7 @@ def _solved_power_flow(grid: Any, keys: KeyMap, document: CaseDocument) -> Any:
 
 
 def run_eig(
-    grid: Any, keys: KeyMap, *, document: CaseDocument, load_model: str
+    grid: Any, keys: KeyMap, *, document: CaseDocument, load_model: str | None
 ) -> dict[str, Any]:
     """Linearise the attached RMS system and serialise TENSA's ``EigResult``.
 
@@ -265,7 +242,7 @@ def run_eig(
 
     notes = _drop_apart(grid, keys)
     _check_machines(keys)
-    notes += attach_rms(grid, load_model)
+    notes += attach_rms(grid, keys, document, load_model)
     pf_results = _solved_power_flow(grid, keys, document)
     driver: Any = None
     try:
@@ -310,7 +287,7 @@ def run_eig(
         "state_count": len(names),
         "participation_factors": factors,
         "state_names": names,
-        "load_model": load_model,
+        "load_model": load_model or "as-case",
         "notes": notes,
     }
 
@@ -687,7 +664,6 @@ def _add_disturbances(
     keys: KeyMap,
     document: CaseDocument,
     disturbances: list[dict[str, Any]],
-    load_model: str,
 ) -> list[str]:
     """Translate study disturbances into VeraGrid's RMS events, and return notes.
 
@@ -735,8 +711,8 @@ def _add_disturbances(
             changes.append(_Change(opened + _CLEARING_DT, breaker, share, 0.0))
         elif kind == "load_step":
             # A load is an injection in VeraGrid's RMS models, so what it draws is negative.
-            names = ("P0", "Q0") if load_model == "impedance" else ("Pl0", "Ql0")
-            for name, field in zip(names, ("p_mw", "q_mvar"), strict=True):
+            # The powers are those at the voltage the run starts from, whatever the shares.
+            for name, field in (("P0", "p_mw"), ("Q0", "q_mvar")):
                 parameter = _named_parameter(device, kind, target, name)
                 slope = -1.0 / float(grid.Sbase)
                 changes.append(
@@ -912,7 +888,7 @@ def run_tds(
     t_end: float,
     step: float,
     disturbances: list[dict[str, Any]],
-    load_model: str,
+    load_model: str | None,
     abort_event: Any = None,
 ) -> dict[str, Any]:
     """Run a fixed-step trapezoidal RMS simulation and return neutral traces.
@@ -934,8 +910,8 @@ def run_tds(
         raise AndesAppError(f"step must be finite and positive, got {step!r}")
     notes = _drop_apart(grid, keys)
     _check_machines(keys)
-    notes += attach_rms(grid, load_model)
-    notes += _add_disturbances(grid, keys, document, disturbances, load_model)
+    notes += attach_rms(grid, keys, document, load_model)
+    notes += _add_disturbances(grid, keys, document, disturbances)
     rotors = {key: rotor_of(unit) for key, unit in keys.generators.items() if unit.active}
     still = [key for key, pair in rotors.items() if pair is None]
     if still:

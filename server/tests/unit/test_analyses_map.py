@@ -229,7 +229,7 @@ def test_dynamic_and_matrix_mappings() -> None:
         "run_tds",
         {"t_end": 0.5, "step": 0.01, "load_model": "power"},
     )
-    assert operation_args("andes", "eig", {}, {}, None)[1]["load_model"] == "impedance"
+    assert operation_args("andes", "eig", {}, {}, None)[1]["load_model"] is None
     assert operation_args("veragrid", "matrices", {"kind": "lodf"}, {}, None) == (
         "network_matrix",
         {"kind": "lodf"},
