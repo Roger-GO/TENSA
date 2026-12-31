@@ -228,7 +228,7 @@ def test_run_tds_passes_ext_to_bridge() -> None:
         "dynamic_branches": [{"from": 7, "to": 8, "ckt": "1"}],
         "inverters": [{"bus": 2, "id": "1", "parameter_set": "gfl-omib"}],
     }
-    assert bridge.asked[-1]["load_model"] == "impedance"
+    assert bridge.asked[-1]["load_model"] == "as-case"
 
 
 def test_run_tds_without_ext_sends_none() -> None:

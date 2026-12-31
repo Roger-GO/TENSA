@@ -100,10 +100,10 @@ def _handle_run_pflow(state: SiennaState, args: dict[str, Any]) -> Any:
 
 
 def _handle_run_eig(state: SiennaState, args: dict[str, Any]) -> Any:
-    load_model = args.get("load_model")
-    result = state.run_eig(load_model=load_model if load_model is not None else "impedance")
+    load_model = args.get("load_model") or "as-case"
+    result = state.run_eig(load_model=load_model)
     payload = _serialize_dataclass(result)
-    payload["load_model"] = load_model if load_model is not None else "impedance"
+    payload["load_model"] = load_model
     payload["notes"] = list(state.eig_notes)
     return payload
 
@@ -141,7 +141,7 @@ def _sienna_tds_stream_plan(state: SiennaState, args: dict[str, Any]) -> TdsStre
     (``<quantity>|<key>``), fixed when the run starts, from the bridge's
     ``dyn_plan``; ``collect`` copies the row the Julia callback delivers.
     """
-    load_model = args.get("load_model") or "impedance"
+    load_model = args.get("load_model") or "as-case"
     system = state._system()  # noqa: SLF001 - the runtime is the state's own layer
     plan_answer = state._require_bridge().dyn_plan(system, load_model=load_model)  # noqa: SLF001
     if not plan_answer.get("ready", False):
@@ -198,7 +198,7 @@ def _handle_run_tds(
             state.run_tds(
                 tf=args["tf"],
                 h=args.get("h") if args.get("h") is not None else args.get("step"),
-                load_model=args.get("load_model") or "impedance",
+                load_model=args.get("load_model") or "as-case",
                 ext_sienna=ext,
                 abort_event=abort_event,
                 integrator=args.get("integrator"),
@@ -263,7 +263,7 @@ def _handle_run_tds(
             f"tf must be a finite number of seconds above 0, got {short_repr(tf_raw)}"
         )
     tf = float(tf_raw)
-    load_model = args.get("load_model") or "impedance"
+    load_model = args.get("load_model") or "as-case"
     if load_model not in _LOAD_MODELS:
         raise AndesAppError(
             f"unknown load_model {short_repr(load_model)}; expected 'impedance', "

@@ -243,14 +243,14 @@ def test_run_eig_handler_echoes_load_model_and_notes(state: SiennaState) -> None
     class _Double:
         eig_notes = (SIENNA_EIG_NOTE,)
 
-        def run_eig(self, load_model: str = "impedance") -> EigResult:
+        def run_eig(self, load_model: str = "as-case") -> EigResult:
             seen.append(load_model)
             return result
 
     double = _Double()
     payload = _HANDLERS["run_eig"](double, {})
-    assert seen == ["impedance"]
-    assert payload["load_model"] == "impedance"
+    assert seen == ["as-case"]
+    assert payload["load_model"] == "as-case"
     assert payload["notes"] == [SIENNA_EIG_NOTE]
     assert payload["mode_count"] == 1
     assert payload["eigenvalues"] == [{"real": -1.0, "imag": 2.0}]

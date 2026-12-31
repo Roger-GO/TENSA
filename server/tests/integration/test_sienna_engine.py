@@ -731,10 +731,13 @@ async def test_eig_against_andes(world: World) -> None:
     assert sienna["load_model"] == "impedance"
     assert sienna["notes"] == [
         "PSID's small-signal results are work in progress in validation, "
-        "by PSID's own documentation."
+        "by PSID's own documentation.",
+        "Every load is a constant impedance, as asked",
     ]
     assert andes["load_model"] is None
-    assert andes["notes"] == []
+    assert andes["notes"] == [
+        "The case does not say how its loads vary with the voltage, so each is a constant impedance"
+    ]
 
     def has_mode(result: dict[str, Any], frequency: float, damping: float) -> bool:
         return any(
@@ -773,13 +776,6 @@ async def test_eig_refusals(world: World) -> None:
 
     await _ok(_load(c, world.andes, "kundur.raw", ["kundur_full.dyr"]))
     await _ok(c.post(f"/api/sessions/{world.andes}/pflow", json={}))
-    resp = await c.post(f"/api/sessions/{world.andes}/eig", json={"load_model": "power"})
-    assert resp.status_code == 422, resp.text
-    assert (
-        "the ANDES engine converts loads to constant impedance for the "
-        "eigenvalue analysis; load_model power is not available with it"
-        in resp.json()["detail"]
-    )
     for sid in (world.sienna, world.andes):
         resp = await c.post(f"/api/sessions/{sid}/eig", json={"load_model": "bad"})
         assert resp.status_code == 422, resp.text

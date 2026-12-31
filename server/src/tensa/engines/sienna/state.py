@@ -45,6 +45,7 @@ from tensa.engines.costs import curve_in_pieces, output_before, running_before
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
 from tensa.engines.language.running import dead_buses
+from tensa.engines.load_shares import load_notes
 from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.series_names import build_name
 from tensa.engines.sienna.bridge import JuliaBridge
@@ -400,13 +401,18 @@ class SiennaState(SiennaCase):
             "where the run starts. These limits have no part in the dynamics"
         ]
 
+    def _load_notes(self, load_model: str, loads: Mapping[str, Any]) -> list[str]:
+        """What a result says of the loads, from what Julia did with them."""
+        own = {str(row["key"]) for row in loads.get("left") or [] if row.get("key") is not None}
+        return load_notes(self.held.document, load_model, own)
+
     # ---- run_eig ------------------------------------------------------------
 
-    def run_eig(self, load_model: str = "impedance") -> EigResult:
+    def run_eig(self, load_model: str = "as-case") -> EigResult:
         """Small-signal analysis at the solved operating point.
 
-        ``load_model`` is ``"impedance"`` (the default), ``"power"`` or
-        ``"as-case"`` (spec section 6.3); any other value raises
+        ``load_model`` is ``"as-case"``, which is what nothing asked is as well,
+        ``"impedance"`` or ``"power"`` (spec section 6.3); any other value raises
         :class:`EigComputationError`. Without a converged power flow in this
         session raises :class:`EigPrerequisiteError` with the message the ANDES
         engine uses. A failure the Julia side reports (``ok`` false) arrives as
@@ -485,6 +491,7 @@ class SiennaState(SiennaCase):
         self.eig_notes = [
             SIENNA_EIG_NOTE,
             *self._beyond_limits(),
+            *self._load_notes(load_model, loads),
             *(str(text) for text in answer.get("changed") or []),
         ]
         for text in self.eig_notes:
@@ -920,7 +927,7 @@ class SiennaState(SiennaCase):
         self,
         tf: float,
         h: float | None = None,
-        load_model: str = "impedance",
+        load_model: str = "as-case",
         ext_sienna: SiennaExtSpec | None = None,
         abort_event: Any = None,
         on_step: Any = None,
@@ -1109,6 +1116,7 @@ class SiennaState(SiennaCase):
                 variables.append({"name": build_name("angle_rel", key), "values": values})
         notes.append(_ROTOR_REL_NOTE)
         notes.extend(self._beyond_limits())
+        notes.extend(self._load_notes(load_model, answer.get("loads") or {}))
         notes.extend(str(text) for text in answer.get("changed") or [])
 
         post_payload: dict[str, Any] | None = None
@@ -1202,7 +1210,7 @@ class SiennaState(SiennaCase):
             )
         self._require_converged_pflow()
         system = self._system()
-        answer = self._require_bridge().tds_init(system, load_model="impedance")
+        answer = self._require_bridge().tds_init(system, load_model="as-case")
         initialized = bool(answer.get("initialized"))
         for note in answer.get("notes", []):
             if isinstance(note, str):

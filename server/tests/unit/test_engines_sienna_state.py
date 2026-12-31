@@ -123,7 +123,7 @@ class FakeBridge(StandInBridge):
     def eig(
         self,
         session: Any,
-        load_model: str = "impedance",
+        load_model: str = "as-case",
         matrix_file: Path | None = None,
     ) -> dict[str, Any]:
         self._note("eig", (session,), {"load_model": load_model, "matrix_file": matrix_file})
@@ -542,7 +542,7 @@ def test_run_eig_load_model(state: SiennaState, workspace: Path) -> None:
         state.run_eig(load_model="bad")
     state.run_eig()
     eig_calls = [c for c in bridge.calls if c[0] == "eig"]
-    assert eig_calls[-1][2]["load_model"] == "impedance"
+    assert eig_calls[-1][2]["load_model"] == "as-case"
 
 
 def test_run_eig_matrix_file_under_the_scratch(state: SiennaState, workspace: Path) -> None:
@@ -564,7 +564,7 @@ def test_run_eig_a_julia_refusal_names_the_stage(
     bridge = state._bridge  # noqa: SLF001
     assert isinstance(bridge, FakeBridge)
 
-    def _refuse(session: Any, load_model: str = "impedance", matrix_file: Any = None) -> Any:
+    def _refuse(session: Any, load_model: str = "as-case", matrix_file: Any = None) -> Any:
         error = SiennaError("no dynamic injector found")
         error.stage = "build"  # type: ignore[attr-defined]
         raise error

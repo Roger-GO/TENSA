@@ -240,7 +240,7 @@ end
             @test [String(c[:unit]) for c in cols[[1, n_buses + 1, 2 * n_buses + 1, 2 * n_buses + 5]]] == ["pu", "rad", "pu", "rad"]
             @test plan[:loads][:converted] == length(pf[:loads])
             @test isempty(plan[:loads][:left])
-            @test JSON3.read(TSD.dyn_plan_json(s; load_model = "as-case"))[:loads][:converted] == 0
+            @test JSON3.read(TSD.dyn_plan_json(s; load_model = "as-case"))[:loads][:converted] == length(pf[:loads])
         end
 
         @testset "eigenvalues" begin
@@ -322,7 +322,9 @@ end
             @test zi[:ok] == zp[:ok] == za[:ok] == true
             @test zi[:loads][:converted] == length(pf[:loads])
             @test zp[:loads][:converted] == length(pf[:loads])
-            @test za[:loads][:converted] == 0
+            # The case gives these loads no shares, so each is a constant impedance.
+            @test za[:loads][:converted] == length(pf[:loads])
+            @test za[:eigenvalues] == zi[:eigenvalues]
             # The constant-power spectrum differs from the impedance one.
             ce(a) = [complex(e[1], e[2]) for e in a[:eigenvalues]]
             moved = maximum(minimum(abs.(ce(zp) .- e)) for e in ce(zi))
