@@ -7,8 +7,7 @@
  *    button on the new case enabled (or disabled) by state that belongs to the
  *    old one. The finished runs stay, with their names, colours and overlay
  *    pins: they exist only in this tab and are worth comparing across cases.
- *  - Clearing the PF result by itself (Reload case, Reset run) drops the
- *    analysis results computed from it, whether or not an Analyze view is
+ *  - Clearing the PF result by itself drops the analysis results computed from it, whether or not an Analyze view is
  *    mounted to notice.
  *  - A session clear drops the case and PF result, except mid-recovery, when
  *    the case selection has to survive so it can be re-loaded.
@@ -182,22 +181,6 @@ describe('store cascade — case change', () => {
     expect(overlayRunIds.has('run-1')).toBe(true);
   });
 
-  it('does not let a kept run hold Run PF back on the new case', () => {
-    useSessionStore.setState({ sessionId: parseSessionId('sess-1') });
-    seedResults();
-    // Leave the run as the only thing gating Run PF (the seeded EIG would too).
-    useAnalyzeStore.getState().clearEigResult();
-    useRunsStore.getState().markRunDone('run-1', 1);
-    const before = renderHook(() => useRunReadiness('pflow'));
-    expect(before.result.current.disabledReason).toMatch(/Reset the run first/);
-
-    useCaseStore.getState().setCase(caseOf('wscc9.xlsx'));
-
-    const after = renderHook(() => useRunReadiness('pflow'));
-    expect(after.result.current.ready).toBe(true);
-    expect(Object.keys(useRunsStore.getState().runs)).toEqual(['run-1']);
-  });
-
   it('lets a run on the new case start after one on the old case was kept', () => {
     seedResults();
     useRunsStore.getState().markRunDone('run-1', 1);
@@ -352,7 +335,6 @@ describe('store cascade — PF result cleared on its own', () => {
     seedResults();
     useAnalyzeStore.getState().setCpfResult(CPF);
 
-    // What Reload case and Reset run both do after the re-parse.
     usePflowStore.getState().clearPflow();
 
     expect(useAnalyzeStore.getState().eigResult).toBeNull();
@@ -436,7 +418,7 @@ describe('store cascade — session clear', () => {
       useSessionStore.setState({ sessionId: parseSessionId('sess-2'), recoveryInProgress: false });
 
       const { result } = renderHook(() => useRunReadiness('pflow'));
-      expect(result.current.disabledReason ?? '').not.toMatch(/Reset the run first/);
+      expect(result.current).toEqual({ ready: true, disabledReason: null });
     });
   });
 

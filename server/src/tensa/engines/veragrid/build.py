@@ -36,6 +36,7 @@ from tensa.engines.case_doc import (
     system_base,
 )
 from tensa.engines.doc_raw import on_system_base
+from tensa.engines.language.holding import holding
 from tensa.engines.veragrid.keymap import KeyMap
 
 #: What VeraGrid writes for a limit that is not given, in MW, MVAr and MVA.
@@ -125,8 +126,6 @@ class GridBuilder:
         if self.for_file:
             self.add_profiles()
             self.say_what_the_file_lacks()
-        else:
-            self.say_what_a_study_lacks()
         return self.grid, self.keys, self.notes()
 
     # Buses
@@ -443,42 +442,13 @@ class GridBuilder:
 
     # Units
 
-    def holding(self) -> set[str]:
-        """The units that hold a voltage.
-
-        One without a set point stands back for one beside it that has one. Where no unit of
-        a held bus has any, the first takes 1 pu.
-        """
-        at: dict[int, list[GeneratorRecord]] = {}
-        for unit in self.document.generators:
-            at.setdefault(unit.bus, []).append(unit)
-        holding: set[str] = set()
-        for number, units in at.items():
-            bus = self.records[number]
-            stated = [unit for unit in units if unit.v_set_pu is not None]
-            if bus.type not in ("pv", "ref"):
-                if running := [unit.key for unit in stated if unit.in_service]:
-                    self.say(
-                        "These units have a voltage set-point, but the case has their bus as one "
-                        "whose voltage no unit holds, so each gives its stated reactive power",
-                        *running,
-                    )
-                continue
-            holding.update(unit.key for unit in stated)
-            if any(unit.in_service for unit in stated) or not any(unit.in_service for unit in units):
-                continue
-            for unit in units:
-                if unit.v_set_pu is None:
-                    holding.add(unit.key)
-                    if unit.in_service:
-                        self.say("These units have no voltage set-point, and 1 pu is taken", unit.key)
-        return holding
-
     def add_generators(self) -> None:
         from VeraGridEngine import Devices as dev
         from VeraGridEngine.enumerations import GeneratorControlMode
 
-        holding = self.holding()
+        held = holding(self.document)
+        for note in held.notes:
+            self.say(note)
         batteries = self.batteries() if self.for_file else {}
         for record in self.document.generators:
             onto = self.base / (record.mbase_mva or self.base)
@@ -489,9 +459,9 @@ class GridBuilder:
                 "active": record.in_service,
                 "P": record.p_mw or 0.0,
                 "Q": record.q_mvar or 0.0,
-                "vset": 1.0 if record.v_set_pu is None else record.v_set_pu,
+                "vset": held.volts.get(record.key, 1.0 if record.v_set_pu is None else record.v_set_pu),
                 "control_mode": (
-                    GeneratorControlMode.V if record.key in holding else GeneratorControlMode.Q
+                    GeneratorControlMode.V if record.key in held.volts else GeneratorControlMode.Q
                 ),
                 "Qmin": -NO_LIMIT if record.q_min_mvar is None else record.q_min_mvar,
                 "Qmax": NO_LIMIT if record.q_max_mvar is None else record.q_max_mvar,
@@ -780,12 +750,6 @@ class GridBuilder:
                 "field for. These are not written back to the file",
                 *sorted(kept),
             )
-
-    def say_what_a_study_lacks(self) -> None:
-        """What the DC power flow of VeraGrid leaves out of the grid it is given."""
-        conductance = sum(s.g_mw or 0.0 for s in self.document.shunts if s.in_service)
-        if conductance:
-            self.say(f"VeraGrid's DC power flow leaves out the {conductance:.4g} MW the shunts draw")
 
 
 def quadratic_curve(record: GeneratorRecord) -> tuple[float, float, float] | None:

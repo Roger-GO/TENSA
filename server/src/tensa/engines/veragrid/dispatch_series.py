@@ -22,7 +22,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 from tensa.engines.costs import output_before, running_before
-from tensa.engines.veragrid.cost_pieces import cost_pieces
+from tensa.engines.veragrid.cost_pieces import at_least_cost, cost_pieces
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _positions, _put_costs
 
@@ -112,14 +112,18 @@ def solve_series(
     step_h: float,
     *,
     commitment: bool,
-    pieces: int,
+    pieces: int | None,
     copper_plate: bool = False,
     ramp_limits: bool = True,
     reserve_pct: float = 0.0,
     losses: bool = False,
     unserved_usd_mwh: float | None = None,
 ) -> Series | None:
-    """Dispatch ``units`` over ``profile`` at least cost; None where there is no solution."""
+    """Dispatch ``units`` over ``profile`` at least cost; None where there is no solution.
+
+    A commitment takes each quadratic cost in ``pieces`` straight pieces. Without one, and with
+    no number given, the dispatch is that of the quadratic costs themselves.
+    """
     import pandas as pd  # type: ignore[import-untyped]
     import VeraGridEngine as vg
     from VeraGridEngine.enumerations import OpfDispatchMode, ZonalGrouping
@@ -128,7 +132,7 @@ def solve_series(
     base = float(grid.Sbase)
     quadratic = _put_costs(document, keys)
     if unserved_usd_mwh is not None:
-        for load in keys.loads.values():
+        for load in (*keys.loads.values(), *keys.drawn):
             load.Cost = unserved_usd_mwh
     before: dict[Any, float] = {}  # what each bus is given before the first step
     starts: dict[str, float] = {}
@@ -150,7 +154,7 @@ def solve_series(
         starts[key] = output_before(record)
         before[unit.bus] = before.get(unit.bus, 0.0) + starts[key]
 
-    own_loads = list(keys.loads.values())
+    own_loads = [*keys.loads.values(), *keys.drawn]
     price = max([float(load.Cost) for load in own_loads] + [1.0])
     balance = []
     for bus, power in before.items():
@@ -169,11 +173,15 @@ def solve_series(
     )
     factors = np.array([0.0, *profile])
     demand: Any = np.zeros(steps + 1)
-    for load in own_loads:
+    for load in keys.loads.values():
         load.P_prof = float(load.P) * factors
         load.Q_prof = float(load.Q) * factors
         if load.active and load.bus.active:
             demand = demand + float(load.P) * factors
+    for load in keys.drawn:
+        # A shunt does not follow the load.
+        load.P_prof = float(load.P) * np.array([0.0] + [1.0] * steps)
+        load.Q_prof = np.zeros(steps + 1)
     for load, power in balance:
         load.P_prof = np.array([power] + [0.0] * steps)
     for key, record in units.items():
@@ -185,25 +193,32 @@ def solve_series(
     if whole is not None:
         whole.spinning_reserve_requirement_prof = np.maximum(demand, 0.0) * reserve_pct / 100.0
 
-    driver = OptimalPowerFlowTimeSeriesDriver(
-        grid=grid,
-        options=vg.OptimalPowerFlowOptions(
-            solver=vg.SolverType.LINEAR_OPF,
-            dispatch_mode=(
-                OpfDispatchMode.UnitCommitment if commitment else OpfDispatchMode.Normal
-            ),
-            zonal_grouping=ZonalGrouping.All if copper_plate else ZonalGrouping.NoGrouping,
-            consider_ramps=ramp_limits,
-            consider_time_up_down=commitment,
-            quadratic_costs=quadratic,
-            area_spinning_reserve=whole is not None,
-            add_losses_approximation=losses,
-        ),
-        time_indices=np.arange(steps + 1),
+    asked = vg.OptimalPowerFlowOptions(
+        solver=vg.SolverType.LINEAR_OPF,
+        dispatch_mode=OpfDispatchMode.UnitCommitment if commitment else OpfDispatchMode.Normal,
+        zonal_grouping=ZonalGrouping.All if copper_plate else ZonalGrouping.NoGrouping,
+        consider_ramps=ramp_limits,
+        consider_time_up_down=commitment,
+        quadratic_costs=quadratic,
+        area_spinning_reserve=whole is not None,
+        add_losses_approximation=losses,
     )
-    with cost_pieces(pieces):
+
+    def solve() -> Any:
+        driver = OptimalPowerFlowTimeSeriesDriver(
+            grid=grid, options=asked, time_indices=np.arange(steps + 1)
+        )
         driver.run()
-    result = driver.results
+        return driver.results
+
+    if pieces is None:
+        result = at_least_cost(
+            solve,
+            lambda found: found.generator_power if bool(np.all(found.converged)) else None,
+        )
+    else:
+        with cost_pieces(pieces):
+            result = solve()
     if not bool(np.all(result.converged)):
         return None
 

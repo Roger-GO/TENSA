@@ -2,30 +2,27 @@
  * useRunReadiness — central Run-button gating hook (v2.0 polish, Unit 4).
  *
  * Every "Run X" button in the app (PF, TDS, EIG, CPF, SE, Sweep) needs to
- * answer the same three questions:
+ * answer the same two questions:
  *
  *   1. Is the prerequisite state present? (case loaded, session live,
- *      PF converged when the routine consumes the PF result, ...).
+ *      measurements for a state estimation, ...).
  *   2. If not, *why* — so we can surface a tooltip instead of a silent
  *      grey button (R20 of the v2.0 plan: every disabled control must
  *      explain itself).
- *   3. Is there a one-click recovery path the user can take from the
- *      same surface (e.g. "Reload case" when EIG mutated the dae state)?
  *
- * This hook is the single source of truth for those three answers. All
- * Run buttons consume it and render a Tooltip + optional inline recovery
- * affordance based on the result.
+ * No answer is about a run that came before: every routine runs on the case
+ * as it stands, whatever ran on it, and the ones that start from a power flow
+ * solve it themselves when it is not solved.
+ *
+ * This hook is the single source of truth for those answers. All Run
+ * buttons consume it and render a Tooltip and the reason as a line.
  *
  * Reasons map (per the plan):
  *
  *   - "Loading <file>…"                                   — a case load is in flight
  *   - "No case loaded."                                   — case.selection === null
  *   - "Connecting to the server…"                         — sessionId === null
- *   - "Run the power flow first; <routine> requires a converged
- *      operating point."                                  — EIG/CPF/SE without PF
- *   - "Running EIG initialised the dynamic state; reload
- *      case to re-run PF."                                — PF after EIG
- *      → recoveryHint: { action: 'reload-case' }
+ *   - "Wait for the time-domain run to finish, or stop it." — any other routine meanwhile
  *   - "Sweep <id> in progress (<n>/<total>); wait or
  *      abort."                                            — any routine while sweep is running
  *   - "Generate measurements first."                      — SE without measurement set
@@ -37,16 +34,14 @@
  * of the hook for now — when a future unit adds a real "uncommitted
  * topology edits" gate it can land here next to the other reasons.
  */
-import type { ReactNode } from 'react';
-import type { RecoveryDescriptor } from '@/lib/recovery';
 import { engineLabel, engineRoutines } from '@/lib/engines';
 import { isMachine, motorsOf } from '@/lib/modelGroups';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
-import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { useSweepStore } from '@/store/sweep';
 import { useRunsStore } from '@/store/runs';
+import { hasRunUnderWay, TDS_UNDER_WAY } from '@/lib/runUnderWay';
 
 /**
  * The set of routines that own a Run button. Each value matches the
@@ -54,23 +49,6 @@ import { useRunsStore } from '@/store/runs';
  * tests can refer to a single string.
  */
 export type RunRoutine = 'pflow' | 'tds' | 'eig' | 'cpf' | 'se' | 'sweep';
-
-/**
- * Recovery-action descriptor. The hook returns the descriptor (not
- * pre-rendered JSX) so the consuming component can choose whether to
- * surface it as an inline button, a toast action, or both — and so the
- * hook itself stays free of React-tree dependencies (queries, query
- * client, mutation refs).
- *
- * Unit 7 unifies this with the post-error recovery shape: ``RecoveryAction``
- * is now an alias of the shared ``RecoveryDescriptor`` (``@/lib/recovery``)
- * so readiness preconditions and ``ProblemDetailsError.recovery`` flow
- * through the SAME ``<RecoveryActionButton>`` switch. The readiness producer
- * uses the ``"reload-case"`` kind (clearing the EIG-induced dae mutation so
- * PF can re-run) and the readiness-only ``"open-pf"`` kind (the "Run PFlow
- * first" precondition); both are members of the shared union.
- */
-export type RecoveryAction = RecoveryDescriptor;
 
 export interface RunReadiness {
   /** True when the routine can be invoked right now. */
@@ -82,26 +60,9 @@ export interface RunReadiness {
    * across consuming-component tests.
    */
   disabledReason: string | null;
-  /**
-   * Optional one-click recovery action descriptor. When present, the
-   * consuming component should render an inline CTA (typically below
-   * the disabled button) labelled with ``recovery.label`` that fires
-   * the matching mutation when activated.
-   */
-  recovery: RecoveryAction | null;
-  /**
-   * Reserved for future use: a consumer-supplied recovery JSX node
-   * (e.g. a Reload-case button bound to a mutation handle). Kept as
-   * ``ReactNode`` so the hook signature matches the plan's contract;
-   * today the consumer renders the recovery from ``recovery`` directly.
-   */
-  recoveryHint: ReactNode | null;
 }
 
-/**
- * Display label for a routine — used inside the "Run the power flow first; <X>
- * requires a converged operating point." sentence.
- */
+/** Display label for a routine, for the sentences below. */
 function routineLabel(routine: RunRoutine): string {
   switch (routine) {
     case 'pflow':
@@ -118,9 +79,6 @@ function routineLabel(routine: RunRoutine): string {
       return 'Sweep';
   }
 }
-
-/** Routines whose result depends on a converged PF operating point. */
-const PF_DEPENDENT: ReadonlySet<RunRoutine> = new Set(['eig', 'cpf', 'se']);
 
 /**
  * Routines that require dynamic-model data (controllers / rotor models) to
@@ -168,10 +126,9 @@ interface ReadinessInputs {
   selection: ReturnType<typeof useCaseStore.getState>['selection'];
   loadingPath: string | null;
   sessionId: string | null;
-  pflowLastRun: ReturnType<typeof usePflowStore.getState>['lastRun'];
-  eigResult: ReturnType<typeof useAnalyzeStore.getState>['eigResult'];
   seMeasurementsCount: number | null;
-  activeRunId: string | null;
+  /** A time-domain run is starting or streaming, which holds the session until it ends. */
+  tdsRunning: boolean;
   activeSweepId: string | null;
   sweeps: ReturnType<typeof useSweepStore.getState>['sweeps'];
   topology: ReturnType<typeof useCaseStore.getState>['topology'];
@@ -190,21 +147,14 @@ interface ReadinessInputs {
  *
  * The hook subscribes to the minimum slice of each store it needs so
  * unrelated state changes don't trigger consumer re-renders. The
- * returned object's ``recovery`` and ``recoveryHint`` fields are
- * derived synchronously — no effects, no mutations — so the same
- * shape is observable from a render-only test (the
- * ``useRunReadiness.test.ts`` suite).
+ * answer is derived synchronously, with no effects and no mutations.
  */
 export function useRunReadiness(routine: RunRoutine): RunReadiness {
   const selection = useCaseStore((s) => s.selection);
   const loadingPath = useCaseStore((s) => s.loadingPath);
   const sessionId = useSessionStore((s) => s.sessionId);
-  const pflowLastRun = usePflowStore((s) => s.lastRun);
-  const eigResult = useAnalyzeStore((s) => s.eigResult);
   const seMeasurementsCount = useAnalyzeStore((s) => s.seMeasurementsCount);
-  // A live/just-finished TDS run leaves the model in the dynamic-initialized
-  // (dae) state until the user resets — see the post-TDS gate below.
-  const activeRunId = useRunsStore((s) => s.activeRunId);
+  const tdsRunning = useRunsStore(hasRunUnderWay);
   const activeSweepId = useSweepStore((s) => s.activeSweepId);
   const sweeps = useSweepStore((s) => s.sweeps);
   // Store mirror of the topology query (kept in sync by `setTopology`), so the
@@ -219,10 +169,8 @@ export function useRunReadiness(routine: RunRoutine): RunReadiness {
     selection,
     loadingPath,
     sessionId,
-    pflowLastRun,
-    eigResult,
     seMeasurementsCount,
-    activeRunId,
+    tdsRunning,
     activeSweepId,
     sweeps,
     topology,
@@ -248,10 +196,8 @@ export function runReadinessNow(routine: RunRoutine): RunReadiness {
     selection: caseState.selection,
     loadingPath: caseState.loadingPath,
     sessionId: useSessionStore.getState().sessionId,
-    pflowLastRun: usePflowStore.getState().lastRun,
-    eigResult: analyze.eigResult,
     seMeasurementsCount: analyze.seMeasurementsCount,
-    activeRunId: useRunsStore.getState().activeRunId,
+    tdsRunning: hasRunUnderWay(useRunsStore.getState()),
     activeSweepId: sweep.activeSweepId,
     sweeps: sweep.sweeps,
     topology: caseState.topology,
@@ -265,10 +211,8 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     selection,
     loadingPath,
     sessionId,
-    pflowLastRun,
-    eigResult,
     seMeasurementsCount,
-    activeRunId,
+    tdsRunning,
     activeSweepId,
     sweeps,
     topology,
@@ -280,20 +224,20 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   // subsequent reason, then session, then routine-specific
   // prerequisites. This mirrors how a user thinks about the workflow
   // — "you can't run anything without a case" is a more useful tooltip
-  // than "Run the power flow first" when there's no case in the first place.
+  // than "Generate measurements first" when there's no case in the first place.
 
   // A slow load (the first load of a case generates code for its models)
   // leaves ``selection`` null until it lands; say so instead of "No case".
   // With another case already open it also holds every run back: the session
   // is busy and the results on screen belong to the case being replaced.
   if (loadingPath !== null) {
-    return ready(false, `Loading ${loadingPath}…`, null);
+    return blocked(`Loading ${loadingPath}…`);
   }
   if (selection === null) {
-    return ready(false, 'No case loaded.', null);
+    return blocked('No case loaded.');
   }
   if (sessionId === null) {
-    return ready(false, 'Connecting to the server…', null);
+    return blocked('Connecting to the server…');
   }
 
   // Sweep-in-progress shadows every other run: the substrate holds a
@@ -303,11 +247,7 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   if (activeSweepId !== null) {
     const sweep = sweeps[activeSweepId];
     const progress = sweep === undefined ? '' : ` (${sweep.iterations.length}/${sweep.total})`;
-    return ready(
-      false,
-      `Sweep ${activeSweepId} in progress${progress}; wait for it or stop it.`,
-      null,
-    );
+    return blocked(`Sweep ${activeSweepId} in progress${progress}; wait for it or stop it.`);
   }
 
   // Engine gate: a routine the session's engine does not have cannot run.
@@ -321,12 +261,10 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
     ENGINE_GATED.has(routine) &&
     !routinesOfEngine.includes(routine)
   ) {
-    return ready(
-      false,
+    return blocked(
       `${ROUTINE_NAME[routine] ?? routineLabel(routine)} is not available with the ${engineLabel(
         engine,
       )} engine.`,
-      null,
     );
   }
 
@@ -334,79 +272,27 @@ function readinessFrom(routine: RunRoutine, inputs: ReadinessInputs): RunReadine
   // (`hasDynamicModels`). Only fires once the topology has resolved; while
   // loading, fall through so the button isn't flicker-disabled.
   if (DYNAMIC_REQUIRED.has(routine) && topology !== null && !hasDynamicModels(topology)) {
-    return ready(
-      false,
+    return blocked(
       `${routineLabel(routine)} requires dynamic-model data. Load a .dyr addfile (or add a synchronous machine) to enable.`,
-      null,
     );
   }
 
-  // PF after EIG needs a reload — EIG.run() sets ``TDS.initialized=True``
-  // on the dae, which makes a subsequent ``PFlow.run`` start from the
-  // initialised dynamic state instead of the trim point. The substrate
-  // surfaces this by 409-ing the next PF call with a "call /reload"
-  // hint; the hook gates the button proactively so the user sees the
-  // recovery affordance instead of having to click and read an error.
-  if (routine === 'pflow' && eigResult !== null && eigResult.tds_initialized) {
-    return ready(false, 'EIG initialised the dynamic state; reload case to re-run PF.', {
-      kind: 'reload-case',
-      label: 'Reload case',
-    });
+  // A time-domain run holds the session while it streams. The run button itself is
+  // the way to stop it, so it stays as it is.
+  if (tdsRunning && routine !== 'tds') {
+    return blocked(TDS_UNDER_WAY);
   }
 
-  // After a TDS run the model is left in the dynamic-initialized (dae) state.
-  // PF and the PF-dependent static routines (CPF / EIG / SE) fail against it
-  // — the substrate 409s or 500s — so gate them until the user resets the run
-  // ("Reset run" = POST /reload restores a clean operating point). TDS itself
-  // re-initialises each run, so it is NOT gated. The grid still shows the
-  // post-TDS operating point; this only blocks routines that would crash.
-  if ((routine === 'pflow' || PF_DEPENDENT.has(routine)) && activeRunId !== null) {
-    return ready(
-      false,
-      `Reset the run first; TDS left the model in a dynamic state, so ${routineLabel(
-        routine,
-      )} needs a clean operating point.`,
-      { kind: 'reload-case', label: 'Reset run' },
-    );
-  }
-
-  // Routines that consume the PF operating point (EIG / CPF / SE)
-  // require a converged PF result first. The substrate would 409 the
-  // call otherwise; gate the button so the user sees the prerequisite
-  // before clicking.
-  if (PF_DEPENDENT.has(routine)) {
-    if (pflowLastRun === null || !pflowLastRun.converged) {
-      return ready(
-        false,
-        `Run the power flow first; ${routineLabel(routine)} requires a converged operating point.`,
-        { kind: 'open-pf', label: 'Run power flow' },
-      );
-    }
-  }
-
-  // SE has a second prerequisite: a measurement set must exist (the
-  // user clicked Generate Measurements). When the count is zero or
-  // null, surface that specific reason rather than the generic
-  // PF-required one.
+  // SE needs a measurement set (the user clicked Generate Measurements).
   if (routine === 'se') {
     if (seMeasurementsCount === null || seMeasurementsCount === 0) {
-      return ready(false, 'Generate measurements first.', null);
+      return blocked('Generate measurements first.');
     }
   }
 
-  return ready(true, null, null);
+  return { ready: true, disabledReason: null };
 }
 
-/** Helper: build the readiness record. */
-function ready(
-  isReady: boolean,
-  reason: string | null,
-  recovery: RecoveryAction | null,
-): RunReadiness {
-  return {
-    ready: isReady,
-    disabledReason: reason,
-    recovery,
-    recoveryHint: null,
-  };
+function blocked(reason: string): RunReadiness {
+  return { ready: false, disabledReason: reason };
 }

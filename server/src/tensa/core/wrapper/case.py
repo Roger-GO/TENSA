@@ -338,20 +338,10 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
           case has a dynamic element PSS/E has a record for. The path of that file
           and what the writer left out are logged on ``tensa.notice``,
           which the reply's messages carry.
-        - ``m``: MATPOWER v2, via the substrate's writer
-          (``tensa.core.matpower_writer.write_matpower``) around ANDES's
-          ``system2mpc``. It covers the power-flow data (Bus, PQ, Shunt,
-          PV and Slack, Line). A ``.m`` holds no dynamic data, so
-          machines, exciters and a ZIP load are not in it: save as
-          ``xlsx`` or ``json`` to keep them. Slack generators precede PV
-          generators in the ``gen`` section. When a bus idx is not a
-          positive integer (text, say) the buses are numbered
-          ``uid + 1``, so such a case comes back with integer bus
-          numbers. Bus area and zone are written as zero because
-          ``system2mpc`` does not export them, and the loads and shunts
-          of a bus are added up into one. What the file leaves out of
-          this System is logged on ``tensa.notice`` once it is saved, so
-          it shows in the session's Messages log.
+        - ``m``: MATPOWER v2, written from the case document as well
+          (``tensa.engines.doc_matpower``), with the same power flow in it. It
+          holds the network and the costs. What it leaves out of the case is
+          logged on ``tensa.notice`` once it is saved.
 
         Writing over the file the case was loaded from makes that file the new
         base of the session: it now holds the edits made since the load, so
@@ -457,22 +447,16 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
 
                 readiness = workbook_readiness(build_case_document(cast("Wrapper", self)))
                 save_workbook(self.held, tmp_path, readiness=readiness)
-            elif format == "xlsx":
-                from andes.io import xlsx
+            elif format in ("xlsx", "json"):
+                from tensa.engines.andes.files import write_andes_file
 
-                xlsx.write(ss, str(tmp_path), overwrite=True)
-            elif format == "json":
-                from andes.io import json as andes_json
-
-                andes_json.write(ss, str(tmp_path), overwrite=True)
+                held = self.held
+                notes += write_andes_file(ss, tmp_path, held.document, held.handles)
             elif format == "raw":
-                from tensa.engines.andes.case_doc import build_case_document
-                from tensa.engines.andes.exchange import at_operating_point
                 from tensa.engines.doc_raw import RAW_HOLDS_NO, write_raw_document
                 from tensa.engines.language.psse import write_records
 
-                wrapper = cast("Wrapper", self)
-                document = at_operating_point(wrapper, build_case_document(wrapper))
+                document = self._as_solved()
                 notes = write_raw_document(document, tmp_path)
                 # The dynamics beside the network, same stem, when the
                 # System has a dynamic device the writer writes. Written
@@ -486,15 +470,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
                     dyr_tmp.write_text(records.text, encoding="utf-8")
                     dyr_path = target.with_suffix(".dyr")
             else:  # m
-                from tensa.core.matpower_writer import write_matpower
+                from tensa.engines.doc_matpower import write_matpower_document
 
-                units = self.units()
-                notes = write_matpower(
-                    ss,
-                    str(tmp_path),
-                    lambda model, idx: units.get((model, str(idx))),
-                    self.angle_limits(),
-                )
+                notes = write_matpower_document(self._as_solved(), tmp_path, name=target.stem)
 
             if format in ("xlsx", "json"):
                 write_units(tmp_path, self.units())
@@ -568,6 +546,14 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
             self._redo_log = []
         return target
 
+    def _as_solved(self) -> CaseDocument:
+        """The open case, with the power flow in it when one has converged."""
+        from tensa.engines.andes.case_doc import build_case_document
+        from tensa.engines.andes.exchange import at_operating_point
+
+        wrapper = cast("Wrapper", self)
+        return at_operating_point(wrapper, build_case_document(wrapper))
+
     def _is_open_case_file(self, target: Path) -> bool:
         """Whether ``target`` is the file the loaded case was read from."""
         if self._case_path is None:
@@ -577,7 +563,9 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         except OSError:  # one of the two does not exist
             return False
 
-    def create_blank(self, *, replace: bool = False) -> TopologySnapshot:
+    def create_blank(
+        self, *, replace: bool = False, freq_hz: float = 60.0, base_mva: float = 100.0
+    ) -> TopologySnapshot:
         """Create a brand-new empty ``andes.System()`` for this session.
 
         409s if a System is already loaded, unless ``replace`` says to put the new one in
@@ -593,7 +581,7 @@ class CaseMixin(TopologyMixin, DisturbanceMixin):
         from tensa.engines.keys import KeyBook
         from tensa.engines.language.held import HeldCase
 
-        base = HeldCase(EMPTY_CASE)
+        base = HeldCase(EMPTY_CASE.model_copy(update={"freq_hz": freq_hz, "base_mva": base_mva}))
         self._case_path = None
         self._addfiles = None
         # A blank system has no file, so no identity, and a fresh book.

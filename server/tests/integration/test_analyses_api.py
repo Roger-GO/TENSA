@@ -394,9 +394,11 @@ def test_every_study_has_its_module_and_one_runs(client: TestClient) -> None:
         assert len(study["tables"]["buses"]) == 14
 
 
-def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestClient) -> None:
-    """The second run wrote its case over the files the first had yet to read, so the first
-    answered for the case as edited since, and the engine went on taking it for the old one."""
+def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run whose engine is held up answers for the case as it was when it was asked, and the
+    engine does not go on taking that one for the case as edited since."""
 
     def drawn(answer: Any) -> float:
         (outcome,) = answer["outcomes"]
@@ -413,14 +415,22 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
         # Held, as by an analysis of its own or by an engine that takes long to start.
         portal.call(side.lock.acquire)
         side.loaded = None
+        read = threading.Event()
+        invoke = manager.invoke
+
+        async def watched(session: str, op: str, args: dict[str, Any], **how: Any) -> Any:
+            answer = await invoke(session, op, args, **how)
+            if op == "export_exchange":
+                read.set()
+            return answer
+
+        monkeypatch.setattr(manager, "invoke", watched)
         try:
             first = pool.submit(_run, client, session_id, "pflow", ["veragrid"])
-            folder = Path(manager._workspace) / ".sessions" / session_id / "analysis-exchange"
             deadline = time.monotonic() + 60
-            while len(list(folder.glob("*/exchange.dyr")) + list(folder.glob("*/*.raw"))) < 2:
+            while not read.is_set():
                 assert time.monotonic() < deadline
                 time.sleep(0.05)
-            # The session is busy until the call that wrote them has returned.
             while (
                 edited := client.put(
                     f"/api/sessions/{session_id}/elements/PQ/PQ_2", json={"params": {"p0": 0.5}}
@@ -433,8 +443,8 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(client: TestCl
             portal.call(side.lock.release)
         assert drawn(first.result(timeout=120)) == pytest.approx(before)
         assert drawn(_run(client, session_id, "pflow", ["veragrid"])) == pytest.approx(50.0)
-        # What no engine has its case from is gone.
-        assert len(list(folder.iterdir())) <= 2
+        # Nothing of it was written on the way.
+        assert not list((Path(manager._workspace) / ".sessions" / session_id).rglob("*.raw"))
 
 
 def test_runs_sent_together_take_turns_at_the_case(client: TestClient) -> None:

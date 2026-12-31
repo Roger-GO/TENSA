@@ -41,6 +41,9 @@ import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { startBeatClock } from '../../helpers/beatClock';
 
 const fetchSpy = vi.fn();
+/** What was sent, without the read of the disturbances that follows a restore or an import. */
+const requests = () =>
+  fetchSpy.mock.calls.filter(([url]) => !String(url).endsWith('/disturbances'));
 const originalFetch = globalThis.fetch;
 
 function withQueryClient(ui: ReactNode) {
@@ -170,7 +173,7 @@ describe('<LoadSnapshotDialog /> — listing + restore', () => {
     await user.click(await screen.findByTestId('load-snapshot-select-snap-a'));
     await user.click(screen.getByTestId('load-snapshot-confirm'));
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(requests()).toHaveLength(2));
     // Second call is the restore POST.
     const [restoreUrl, restoreInit] = fetchSpy.mock.calls[1]!;
     expect(String(restoreUrl)).toContain('/api/sessions/test-session-id/snapshot/restore');
@@ -254,7 +257,7 @@ describe('<LoadSnapshotDialog /> — listing + restore', () => {
 
     await user.click(screen.getByTestId('load-snapshot-confirm'));
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(requests()).toHaveLength(2));
     const [restoreUrl, restoreInit] = fetchSpy.mock.calls[1]!;
     expect(String(restoreUrl)).toContain('/api/sessions/test-session-id/snapshot/restore');
     const body = JSON.parse((restoreInit as RequestInit).body as string);
@@ -277,7 +280,7 @@ describe('<LoadSnapshotDialog /> — listing + restore', () => {
 
     await user.click(screen.getByTestId('load-snapshot-confirm'));
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(requests()).toHaveLength(2));
     const body = JSON.parse((fetchSpy.mock.calls[1]![1] as RequestInit).body as string);
     expect(body).toEqual({ name: 'no-dill', use_dill_optimization: false });
   });

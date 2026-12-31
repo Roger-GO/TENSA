@@ -10,7 +10,7 @@ from tensa.core.errors import (
     CpfRequestError,
     ElementValidationError,
 )
-from tensa.engines.routines import Answer
+from tensa.engines.routines import NOSE_NOTE, Answer
 
 # The largest continuation step. ANDES's own of 0.5 can pass over the nose of a small network by
 # 1 % of the loading; with this one the nose is within 0.05 % of where Newton's method last
@@ -100,21 +100,25 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
 
     book = state.keys()
     result_keys = getattr(result, "keys", {}).get("bus", {})
-    lines: dict[str, list[float]] = {}
+    # ANDES leaves a bus out of service at the voltage it started from.
+    off = {str(idx) for idx, on in zip(ss.Bus.idx.v, ss.Bus.u.v, strict=True) if float(on) < 0.5}
+    lines: dict[str, list[float | None]] = {}
     rows: list[dict[str, Any]] = []
     for idx, voltages in result.voltages_per_bus.items():
         key = result_keys.get(str(idx)) or book.key_of("Bus", idx)
         if key is None or not voltages:
             continue
-        values = list(voltages[:end])
+        values: list[float | None] = list(voltages[:end])
         if len(values) != len(loading):
             continue
+        if str(idx) in off:
+            values = [None] * len(loading)
         lines[key] = values
         rows.append({"key": key, "v_pu": values[-1], "v_base_pu": values[0]})
 
     max_loading = max(loading)
     nose_found = nose >= 0 and not bool(result.truncated)
-    notes: list[str] = []
+    notes: list[str] = [NOSE_NOTE] if nose_found else []
     if enforce:
         notes.extend(_limit_notes(result, book))
     if not nose_found:

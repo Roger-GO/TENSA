@@ -8,8 +8,8 @@
  *
  * Routing table (`recovery.kind` → side effect):
  *
- * - `reload-case` / `SetupFailed` → `useReloadCase().mutate(sessionId)`.
- * - `open-pf` → run the power flow, and stay on the routine that waits for it.
+ * - `reload-case` → `useReloadCase().mutate(sessionId)`: the server asks for it
+ *   when the worker of the session died, and for nothing else.
  * - `run-pflow` → select the PF run mode (`useRunModeStore`),
  *   open the Analysis tab on it (`openSessionAnalysis`), AND run the
  *   power flow, so the one click does what the label says.
@@ -84,9 +84,7 @@ function useRecoveryHandler(
   const reloadCase = useReloadCase();
   const sessionId = useSessionStore((s) => s.sessionId);
   const pflowRunning = usePflowStore((s) => s.isRunning);
-  const runPflow = usePflowRunAction(() => {
-    if (sessionId !== null) reloadCase.mutate(sessionId);
-  });
+  const runPflow = usePflowRunAction();
   const setActiveRoutine = useRunModeStore((s) => s.setActiveRoutine);
   const showResultsTab = useLayoutStore((s) => s.showResultsTab);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
@@ -108,11 +106,6 @@ function useRecoveryHandler(
         },
         pending: reloadCase.isPending,
       };
-
-    case 'open-pf':
-      // Shown beside the Run button of a routine that starts from a power flow:
-      // the user stays on that routine, whose button the run makes ready.
-      return { onActivate: runPflow, pending: pflowRunning };
 
     case 'run-pflow':
       // Select the PF run mode AND surface the Analyze panel's PF sub-mode

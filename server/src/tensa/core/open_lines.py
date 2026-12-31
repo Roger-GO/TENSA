@@ -1,4 +1,6 @@
-"""Lines that are out of service when a time-domain run starts, and may be closed in it.
+"""Lines ANDES reads by a status that is not the one they have.
+
+A line that is out of service when a time-domain run starts may be closed in it.
 
 ANDES 2.0.0 works a line's series admittance out once, before the power flow, with the
 line's status in it (``Line.yhk`` is ``u / (r + jx)``), and never again. A line that starts out
@@ -9,6 +11,8 @@ so an admittance that stands while the line is open changes nothing.
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -29,4 +33,26 @@ def give_open_lines_their_admittance(system: Any) -> None:
     line.bhk.v[open_] = series.imag[open_]
 
 
-__all__ = ["give_open_lines_their_admittance"]
+@contextlib.contextmanager
+def ends_out_of_service_count(system: Any) -> Iterator[None]:
+    """Take a line to a bus that is out of service as out of service, in the block.
+
+    ANDES's equations do (``ue``). Its admittance matrix and its state estimation read the
+    line's own status ``u``, and join such a bus to the network again.
+    """
+    line = system.Line
+    on = {idx: float(u) for idx, u in zip(system.Bus.idx.v, system.Bus.u.v, strict=True)}
+    was = np.array(line.u.v, dtype=float) if line.n else np.zeros(0)
+    ends = zip(line.bus1.v, line.bus2.v, strict=True) if line.n else ()
+    carries = np.array([on.get(one, 1.0) * on.get(other, 1.0) for one, other in ends])
+    if not line.n or np.array_equal(was * carries, was):
+        yield
+        return
+    line.u.v[:] = was * carries
+    try:
+        yield
+    finally:
+        line.u.v[:] = was
+
+
+__all__ = ["ends_out_of_service_count", "give_open_lines_their_admittance"]

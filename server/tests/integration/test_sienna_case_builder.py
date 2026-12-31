@@ -28,7 +28,8 @@ from tensa.core.errors import (
     UnsupportedModelsError,
 )
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord, validate_case_document
-from tensa.engines.exchange import write_common
+from tensa.engines.doc_matpower import write_matpower_document
+from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.language.psse import write_records
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import write_sienna_file
@@ -99,11 +100,12 @@ def session(bridge: JuliaBridge, tmp_path: Path) -> Callable[[], SiennaState]:
 
 def _from_files(state: SiennaState, document: CaseDocument, folder: Path, *, costs: bool = False) -> SiennaState:
     """``state`` with the case read from the files TENSA writes of ``document``."""
-    raw, matpower, _, _ = write_common(document, folder)
     if costs:
-        assert matpower is not None
-        state.load_case(matpower)
+        write_matpower_document(document, folder / "exchange.m")
+        state.load_case(folder / "exchange.m")
         return state
+    raw = folder / "exchange.raw"
+    write_raw_document(document, raw)
     text = write_records(document).text
     dyr = folder / "exchange.dyr"
     dyr.write_text(text, encoding="utf-8")

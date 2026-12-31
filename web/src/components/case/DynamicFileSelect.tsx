@@ -1,7 +1,7 @@
 import { useListWorkspaceFiles } from '@/api/queries';
+import { useBackToFileLosesEdits } from '@/lib/backToFile';
 import { useOpenCase } from '@/lib/openCase';
 import { baseName, extensionOf } from '@/lib/paths';
-import { useReloadDiscardsEdits } from '@/lib/useResetRunAction';
 import type { CaseSelection } from '@/store/case';
 
 /**
@@ -18,7 +18,7 @@ export function DynamicFileSelect({
 }) {
   const filesQuery = useListWorkspaceFiles();
   const { openCase, isPending } = useOpenCase();
-  const edited = useReloadDiscardsEdits();
+  const edited = useBackToFileLosesEdits();
   const primary = selection.primaryPath;
   if (primary === null || extensionOf(primary).toLowerCase() !== '.raw') return null;
   const held: readonly string[] = selection.addfiles;

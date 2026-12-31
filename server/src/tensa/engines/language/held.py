@@ -42,6 +42,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.keys import KeyBook, KeyEntry, other_key, unit_model_key
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.language.fill import fill
+from tensa.engines.language.holding import holding
 from tensa.engines.language.plain import unit_of
 from tensa.engines.roles import role_of_model
 
@@ -150,8 +151,11 @@ def open_case(document: CaseDocument, handles: Mapping[str, Handle] | None = Non
         give(bus.key, "Bus", bus.number)
     for branch in branches_of(document):
         give(branch.key, "Line")
+    # A unit that holds no voltage gives its power, also at the bus of a reference: as a Slack it
+    # would hold the angle of the bus through a run.
+    holds = holding(document).volts
     for unit in document.generators:
-        give(unit.key, "Slack" if unit.bus in references else "PV")
+        give(unit.key, "Slack" if unit.bus in references and unit.key in holds else "PV")
     for load in document.loads:
         give(load.key, "PQ")
         if load.zip is not None:
@@ -161,18 +165,19 @@ def open_case(document: CaseDocument, handles: Mapping[str, Handle] | None = Non
     for device in document.devices:
         give(device.key, device.kind)
     held = HeldCase(document.model_copy(update={"events": events}), known)
-    return _with_events(_with_machine_reactances(held))
+    return _with_events(_with_machine_values(held))
 
 
-def _with_machine_reactances(held: HeldCase) -> HeldCase:
-    """``held`` with the reactance of its machine on every unit that does not say one.
+def _with_machine_values(held: HeldCase) -> HeldCase:
+    """``held`` with the rating and the source impedance of its machine on every unit with one.
 
     A file can hold its units and its machines apart (a ``.dyr`` beside a ``.raw``, two sheets
-    of a workbook), and a fault study reads it of the unit.
+    of a workbook) and say two things of one machine. The studies that read them of the unit
+    get what those with the machine's equations get.
     """
     machines = held.network.machines
     units = [
-        _again(held, held, unit) if unit.x_subtransient_pu is None and unit.key in machines else unit
+        _again(held, held, unit) if unit.key in machines else unit
         for unit in held.document.generators
     ]
     if all(now is was for now, was in zip(units, held.document.generators, strict=True)):

@@ -94,7 +94,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     copper_plate = options["network_model"] == "copper_plate"
     if options["losses"] and copper_plate:
         raise ElementValidationError("losses needs network_model dc: a copper plate has no branches")
-    grid, keys = state.fresh_grid(for_opf=True)
+    grid, keys = state.fresh_grid(for_opf=True, for_dc=True)
     document = state.require()[1]
     units = priced_units(document, keys, "a unit commitment")
     if options["units_before"] == "all_off":

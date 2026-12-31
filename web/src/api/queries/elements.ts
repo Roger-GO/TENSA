@@ -1,4 +1,4 @@
-/** Editing the system before it is set up: add, change, delete, and Undo and Redo of those. */
+/** Editing the open case: add, change, delete, and Undo and Redo of those. */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
@@ -66,7 +66,7 @@ export interface EditElementVars {
 
 /**
  * `PUT /sessions/{id}/elements/{model}/{idx}`. Edits one or more
- * parameters on an existing pre-setup element. Returns the updated
+ * parameters of an element of the open case, at any time. Returns the updated
  * `TopologyEntry`; invalidates topology so the SLD label updates.
  */
 export function useEditElement(): UseMutationResult<TopologyEntry, Error, EditElementVars> {
@@ -191,7 +191,7 @@ export interface DeleteElementVars {
 
 /**
  * ``DELETE /sessions/{id}/elements/{model}/{idx}``. Removes an element of the
- * pre-setup system, whether the case file brought it or it was added since.
+ * open case, whether the case file brought it or it was added since.
  * Returns the post-delete topology with what went (``deleted``,
  * ``disturbances``), so the SLD updates without an extra GET round-trip.
  *

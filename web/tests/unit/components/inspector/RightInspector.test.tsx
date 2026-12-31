@@ -177,19 +177,16 @@ describe('<RightInspector />', () => {
     );
   });
 
-  it('keeps the delete button in place after a run, greyed out, saying the run has to be reset', async () => {
+  it('deletes after a run as before it', async () => {
     const user = userEvent.setup();
     seedLoadedCase();
     mockTopology = { ...TOPOLOGY, state: 'committed' };
     useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
     render(withQueryClient(<RightInspector />));
     const button = screen.getByTestId('delete-element-button');
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button.getAttribute('title')).toBe(
-      'A run has fixed the system. Reset run, in the note below, lets you delete this element.',
-    );
+    expect(button).not.toHaveAttribute('aria-disabled');
     await user.click(button);
-    expect(screen.queryByTestId('delete-element-dialog')).toBeNull();
+    expect(screen.getByTestId('delete-element-dialog')).toBeInTheDocument();
   });
 
   it('holds the delete while a power flow is running', () => {
@@ -199,7 +196,7 @@ describe('<RightInspector />', () => {
     render(withQueryClient(<RightInspector />));
     const button = screen.getByTestId('delete-element-button');
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button.getAttribute('title')).toMatch(/power flow is running/);
+    expect(button.getAttribute('title')).toBe('Wait for the power flow to finish.');
   });
 
   it('says what was deleted although the delete takes the button away with the selection', async () => {

@@ -27,7 +27,7 @@ import type { RecoveryDescriptor } from '@/lib/recovery';
  *
  * Error / recovery routing:
  *
- * - **409 prerequisite** (no converged PF) — renders the warning-toned
+ * - **409 prerequisite** (a generator past a Q limit that is enforced) — renders the warning-toned
  *   recovery banner via ``<ProblemDetailsErrorSurface>`` carrying the
  *   substrate's ``run-pflow`` recovery descriptor (or a synthesised one
  *   during the staged rollout). The ``<RecoveryActionButton>`` routes
@@ -56,9 +56,7 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
   const cpfQvRun = useCpfQvRun();
   const [busIdx, setBusIdx] = useState('');
 
-  // CPF (and its QV-curve mode) needs a converged operating point. Mirror
-  // the EIG/CPF-nose/SE-Run pattern: gate on readiness and surface a
-  // pre-click tooltip ("Run the power flow first…") instead of only a post-click 409.
+  // Why the run cannot start now (another one is under way), said before the click.
   const readiness = useRunReadiness('cpf');
 
   // A run refused for the state of the power flow (409) stops being true once

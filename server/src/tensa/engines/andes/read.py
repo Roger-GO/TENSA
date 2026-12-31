@@ -23,6 +23,7 @@ from tensa.core.unit_data import UnitKey, read_units
 from tensa.engines.andes.build import device_records, event_devices_of, with_the_rest
 from tensa.engines.andes.case_doc import LoadedSystem, network_document
 from tensa.engines.andes.events import EventDevice, events_of
+from tensa.engines.andes.files import with_units_that_hold_nothing
 from tensa.engines.andes.keys import assign_andes_keys
 from tensa.engines.angle_limits import AngleLimit, read_angle_limits
 from tensa.engines.case_doc import CaseDocument, DeviceRecord
@@ -229,6 +230,7 @@ def case_of_system(
         identity=identity,
         units=_units_of(case_path, book),
         angles=_angles_of(case_path, book),
+        voltages=_voltages_found(ss, case_path, addfiles),
     )
     document = network_document(loaded)
     keys: dict[tuple[str, int | str], str] = {}
@@ -239,6 +241,8 @@ def case_of_system(
             if key is not None:
                 keys[(name, idx)] = key
                 handles[key] = (name, idx)
+    if case_path is not None and case_path.suffix.lower() in (".xlsx", ".json"):
+        document = with_units_that_hold_nothing(document, case_path, handles)
     devices, loose = device_records(ss, keys)
     document = with_the_rest(document.model_copy(update={"devices": devices}), ss, handles)
     notes = [*document.notes, *loose]
@@ -253,6 +257,29 @@ def case_of_system(
     kept = {key: handle for key, handle in handles.items() if key not in gone}
     document = document.model_copy(update={"events": events, "notes": notes})
     return ReadCase(open_case(document, kept | names), book, identity)
+
+
+def _voltages_found(
+    ss: Any, case_path: Path | None, addfiles: Sequence[Path]
+) -> dict[int | str, float]:
+    """The voltages of the power flow of a file with loads that ANDES splits by the voltage.
+
+    ANDES's power flow has every load at its stated power and a ``ZIP`` splits that power at the
+    voltage found, so that voltage is part of what the file says of the load. The power flow is
+    solved on a System of its own. Empty where there is no such load or no solution.
+    """
+    if case_path is None or not any(ss.ZIP.u.v):
+        return {}
+    beside = load_system(case_path, addfiles, notify=False)
+    try:
+        beside.setup()
+        beside.PFlow.config.tol = 1e-10
+        beside.PFlow.run()
+    except Exception:  # noqa: BLE001 - a case can be one that is still to be completed
+        return {}
+    if not beside.PFlow.converged:
+        return {}
+    return dict(zip(beside.Bus.idx.v, map(float, beside.Bus.v.v), strict=True))
 
 
 def _split_acts(document: CaseDocument, key: str) -> bool:

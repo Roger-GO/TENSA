@@ -23,7 +23,6 @@ def _state(document: dict[str, Any]) -> Any:
     state = runtime.make_state(None, "test", None)
     exchange = {
         "document": validate_case_document(document).model_dump(mode="json", by_alias=True),
-        "raw": None, "dyr": None, "matpower": None, "native": None, "fingerprint": "t", "notes": [],
     }
     runtime.dispatch(state, "load_exchange", exchange, None, None, None)
     return state

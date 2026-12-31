@@ -82,10 +82,16 @@ class OutageNetwork(Protocol):
 
 
 def read_outages(document: CaseDocument, requested: Sequence[str] | None) -> list[str]:
-    """The elements asked for, or every branch in service."""
+    """The elements asked for, or every branch that carries something: one in service between
+    two buses in service."""
     branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
     if requested is None:
-        found = [branch.key for branch in branches if branch.in_service]
+        off = {bus.number for bus in document.buses if not bus.in_service}
+        found = [
+            branch.key
+            for branch in branches
+            if branch.in_service and branch.from_bus not in off and branch.to_bus not in off
+        ]
     else:
         known = {branch.key for branch in branches} | {unit.key for unit in document.generators}
         for key in requested:

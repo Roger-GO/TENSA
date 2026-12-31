@@ -135,12 +135,11 @@ def test_refusals(tmp_path: Path, kundur: dict[str, Any]) -> None:
             _run(state, load="load:7-2")
     finally:
         state.keys.loads["load:7-2"].active = True
-    # A unit whose record is not in the dynamic file has nothing to swing with.
-    records = Path(kundur["dyr"]).read_text(encoding="utf-8").splitlines()
-    short = tmp_path / "short.dyr"
-    short.write_text("\n".join(row for row in records if row.split()[:1] != ["3"]), encoding="utf-8")
-    with pytest.raises(AndesAppError, match="no machine model for gen:3-1"):
-        _run(loaded_state("veragrid", {**kundur, "dyr": str(short)}), load="load:7-2")
+    # A unit without a machine has nothing to swing with.
+    document = kundur["document"]
+    models = [one for one in document["devices"] if not one["key"].startswith("gen:3-1/")]
+    with pytest.raises(AndesAppError, match=r"gen:3-1 \(GENCLS: the case has its name and not its constants"):
+        _run(loaded_state("veragrid", {"document": {**document, "devices": models}}), load="load:7-2")
 
 
 @pytest.mark.parametrize(

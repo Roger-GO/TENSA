@@ -94,13 +94,13 @@ describe('<SldCanvasHint />', () => {
         selectedName="PQ_3"
         onZoomIn={vi.fn()}
         movable="load PQ_3"
-        movableBlocked="A run has fixed the system."
+        movableBlocked="Wait for the power flow to finish."
       />,
     );
     const blocked = screen.getByTestId('sld-canvas-hint');
     expect(blocked).toHaveAttribute('data-hint', 'immovable');
     expect(blocked).toHaveTextContent(
-      'Load PQ_3 is selected. It cannot be moved to another bus now, which is why the ring on its bar is greyed out. A run has fixed the system.',
+      'Load PQ_3 is selected. It cannot be moved to another bus now, which is why the ring on its bar is greyed out. Wait for the power flow to finish.',
     );
     // The lock comes first, as before anything else.
     rerender(<SldCanvasHint locked selectedName="PQ_3" onZoomIn={vi.fn()} movable="load PQ_3" />);

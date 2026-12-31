@@ -16,10 +16,13 @@ import pytest
 from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.open_file import read_case_file
+from tensa.engines.registry import load_runtime
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms import run_eig, run_tds
-from tests._exchange import andes_system, make_exchange
+from tests._exchange import andes_system, loaded_state, make_exchange
+from tests._whole import whole_system
 
 
 def _grid_and_keys(exchange: dict[str, Any]) -> tuple[Any, KeyMap, CaseDocument]:
@@ -382,19 +385,9 @@ def test_a_branch_tripped_and_reclosed_matches_andes(kundur_exchange: dict[str, 
     assert swing > 5e-4 and worst <= 2e-5, (worst, swing)
 
 
-def _rewritten(
-    exchange: dict[str, Any], folder: Path, document: dict[str, Any], dyr: str | None = None
-) -> dict[str, Any]:
-    """The exchange with another document, and its files written from it."""
-    checked = validate_case_document(document)
-    raw = folder / "case.raw"
-    write_raw_document(checked, raw)
-    dynamic = exchange["dyr"]
-    if dyr is not None:
-        dynamic = str(folder / "case.dyr")
-        Path(dynamic).write_text(dyr, encoding="utf-8")
-    data = checked.model_dump(mode="json", by_alias=True)
-    return exchange | {"document": data, "raw": str(raw), "dyr": dynamic}
+def _rewritten(document: dict[str, Any]) -> dict[str, Any]:
+    """What an engine is handed of another document."""
+    return {"document": validate_case_document(document).model_dump(mode="json", by_alias=True)}
 
 
 def test_a_branch_out_of_service_at_the_start_closes(
@@ -409,7 +402,7 @@ def test_a_branch_out_of_service_at_the_start_closes(
     document = copy.deepcopy(kundur_exchange["document"])
     line = next(b for b in document["lines"] if b["key"] == "branch:7-8-1")
     line["in_service"] = False
-    exchange = _rewritten(kundur_exchange, tmp_path, document)
+    exchange = _rewritten(document)
     run = _tds(exchange, [{"kind": "branch_close", "target": line["key"], "t": _T_EVENT}])
     for t, out in ((0.9, (line["key"],)), (1.5, ())):
         drawn = _drawn(exchange, run, t, out)
@@ -462,10 +455,14 @@ def test_the_units_of_one_bus_trip_as_one(
         if unit.get(name) is not None:
             unit[name] /= 2.0
     document["generators"].insert(2, unit | {"id": "2", "key": "gen:2-2"})
-    records = Path(kundur_exchange["dyr"]).read_text(encoding="utf-8")
-    first = next(line for line in records.splitlines() if line.startswith("2 "))
-    dyr = records + first.replace("'GENCLS' 1 ", "'GENCLS' 2 ") + "\n"
-    exchange = _rewritten(kundur_exchange, tmp_path, document, dyr)
+    machine = next(one for one in document["devices"] if one["refs"].get("gen") == "gen:2-1")
+    if machine["params"].get("Sn") is not None:
+        machine["params"]["Sn"] /= 2.0
+    other = copy.deepcopy(machine)
+    other["key"] = machine["key"].replace("gen:2-1", "gen:2-2")
+    other["refs"]["gen"] = "gen:2-2"
+    document["devices"].append(other)
+    exchange = _rewritten(document)
     events = [{"kind": "gen_trip", "target": f"gen:2-{i}", "t": _T_EVENT} for i in (1, 2)]
     both = _tds(exchange, events)
     for name, values in tripped.items():
@@ -573,9 +570,10 @@ def test_a_step_of_the_power_reference_raises_the_turbine_by_it(
     machine = "8 0.03 0.4 0.05 6.5 1 1.8 1.7 0.3 0.55 0.25 0.2 0 0"
     records = [f"{bus} 'GENROU' 1 {machine} /" for bus in (1, 2, 3, 4)]
     records.append(f"1 '{model}' 1 {_GOVERNORS[model]} /")
-    exchange = _rewritten(
-        kundur_exchange, tmp_path, kundur_exchange["document"], "\n".join(records) + "\n"
-    )
+    raw, dyr = tmp_path / "kundur.raw", tmp_path / "kundur.dyr"
+    write_raw_document(validate_case_document(kundur_exchange["document"]), raw)
+    dyr.write_text("\n".join(records) + "\n", encoding="utf-8")
+    exchange = _rewritten(read_case_file(raw, [dyr]).held.document.model_dump(mode="json", by_alias=True))
     change = {"kind": "setpoint", "target": "gen:1-1", "signal": "p_ref", "method": method}
     value = step
     if method == "=":
@@ -612,7 +610,7 @@ def test_what_changes_nothing_is_left_out_with_a_note(
     idle = copy.deepcopy(document["loads"][0]) | {"in_service": False}
     idle |= {"key": f"load:{idle['bus']}-9", "id": "9"}
     document["loads"].append(idle)
-    exchange = _rewritten(kundur_exchange, tmp_path, document)
+    exchange = _rewritten(document)
     notes: list[str] = []
     run = _tds(
         exchange,
@@ -684,14 +682,12 @@ def test_machines_rated_apart_from_their_generators_have_andes_modes(
 
 def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) -> None:
     exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
-    dyr = Path(exchange["dyr"])
     # A saturation that falls as the voltage rises, in the exciter on bus 3 alone.
-    lines = dyr.read_text(encoding="utf-8").splitlines()
-    at = next(i for i, line in enumerate(lines) if line.startswith("3 'EXDC2'"))
-    words = lines[at].split()
-    words[-5:-1] = ["2", "0.5", "3", "0.1"]
-    lines[at] = " ".join(words)
-    dyr.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    exciter = next(
+        one for one in exchange["document"]["devices"]
+        if one["kind"] == "EXDC2" and one["key"].startswith("gen:3-1/")
+    )
+    exciter["params"] |= {"E1": 2.0, "SE1": 0.5, "E2": 3.0, "SE2": 0.1}
     grid, keys, notes = build_grid(exchange)
     assert list(keys.left_out) == ["gen:3-1"]
     assert not any(str(tmp_path) in note for note in notes)
@@ -853,3 +849,17 @@ def test_a_bus_that_ends_without_a_voltage_is_said_unless_a_fault_is_on() -> Non
     assert "bus:2" in note and "bus:1" not in note
     assert _dead_at_the_end(times, variables, [{**fault, "t_clear": 2.0}]) == []
     assert _dead_at_the_end(times[:1], [{**v, "values": v["values"][:1]} for v in variables], []) == []
+
+
+def test_angles_stand_from_the_reference_of_the_case() -> None:
+    """The case has its reference at 7.5 degrees, where VeraGrid starts it at zero."""
+    held = loaded_state(
+        "veragrid", {"document": whole_system(6).model_dump(mode="json", by_alias=True)}
+    )
+    solved = load_runtime("veragrid").dispatch(held, "run_pflow", {}, None, None, None)["bus_angles"]
+    answer = held.run_tds(t_end=0.02, step=0.01, disturbances=[], load_model="impedance")
+    found = {row["name"]: row["values"][0] for row in answer["traces"]["variables"]}
+    assert solved["bus:10"] == pytest.approx(np.radians(7.5))
+    assert {key: found[f"angle|{key}"] for key in solved} == pytest.approx(solved, abs=1e-5)
+    # A machine that gives power runs ahead of its bus.
+    assert found["rotor_angle|gen:10-1"] > solved["bus:10"]

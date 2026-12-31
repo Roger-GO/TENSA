@@ -66,4 +66,38 @@ def holding(document: CaseDocument) -> Holding:
     return found
 
 
-__all__ = ["Holding", "holding"]
+def fixed_beside(document: CaseDocument) -> dict[str, float]:
+    """The reactive power, in MVAr, of each unit that holds no voltage beside one that does.
+
+    A RAW file has one voltage for a bus and no word for such a unit. It has the two reactive
+    limits, and with both at the set value the unit gives that and no other.
+    """
+    held = holding(document).volts
+    buses = {unit.bus for unit in document.generators if unit.in_service and unit.key in held}
+    return {
+        unit.key: unit.q_mvar or 0.0
+        for unit in document.generators
+        if unit.in_service and unit.key not in held and unit.bus in buses
+    }
+
+
+def _is_fixed(unit: GeneratorRecord) -> bool:
+    return unit.q_min_mvar is not None and unit.q_min_mvar == unit.q_max_mvar == (unit.q_mvar or 0.0)
+
+
+def without_fixed_set_points(document: CaseDocument) -> CaseDocument:
+    """``document`` as a file that says it as :func:`fixed_beside` does: a unit whose two reactive
+    limits are its set value holds no voltage where another on its bus can."""
+    able = {
+        unit.bus
+        for unit in document.generators
+        if unit.in_service and unit.v_set_pu is not None and not _is_fixed(unit)
+    }
+    units = [
+        unit.model_copy(update={"v_set_pu": None}) if _is_fixed(unit) and unit.bus in able else unit
+        for unit in document.generators
+    ]
+    return document.model_copy(update={"generators": units})
+
+
+__all__ = ["Holding", "fixed_beside", "holding", "without_fixed_set_points"]

@@ -12,7 +12,6 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tensa.engines.veragrid.static import run_pflow
@@ -22,12 +21,9 @@ from tests._exchange import make_exchange
 def _state(folder: Path, data: dict[str, Any]) -> Any:
     document = validate_case_document(data)
     folder.mkdir(parents=True, exist_ok=True)
-    write_raw_document(document, folder / "case.raw")
     state = veragrid_runtime().make_state(None, "test", None)
     state.load_exchange({
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "case.raw"), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     })
     return state
 

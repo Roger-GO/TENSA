@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -30,44 +31,47 @@ def make_exchange(folder: Path, *names: str) -> dict[str, Any]:
     files = _copy(folder / "in", names)
     wrapper = Wrapper(workspace=folder)
     wrapper.load_case(files[0], files[1:] or None)
-    return exchange_of(wrapper, folder)
+    return exchange_of(wrapper)
 
 
-def exchange_of(wrapper: Any, folder: Path) -> dict[str, Any]:
-    """The exchange of the case a wrapper has open, with its files in ``folder``."""
+def exchange_of(wrapper: Any, folder: Path | None = None) -> dict[str, Any]:
+    """What an engine is handed of the case a wrapper has open."""
     from tensa.engines.andes.case_doc import build_case_document
-    from tensa.engines.doc_matpower import write_matpower_document
+
+    del folder
+    document = build_case_document(wrapper)
+    return {"document": document.model_dump(mode="json", by_alias=True)}
+
+
+def files_of(exchange: dict[str, Any], folder: Path) -> tuple[Path, Path | None]:
+    """The PSS/E files TENSA writes of the case of ``exchange``: the ``.raw`` and the ``.dyr``."""
+    from tensa.engines.case_doc import validate_case_document
     from tensa.engines.doc_raw import write_raw_document
     from tensa.engines.language.psse import write_records
 
-    document = build_case_document(wrapper)
+    document = validate_case_document(exchange["document"])
     raw, dyr = folder / "exchange.raw", folder / "exchange.dyr"
-    write_raw_document(document, raw, no_limit_as_zero=True)
-    write_matpower_document(document, folder / "exchange.m", no_limit_as_zero=True)
+    write_raw_document(document, raw)
     records = write_records(document)
+    if not records.written:
+        return raw, None
     dyr.write_text(records.text, encoding="utf-8")
-    return {
-        "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(raw),
-        "dyr": str(dyr) if records.written else None,
-        "matpower": str(folder / "exchange.m"),
-        "native": None,
-        "fingerprint": "test",
-        "notes": [],
-    }
+    return raw, dyr
 
 
 def andes_system(exchange: dict[str, Any]) -> Any:
-    """The System ANDES reads from the exchange's files, before setup."""
+    """The System ANDES reads from the PSS/E files of the case, before setup."""
     import andes
 
-    return andes.load(
-        exchange["raw"],
-        addfile=exchange["dyr"],
-        setup=False,
-        no_output=True,
-        default_config=True,
-    )
+    with tempfile.TemporaryDirectory() as folder:
+        raw, dyr = files_of(exchange, Path(folder))
+        return andes.load(
+            str(raw),
+            addfile=None if dyr is None else str(dyr),
+            setup=False,
+            no_output=True,
+            default_config=True,
+        )
 
 
 def andes_power_flow(folder: Path, *names: str) -> dict[str, dict[str, Any]]:
@@ -100,25 +104,11 @@ def power_flow_of(wrapper: Any) -> dict[str, dict[str, Any]]:
 
 
 def document_exchange(folder: Path, document: dict[str, Any]) -> dict[str, Any]:
-    """The exchange of a case document written in a test, with its files in ``folder``."""
+    """What an engine is handed of a case document written in a test."""
     from tensa.engines.case_doc import validate_case_document
-    from tensa.engines.doc_matpower import write_matpower_document
-    from tensa.engines.doc_raw import write_raw_document
 
-    folder.mkdir(parents=True, exist_ok=True)
-    checked = validate_case_document(document)
-    raw, matpower = folder / "exchange.raw", folder / "exchange.m"
-    write_raw_document(checked, raw)
-    write_matpower_document(checked, matpower)
-    return {
-        "document": checked.model_dump(mode="json", by_alias=True),
-        "raw": str(raw),
-        "dyr": None,
-        "matpower": str(matpower),
-        "native": None,
-        "fingerprint": "test",
-        "notes": [],
-    }
+    del folder
+    return {"document": validate_case_document(document).model_dump(mode="json", by_alias=True)}
 
 
 def loaded_state(engine: str, exchange: dict[str, Any]) -> Any:

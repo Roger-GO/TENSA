@@ -9,9 +9,6 @@
  *   transformers, and the controllers of the .dyr file that goes with it), and
  *   MATPOWER (.m) cannot be written at all.
  * - The case has no companion files (a .dyr, say), which a save would not carry along.
- * - No clone of the case exists. Controller parameter edits live in a copy so the
- *   file stays as it was; writing the system over the file would end that, and
- *   "Discard all parameter edits" would no longer have an original to go back to.
  * - A snapshot restore or a bundle import has not replaced the system since the
  *   case was opened. It is then not the open file plus the user's edits, and a
  *   bundle may hold another case altogether.
@@ -20,9 +17,8 @@
  * new document does. The `reason` says which of the above applies, in a sentence the
  * Save system as dialog can show.
  *
- * Disturbances a run committed to the system are not checked here: the server refuses
- * to write them over the case file (they would come back as the case's own events), and
- * the answer reaches the user as the toast of a failed save.
+ * The disturbances of a run are no part of the case, and are taken off the session before
+ * its system is written (`withoutRunDisturbances` in `api/queries/startAfresh.ts`).
  */
 import type { CaseSelection } from '@/store/case';
 import { baseName, extensionOf } from '@/lib/paths';
@@ -34,8 +30,6 @@ export type SaveInPlaceTarget =
 
 /** What the system's state means for a save, besides the case selection. */
 export interface SaveInPlaceState {
-  /** The per-session clone-on-write copy exists (a controller parameter was edited). */
-  cloneInitialized: boolean;
   /** A snapshot restore or bundle import replaced the system (`replaced` of the edit journal). */
   replaced: boolean;
 }
@@ -55,18 +49,10 @@ export function saveInPlaceTarget(
     return { ok: false, reason: 'This system was built here and has no file yet.' };
   }
   const name = baseName(path);
-  if (state.cloneInitialized) {
-    return {
-      ok: false,
-      reason:
-        'Your controller parameter edits are held in a copy of the case, so the file you opened stays as it was. ' +
-        'Use Save parameter edits as case to write them out, or save the whole system under a new name.',
-    };
-  }
   if (state.replaced) {
     return {
       ok: false,
-      reason: `A snapshot or bundle you loaded replaced the system, so it is no longer ${name} with your edits. Save it under a new name, or reload the case from its file first.`,
+      reason: `A snapshot or bundle you loaded replaced the system, so it is no longer ${name} with your edits. Save it under a new name, or go back to the file first.`,
     };
   }
   // The extension is matched as written: the server only takes `.xlsx` and `.json`.

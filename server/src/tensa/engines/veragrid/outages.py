@@ -9,24 +9,26 @@ import numpy as np
 from tensa.engines.outage_series import DcNetwork
 from tensa.engines.veragrid.repeated import RepeatedPowerFlow
 
-#: What VeraGrid does with a part an outage cuts off.
-CUT_OFF = (
-    "A part that an outage leaves without a reference is carried by a unit there that holds a "
-    "voltage, as VeraGrid has it; one without such a unit has no supply and is not counted."
-)
+#: What becomes of a part of the network that an outage cuts off, by the rule of every engine.
+CUT_OFF = "Buses an outage leaves without a reference have no supply and are not counted."
 
 
 class Outages:
     """The network the outage studies solve, as ``outage_series.OutageNetwork`` asks."""
 
-    def __init__(self, state: Any, *, follows: bool = False) -> None:
+    def __init__(self, state: Any, *, dc: bool, follows: bool = False) -> None:
+        """``dc`` is whether the study asks for DC solutions, and ``follows`` whether the units
+        follow the load."""
         _exchange, document, _grid, _keys = state.require()
-        grid, keys = state.fresh_grid()
-        self.flow = RepeatedPowerFlow(grid, keys, document)
+        grid, keys = state.fresh_grid(for_dc=dc)
+        self.flow = RepeatedPowerFlow(grid, keys, document, needs_reference=True)
         self.branch_keys, self.rates = self.flow.branch_keys, self.flow.rates
         self._follows = follows
-        devices = {**keys.branches, **keys.generators}
-        self._on = {key: bool(device.active) for key, device in devices.items()}
+        # A line to a bus out of service carries nothing, so the network without it is the same.
+        self._on = {
+            key: bool(one.active and one.bus_from.active and one.bus_to.active)
+            for key, one in keys.branches.items()
+        } | {key: bool(one.active and one.bus.active) for key, one in keys.generators.items()}
 
     def is_on(self, key: str) -> bool:
         return self._on[key]

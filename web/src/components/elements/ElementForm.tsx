@@ -140,7 +140,7 @@ export interface ElementFormProps {
   submitLabel?: string;
   /** What the button beside it says. Default: Cancel. */
   cancelLabel?: string;
-  /** Why the form cannot be sent whatever it holds (a run has locked the system), or nothing. */
+  /** Why the form cannot be sent whatever it holds (a run is under way), or nothing. */
   blockedReason?: string | null;
   /**
    * A field to put the cursor in, asked for from outside the form (the Pick

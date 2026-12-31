@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,6 +10,7 @@ import pytest
 
 from tensa.core.disturbance import FaultSpec
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.routines import run_routine
 
@@ -195,11 +195,7 @@ def test_ieee14_real_engine(tmp_path_factory: pytest.TempPathFactory) -> None:
     exchange = make_exchange(folder, "ieee14/ieee14.raw", "ieee14/ieee14.dyr")
     state = SiennaState(workspace=str(folder), session_id="pflow-series", owner_pid=None)
     try:
-        state.load_case(
-            Path(exchange["raw"]),
-            addfiles=[Path(exchange["dyr"])] if exchange["dyr"] else None,
-            on_unsupported="drop",
-        )
+        state.load_document(validate_case_document(exchange["document"]), "drop")
     except EngineUnavailableError as exc:
         pytest.skip(str(exc))
     state.run_pflow()

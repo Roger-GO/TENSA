@@ -64,10 +64,9 @@ The UI keeps its finished time-domain runs and the last power flows in the brows
 
 ## Editing a case
 
-There are two ways to change a case in the UI.
+The element builder adds buses, lines, transformers, generators, exciters, governors, a battery, loads and shunts. The **Properties** tab edits or deletes the selected element, whether you added it or the case file brought it, and the parameters of a controller are edited there like any other. The tables of the System bar edit values in place.
 
-- **Before a run**, the element builder adds buses, lines, transformers, generators, exciters, governors, a battery, loads and shunts, and the **Properties** tab edits or deletes an element, including the ones the case file brought. **Undo** and **Redo** step back and forward through these edits, and **Save system as** writes the result to a file. The tables also edit values in place.
-- **In Edit mode**, the parameters of the dynamic controllers can be changed on a copy of the case. Nothing touches the loaded system until you save the edits as a case, and **Discard all parameter edits** drops them.
+**Undo** and **Redo** step back and forward through these edits. The case file is not touched until you save: **Save system as** writes the case with its edits to a file, and **Go back to the file** drops the edits. The only time an edit has to wait is while a run is under way.
 
 ## Trust model
 

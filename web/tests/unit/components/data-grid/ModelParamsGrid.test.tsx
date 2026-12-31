@@ -151,23 +151,17 @@ beforeEach(() => {
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
     selectedElement: null,
-    editMode: 'run',
   });
   usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
   useRunsStore.setState({ runs: {} });
   useSldStore.setState({ selectedNodeId: null });
-  client.put.mockImplementation(async (path: string) =>
-    path.includes('/case/clone/')
-      ? { model: 'IEEEX1', idx: 'E1', param: 'KA', new_value: 1, undo_depth: 1, redo_depth: 0 }
-      : { idx: '1', name: 'x', kind: 'GENROU', params: {} },
-  );
+  client.put.mockResolvedValue({ idx: '1', name: 'x', kind: 'GENROU', params: {} });
   client.post.mockResolvedValue({ ...TOPOLOGY, state: 'pre-setup' });
 });
 
 afterEach(() => {
   cleanup();
   mockTopology = null;
-  useCaseStore.setState({ editMode: 'run' });
 });
 
 describe('<MachinesGrid />', () => {
@@ -393,18 +387,6 @@ describe('<MachinesGrid />', () => {
     );
   });
 
-  it('is locked once a run has started, and Edit mode does not open it (a machine has no copy of the file)', () => {
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    useCaseStore.setState({ editMode: 'edit' });
-    render(<MachinesGrid />);
-    expect(cell('machines', 'GENROU-G1', 'xd1')).not.toHaveAttribute('data-editable');
-    expect(screen.getByTestId('machines-grid-hint')).toHaveTextContent(
-      'A run has fixed the system.',
-    );
-    expect(screen.getByTestId('grid-reset-run')).toBeInTheDocument();
-    expect(screen.queryByTestId('edit-mode-toggle')).not.toBeInTheDocument();
-  });
-
   it('selects the machine as the generator at its idx, and marks the row of the selected one', async () => {
     const user = userEvent.setup();
     render(<MachinesGrid />);
@@ -474,41 +456,19 @@ describe('<ExcitersGrid />', () => {
     expect(headings()).toContain('Switch');
   });
 
-  it('writes to the System in memory before a run, with the Edit mode switch in the bar', async () => {
-    const user = userEvent.setup();
-    render(<ExcitersGrid />);
-    expect(screen.getByTestId('edit-mode-toggle')).toBeInTheDocument();
-    expect(cell('exciters', 'IEEEX1-E1', 'KA')).toHaveAttribute('data-editable', 'true');
-    // The machine it is on is a link, not a value.
-    expect(cell('exciters', 'IEEEX1-E1', 'syn')).not.toHaveAttribute('data-editable');
-    await typeInto(user, cell('exciters', 'IEEEX1-E1', 'KA'), '250');
-    expect(puts()).toEqual([['/sessions/s1/elements/IEEEX1/E1', { params: { KA: 250 } }]]);
-  });
-
-  it('writes to a copy of the case file in Edit mode, after a run too', async () => {
-    const user = userEvent.setup();
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    useCaseStore.setState({ editMode: 'edit' });
-    render(<ExcitersGrid />);
-    await typeInto(user, cell('exciters', 'IEEEX1-E2', 'TA'), '0.04');
-    expect(puts()).toEqual([['/sessions/s1/case/clone/params/IEEEX1/E2/TA', { value: 0.04 }]]);
-  });
-
-  it('is locked after a run outside Edit mode, and Edit mode unlocks it', async () => {
-    const user = userEvent.setup();
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    render(<ExcitersGrid />);
-    expect(cell('exciters', 'IEEEX1-E1', 'KA')).not.toHaveAttribute('data-editable');
-    expect(screen.getByTestId('exciters-grid-hint')).toHaveTextContent(
-      'Edit mode changes controller values without a reset.',
-    );
-    // Reset run is the other way out.
-    expect(screen.getByTestId('grid-reset-run')).toBeInTheDocument();
-    await user.click(screen.getByTestId('edit-mode-toggle'));
-    expect(useCaseStore.getState().editMode).toBe('edit');
-    expect(cell('exciters', 'IEEEX1-E1', 'KA')).toHaveAttribute('data-editable', 'true');
-    expect(screen.queryByTestId('grid-reset-run')).not.toBeInTheDocument();
-  });
+  it.each(['pre-setup', 'committed'] as const)(
+    'is changed in the case itself (%s)',
+    async (state) => {
+      const user = userEvent.setup();
+      mockTopology = { ...TOPOLOGY, state };
+      render(<ExcitersGrid />);
+      expect(cell('exciters', 'IEEEX1-E1', 'KA')).toHaveAttribute('data-editable', 'true');
+      // The machine it is on is a link, not a value.
+      expect(cell('exciters', 'IEEEX1-E1', 'syn')).not.toHaveAttribute('data-editable');
+      await typeInto(user, cell('exciters', 'IEEEX1-E1', 'KA'), '250');
+      expect(puts()).toEqual([['/sessions/s1/elements/IEEEX1/E1', { params: { KA: 250 } }]]);
+    },
+  );
 
   it('selects a controller by its model and idx, as a click on it in the diagram does', async () => {
     const user = userEvent.setup();
@@ -646,11 +606,10 @@ describe('<OtherModelsGrid />', () => {
     });
   });
 
-  it('writes a model the engine lacks to the case itself, whatever the mode', async () => {
+  it('writes a model the engine lacks to the case itself', async () => {
     const user = userEvent.setup();
     mockTopology = OTHER_MODELS;
     useSessionStore.setState({ engine: 'andes' });
-    useCaseStore.setState({ editMode: 'edit' });
     render(<ExcitersGrid />);
     await typeInto(user, cell('exciters', 'ESAC6A-E1', 'Ka'), '400');
     expect(puts()).toEqual([['/sessions/s1/elements/ESAC6A/E1', { params: { Ka: 400 } }]]);
@@ -660,8 +619,6 @@ describe('<OtherModelsGrid />', () => {
   it('selects a motor by its model, and writes to the case itself', async () => {
     const user = userEvent.setup();
     mockTopology = WITH_OTHERS;
-    // Edit mode changes a copy of the case, which is for the controllers.
-    useCaseStore.setState({ editMode: 'edit' });
     render(<OtherModelsGrid />);
     await user.click(screen.getByTestId('other-models-grid-model-Motor5'));
     await user.click(screen.getByTestId('other-models-grid-row-Motor5-M1'));

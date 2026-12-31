@@ -16,6 +16,7 @@ from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controlle
 from tensa.core.tds_steps import land_on_time
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.load_model import aim_load_steps
+from tensa.core.wrapper.pflow import solve_pflow
 from tensa.core.wrapper.results import (
     TdsBatchResult,
     TdsInitClamp,
@@ -199,7 +200,7 @@ class TdsMixin(WrapperBase):
         # ANDES TDS requires a converged power-flow solution as initial
         # conditions, exactly as ``run_tds`` does it.
         if not bool(getattr(ss.PFlow, "converged", False)):
-            ss.PFlow.run()
+            solve_pflow(ss)
             if not bool(getattr(ss.PFlow, "converged", False)):
                 raise SetupFailedError(
                     "power flow did not converge; TDS cannot begin"
@@ -370,7 +371,7 @@ class TdsMixin(WrapperBase):
         # settings: a power-flow request's options (``run_pflow``) apply only to a
         # run that request makes.
         if not bool(getattr(ss.PFlow, "converged", False)):
-            ss.PFlow.run()
+            solve_pflow(ss)
             if not bool(getattr(ss.PFlow, "converged", False)):
                 raise SetupFailedError(
                     "power flow did not converge; TDS cannot begin"

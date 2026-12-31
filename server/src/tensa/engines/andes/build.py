@@ -21,12 +21,14 @@ from tensa.engines.andes.elements import (
     Record,
     network_of,
     params_of,
+    parts_at_one_pu,
     record_of,
     shares_of,
 )
 from tensa.engines.andes.events import EVENT_KINDS, SECOND, EventDevice, event_devices
+from tensa.engines.andes.loads import hold_voltage_loads
 from tensa.engines.andes.stand_ins import STAND_INS, notes_of, runs_as, stand_ins
-from tensa.engines.case_doc import CaseDocument, DeviceRecord, system_base
+from tensa.engines.case_doc import CaseDocument, DeviceRecord, GeneratorRecord, system_base
 from tensa.engines.keys import named
 from tensa.engines.language import kinds, kinds_in
 from tensa.engines.language.holding import holding
@@ -162,6 +164,38 @@ def device_records(
     return records, loose
 
 
+class _Ratings:
+    """What a device is rated for where the case does not say, which is what it is connected to.
+
+    ANDES has a default of its own instead, 100 MVA and 110 kV, whatever the network is.
+    """
+
+    def __init__(self, document: CaseDocument) -> None:
+        self._volts = {bus.key: bus.vn_kv for bus in document.buses}
+        numbers = {bus.number: bus.vn_kv for bus in document.buses}
+        self._units = {
+            unit.key: {"Sn": unit.mbase_mva, "ra": unit.r_source_pu, "Vn": numbers.get(unit.bus)}
+            for unit in document.generators
+        }
+        self._nodes = {
+            device.key: device.params.get("Vdcn") for device in document.devices if device.kind == "Node"
+        }
+        self._base = system_base(document)
+
+    def of(self, record: DeviceRecord) -> dict[str, Any]:
+        found: dict[str, Any] = {"Sn": self._base, "Vn": self._volts.get(str(record.refs.get("bus")))}
+        for end in ("1", "2"):
+            found[f"Vdcn{end}"] = self._nodes.get(str(record.refs.get(f"node{end}")))
+        unit = self._units.get(str(record.refs.get("gen")), {})
+        found |= {name: value for name, value in unit.items() if value}
+        return {name: value for name, value in found.items() if value is not None}
+
+
+def ratings_of(document: CaseDocument, record: DeviceRecord) -> dict[str, Any]:
+    """The ratings of what ``record`` is connected to, for the ones it gives none of its own."""
+    return _Ratings(document).of(record)
+
+
 def build_system(
     document: CaseDocument,
     handles: Mapping[str, tuple[str, int | str]] | None = None,
@@ -215,16 +249,24 @@ def build_system(
         )
 
     net = network_of(document)
+    held = holding(document)
     bus_idx: dict[int, int | str] = {}
     for bus in document.buses:
         bus_idx[bus.number] = handle(bus.key, "Bus", bus.number)
-        add("Bus", bus_idx[bus.number], bus.name, bus.in_service, params_of(bus, net)[1])
+        on = bus.in_service and bus.type != "isolated"
+        add("Bus", bus_idx[bus.number], bus.name, on, params_of(bus, net)[1])
 
     def add_record(record: Record) -> int | str:
-        model, params = params_of(record, net, known.get(record.key, (None,))[0])
+        wanted = known.get(record.key, (None,))[0]
+        if isinstance(record, GeneratorRecord) and record.key not in held.volts:
+            wanted = wanted or "PV"  # a Slack would hold the angle of its bus through a run
+        model, params = params_of(record, net, wanted)
         for own in ("bus", "bus1", "bus2", "busr"):
             if own in params:
                 params[own] = bus_idx[params[own]]
+        if model == "Line" and params.get("r") is None:
+            # None is no resistance, in every engine, and ANDES would put 1e-8 pu.
+            params["r"] = 0.0
         idx = handle(record.key, model)
         add(model, idx, record.name, record.in_service, params)
         return idx
@@ -233,26 +275,29 @@ def build_system(
         add_record(line)
     for transformer in document.transformers:
         add_record(transformer)
-    held = holding(document)
+    # A machine reads the id of its unit, and ANDES reads them all as numbers or all as text.
+    lettered = any(isinstance(unit.more.get("subidx"), str) for unit in document.generators)
     for generator in document.generators:
+        if lettered:
+            more = {**generator.more, "subidx": generator.id}
+            generator = generator.model_copy(update={"more": more})
         voltage = held.volts.get(generator.key)
         if voltage is not None and voltage != generator.v_set_pu:
             generator = generator.model_copy(update={"v_set_pu": voltage})
         add_record(generator)
+    varying = []
     for load in document.loads:
         idx = add_record(load)
         if load.zip is not None:
-            split = f"{load.key}/zip"
-            add("ZIP", handle(split, "ZIP"), None, True, {"pq": idx, **shares_of(load, net)})
+            split = handle(f"{load.key}/zip", "ZIP")
+            add("ZIP", split, None, load.in_service, {"pq": idx, **shares_of(load, net)})
+            if load.in_service and any((*load.zip.p[:2], *load.zip.q[:2])):
+                varying.append((bus_idx[load.bus], idx, split, *parts_at_one_pu(load, net)))
+    hold_voltage_loads(ss, varying)
     for shunt in document.shunts:
         add_record(shunt)
 
-    # A record of PSS/E leaves the base of a machine to the generator it is on.
-    volts = {bus.number: bus.vn_kv for bus in document.buses}
-    rating = {
-        unit.key: {"Sn": unit.mbase_mva, "ra": unit.r_source_pu, "Vn": volts.get(unit.bus)}
-        for unit in document.generators
-    }
+    ratings = _Ratings(document)
     here = {record.key: runs_as(record.kind) for record in document.devices}
     known |= stand_ins(document, known)
     unknown: dict[str, list[str]] = {}
@@ -275,9 +320,9 @@ def build_system(
             for own, ref in record.refs.items()
         }
         has = ss.models[model].params
-        given: Mapping[str, Any] = record.params
+        given: Mapping[str, Any] = {**ratings.of(record), **record.params}
         if model != record.kind:
-            given = STAND_INS[record.kind].params_of({**rating.get(str(record.refs.get("gen")), {}), **given})
+            given = STAND_INS[record.kind].params_of(given)
         params = {own: _for_andes(value) for own, value in given.items() if own in has}
         add(model, built.handles[record.key][1], record.name, record.in_service, params | refs)
 
@@ -337,5 +382,6 @@ __all__ = [
     "build_system",
     "device_records",
     "event_devices_of",
+    "ratings_of",
     "with_the_rest",
 ]

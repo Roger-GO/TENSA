@@ -17,6 +17,7 @@ from tensa.core.errors import NoCaseLoadedError, SetupFailedError
 from tensa.core.snapshot import SnapshotEngineMismatchError
 from tensa.core.wrapper.base import _sanitize_message
 from tensa.core.wrapper.case import CaseMixin
+from tensa.core.wrapper.pflow import solve_pflow
 
 if TYPE_CHECKING:
     from tensa.core.snapshot import SnapshotMetadata
@@ -455,7 +456,7 @@ class SnapshotMixin(CaseMixin):
             if metadata.has_pflow:
                 self._ensure_setup()
                 ss = self._require_loaded()
-                ss.PFlow.run()
+                solve_pflow(ss)
 
         return RestoreSnapshotResult(
             used_dill=used_dill,

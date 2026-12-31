@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from tensa.api.case_export import export_case
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import (
     OWNER_MARKER_NAME,
@@ -29,6 +30,7 @@ from tensa.core.session_dirs import (
     process_start_time,
     read_owner_marker,
 )
+from tensa.engines.export_formats import export_format
 from tests._crash import without_core_dump
 
 pytestmark = pytest.mark.integration
@@ -76,10 +78,12 @@ async def test_the_scratch_dir_records_the_server_as_its_owner(
     sid = await manager.create_session()
     await manager.invoke(sid, "load_case", {"path": str(case)})
     session_root = tmp_path / "ws" / SESSIONS_DIRNAME / sid
-    await manager.invoke(sid, "export_exchange", {"directory": str(session_root / "exchange")})
+    copy = case.with_name("copy.m")
+    await export_case(manager, sid, tmp_path / "ws", export_format("matpower"), [copy])
+    assert copy.is_file()
+    assert [path.name for path in session_root.iterdir()] == [OWNER_MARKER_NAME]
 
-    # The worker wrote the marker, but it names this process (the server), with
-    # the pid space and start time a later server needs to tell it from a stranger
+    # The marker names this process (the server), with the pid space and start time a later server needs to tell it from a stranger
     # that happens to have the same pid.
     marker = read_owner_marker(session_root)
     assert marker is not None

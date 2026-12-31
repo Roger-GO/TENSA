@@ -23,6 +23,7 @@ from tensa.core.wrapper.pflow_extract import (
     _summarize_pflow,
 )
 from tensa.core.wrapper.results import PflowResult
+from tensa.engines.andes.loads import solve_with_voltage_loads
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -70,7 +71,7 @@ def _hold_past_limits(ss: System) -> bool:
     return held
 
 
-def solve_pflow(ss: System, method: str) -> None:
+def solve_pflow(ss: System, method: str = "NR") -> None:
     """Run `ss.PFlow` with the settings already applied, `method` being the
     one in effect, until no generator is past a limit that is enforced.
 
@@ -78,8 +79,20 @@ def solve_pflow(ss: System, method: str) -> None:
     is under 0.01 pu, so a run that converges before that (a small or lightly
     loaded network) ends with a generator past one and calls it converged. Such
     a generator is held at the limit here and the power flow solved again; the
-    limiter lets go of none, so this ends.
+    limiter lets go of none, so this ends. A load that varies with the voltage draws what it
+    does at the one found (`tensa.engines.andes.loads`).
     """
+    settled = solve_with_voltage_loads(ss, lambda: _solve_within_limits(ss, method))
+    if not settled:
+        ss.PFlow.converged = False
+        _log.warning(
+            "the power flow did not settle: the loads that vary with the voltage keep changing "
+            "with it"
+        )
+
+
+def _solve_within_limits(ss: System, method: str) -> None:
+    """One solution with every load at a given power, and no generator past a limit enforced."""
     _run_pflow(ss, method)
     while bool(getattr(ss.PFlow, "converged", False)) and _hold_past_limits(ss):
         before = int(getattr(ss.PFlow, "niter", 0))

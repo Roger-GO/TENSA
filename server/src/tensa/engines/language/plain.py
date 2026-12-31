@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from tensa.engines.andes.elements import network_of, on_unit_base, params_of, shares_of, with_power
+from tensa.engines.andes.elements import network_of, on_unit_base
 from tensa.engines.case_doc import (
     DYNAMICS_NOTE,
     BusRecord,
@@ -41,11 +41,6 @@ NO_RECORD_GROUPS = frozenset(
 #: How the note on the switched shunts begins, for an engine that has their steps.
 SWITCHED_SHUNT_FIXED = "a switched shunt (ShuntSw) is a fixed one here"
 SWITCHED_SHUNTS = ("ShuntTD", "ShuntSw")
-#: How the note on what a branch has to earth begins, for an engine that takes it from ``more``.
-EARTH_NOTE = (
-    "these branches have a conductance to ground (g, g1, g2) or unequal ends (b1, b2), "
-    "which are left out: "
-)
 
 
 def unit_of(key: str, records: Mapping[str, Any]) -> str | None:
@@ -90,13 +85,10 @@ def idle_devices(document: CaseDocument) -> set[str]:
 def plain_document(
     document: CaseDocument,
     *,
-    solved: Mapping[int, float] | None = None,
     blocks: Mapping[str, tuple[float, float]] | None = None,
 ) -> CaseDocument:
     """``document`` with everything in the records that can be.
 
-    ``solved`` is the voltage of each bus in the power flow, where one has converged: a load
-    that varies with the voltage is then the one that draws at it what the case gives.
     ``blocks`` is what each switched shunt has in by then, in MW and MVAr at 1 pu.
     """
     notes = list(document.notes)
@@ -117,30 +109,11 @@ def plain_document(
 
     net = network_of(document)
     loads: list[LoadRecord] = []
-    voltage = solved or {}
-    at_flow = network_of(
-        document.model_copy(
-            update={
-                "buses": [
-                    bus.model_copy(update={"v_pu": voltage.get(bus.number, bus.v_pu)})
-                    for bus in document.buses
-                ]
-            }
-        )
-    )
     for load in document.loads:
         if load.zip is None:
             constant = [0.0, 0.0, 1.0]
             load = load.model_copy(update={"zip": ZipFractions(p=constant, q=constant)})
-        elif solved:
-            drawn = params_of(load, net)[1]
-            load = with_power(load, drawn["p0"], drawn["q0"], at_flow, shares_of(load, net))
         loads.append(load)
-    if not solved and any(load.zip is not None for load in document.loads):
-        notes.append(
-            "ANDES holds a load that depends on the voltage at its power for the voltage of the "
-            "power flow; with none solved yet, the voltages the case gives are taken for it."
-        )
 
     shunts = [*document.shunts]
     switched: list[str] = []
@@ -176,13 +149,10 @@ def plain_document(
             "voltage control are left out: " + ", ".join(switched)
         )
 
-    beyond: list[str] = []
-    lines = [_with_end_shunts(line, 1.0, net.vn, net.base_mva, beyond) for line in document.lines]
+    lines = [_with_end_shunts(line, 1.0, net.vn, net.base_mva) for line in document.lines]
     transformers = [
-        _with_end_shunts(transformer, 1.0, None, None, beyond) for transformer in document.transformers
+        _with_end_shunts(transformer, 1.0, None, None) for transformer in document.transformers
     ]
-    if beyond:
-        notes.append(EARTH_NOTE + ", ".join(beyond))
     if unused:
         notes.append(
             "these dynamic models are out of service (u = 0), or work for one that is, and are "
@@ -241,15 +211,12 @@ def _with_end_shunts[Branch: (LineRecord, TransformerRecord)](
     factor: float,
     vn: Mapping[int, float | None] | None,
     base_mva: float | None,
-    beyond: list[str],
 ) -> Branch:
     """``record`` with what it has at its two ends in its charging, where both have the same:
     half of the charging stands at each end, so equal ends are that much more of it."""
     more = {name: float(record.more.get(name, 0.0)) for name in ("g", "g1", "g2", "b1", "b2")}  # type: ignore[arg-type]
     if not any(more.values()):
         return record
-    if more["b1"] != more["b2"] or any(more[name] for name in ("g", "g1", "g2")):
-        beyond.append(record.key)
     if more["b1"] != more["b2"] or not more["b1"]:
         return record
     if vn is not None:
@@ -272,5 +239,5 @@ def _as_number(value: Any) -> float | None:
 
 
 __all__ = [
-    "EARTH_NOTE", "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
+    "SWITCHED_SHUNT_FIXED", "idle_devices", "plain_document", "unit_of",
 ]

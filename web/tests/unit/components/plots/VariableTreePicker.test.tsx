@@ -143,7 +143,7 @@ describe('VariableTreePicker', () => {
   });
 
   it('offers the variables of a pinned run when no run is active, and picks its bus voltages', () => {
-    // After Reset run, a case change or a reload of the page: runs to read, none active.
+    // After Clear run from view, a case change or a reload of the page: runs to read, none active.
     seedRun('r1', ['Bus_1_v', 'Bus_5_v', 'Gen_1_omega']);
     useRunsStore.getState().markRunDone('r1', 1);
     useRunsStore.getState().clearActiveRun();

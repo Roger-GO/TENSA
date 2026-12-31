@@ -266,7 +266,6 @@ describe('Ctrl/Cmd+S on a case that can be written back', () => {
   function openEditedXlsx(): void {
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('cases/ieee14.xlsx'), addfiles: [] },
-      cloneInitialized: false,
     });
     useEditJournalStore.getState().reset();
     useEditJournalStore
@@ -275,7 +274,6 @@ describe('Ctrl/Cmd+S on a case that can be written back', () => {
   }
 
   afterEach(() => {
-    useCaseStore.setState({ cloneInitialized: false });
     useEditJournalStore.getState().reset();
   });
 
@@ -305,16 +303,6 @@ describe('Ctrl/Cmd+S on a case that can be written back', () => {
     expect(postSpy).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledWith(expect.stringMatching(/nothing to save/i));
     expect(posted).toEqual([]);
-  });
-
-  it('opens Save system as instead while the parameter edits live in a copy of the case', async () => {
-    openEditedXlsx();
-    useCaseStore.setState({ cloneInitialized: true });
-    render(withProviders(<GlobalShortcuts />));
-    press(CTRL_S);
-    await settle();
-    expect(postSpy).not.toHaveBeenCalled();
-    expect(posted).toEqual(['save-system']);
   });
 });
 

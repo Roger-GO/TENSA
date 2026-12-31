@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import andes_power_flow, document_exchange, loaded_state, make_exchange
 
@@ -196,7 +195,7 @@ def test_dc_optimal_power_flow_finds_the_least_cost(rts24: dict[str, Any]) -> No
     )
     assert answer["objective_usd_h"] < linear["objective_usd_h"] < 61001.0 * 1.005
     assert any("Only the linear part" in note for note in linear["notes"])
-    assert any("in 100 straight pieces" in note for note in answer["notes"])
+    assert any("until it no longer changes" in note for note in answer["notes"])
 
 
 @pytest.mark.parametrize("model", ["dc", "ac"])
@@ -315,15 +314,8 @@ def _two_bus_exchange(folder: Path) -> dict[str, Any]:
              "mbase_mva": 250.0, "r_source_pu": 0.0, "x_subtransient_pu": 0.5}
         ],
     })
-    write_raw_document(document, folder / "two_bus.raw")
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "two_bus.raw"),
-        "dyr": None,
-        "matpower": None,
-        "native": None,
-        "fingerprint": "test",
-        "notes": [],
     }
 
 

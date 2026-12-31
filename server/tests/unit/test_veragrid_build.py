@@ -29,7 +29,7 @@ from tests._networks import admittance, mismatch, network
 
 def _exchange(document: CaseDocument) -> dict[str, Any]:
     """An exchange with the document alone, which is all a grid needs."""
-    return {"document": document.model_dump(mode="json", by_alias=True), "dyr": None}
+    return {"document": document.model_dump(mode="json", by_alias=True)}
 
 
 def _build(document: CaseDocument, **how: bool) -> tuple[Any, KeyMap, list[str]]:
@@ -223,7 +223,7 @@ def test_a_unit_holds_a_voltage_where_the_case_says_so() -> None:
     _grid, keys, notes = _build(document)
     assert _holding(keys) == {"gen:1-1", "gen:2-1", "gen:4-1"}
     assert keys.generators["gen:4-1"].Vset == 1.0
-    assert "gen:4-1" in _about(notes, "no voltage set-point, and 1 pu is taken")
+    assert "gen:4-1" in _about(notes, "no voltage set point is given, and 1 pu is taken")
     assert "gen:3-1" in _about(notes, "gives its stated reactive power")
 
 
@@ -356,15 +356,16 @@ def test_a_missing_frequency_is_told() -> None:
 # Dynamic models
 
 
-def test_the_dynamic_models_go_to_the_units_they_name(tmp_path: Path) -> None:
+def test_the_dynamic_models_go_to_the_units_they_name() -> None:
     """Two units on one bus, one with models."""
     document = _case(generators=[
         _unit(1, "1", v_set_pu=1.02, mbase_mva=50.0, x_source_pu=0.3),
         _unit(1, "2", v_set_pu=1.02, mbase_mva=50.0, x_source_pu=0.3),
-    ])
-    dyr = tmp_path / "case.dyr"
-    dyr.write_text("1 'GENCLS' 2 4.0 0.0 /\n", encoding="utf-8")
-    exchange = _exchange(document) | {"dyr": str(dyr)}
+    ], devices=[{
+        "key": "gen:1-2/machine", "kind": "GENCLS", "refs": {"bus": "bus:1", "gen": "gen:1-2"},
+        "params": {"M": 8.0, "D": 0.0, "xd1": 0.3, "Sn": 50.0, "Vn": 110.0},
+    }])
+    exchange = _exchange(document)
     _grid, keys, notes = build_grid(exchange)
     assert notes == []
     first, second = keys.generators.values()

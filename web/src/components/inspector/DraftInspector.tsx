@@ -19,14 +19,12 @@ import {
 } from '@/components/sld/drafts';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import { runLockNotice } from '@/lib/runLock';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
 import { toast } from '@/lib/toast';
-import { useReloadDiscardsEdits, useResetRunAction } from '@/lib/useResetRunAction';
 import { useCaseStore } from '@/store/case';
 import { useDrafts, useDraftsStore, type DraftElement } from '@/store/drafts';
-import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
 
@@ -48,13 +46,9 @@ import { useSldStore } from '@/store/sld';
  * and is selected in its place. What the server refuses shows above the
  * buttons and the draft stays as it is.
  *
- * While the system takes no new element (a run has set it up), the form
- * says why, and offers the reset that undoes that.
+ * While a run is under way the system takes no new element, and the form says
+ * so.
  */
-
-/** Why the draft cannot be added while a run has fixed the system; the draft itself is kept. */
-const lockedByRunText = (discardsEdits: boolean): string =>
-  `${runLockNotice(discardsEdits)} The draft is kept meanwhile.`;
 
 export interface DraftInspectorProps {
   draft: DraftElement;
@@ -67,10 +61,8 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
   const sessionId = useSessionStore((s) => s.sessionId);
   const topology = useCurrentTopology();
   const schema = useTopologySchema();
-  const pfRunning = usePflowStore((s) => s.isRunning);
+  const runUnderWay = useRunUnderWay();
   const addMutation = useAddElement();
-  const resetRun = useResetRunAction({ errorTitle: 'Reset run', confirm: true });
-  const lockedText = lockedByRunText(useReloadDiscardsEdits());
   const [serverError, setServerError] = useState<string | null>(null);
   const clearServerError = useCallback(() => setServerError(null), []);
 
@@ -83,15 +75,7 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
   );
   const status = draftStatus(draft, schema.data, topology, reservedIdxs);
   const name = draftName(draft, status);
-  const lockedByRun = topology?.state === 'committed';
-  const blockedReason =
-    sessionId === null
-      ? 'The server session is not ready yet.'
-      : lockedByRun
-        ? lockedText
-        : pfRunning
-          ? 'Wait for the power flow to finish.'
-          : null;
+  const blockedReason = sessionId === null ? 'The server session is not ready yet.' : runUnderWay;
 
   const draftId = draft.id;
   // How many times the diagram gave the draft a value (the bus it was dropped
@@ -202,9 +186,7 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
         },
         onError: (err) => {
           if (err instanceof ProblemDetailsError) {
-            setServerError(
-              err.status === 409 ? lockedText : (err.detail ?? err.title ?? 'Add rejected'),
-            );
+            setServerError(err.detail ?? err.title ?? 'Add rejected');
           } else {
             setServerError(err.message ?? 'Add failed');
           }
@@ -230,19 +212,6 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
             {status?.ready === true ? 'Ready: press Add to system.' : `${draftSummary(status)}.`}
           </span>
         </p>
-        {lockedByRun ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={resetRun.reset}
-            disabled={resetRun.isPending}
-            data-testid="draft-inspector-reset-run"
-            className="self-start"
-          >
-            {resetRun.isPending ? 'Resetting…' : 'Reset run'}
-          </Button>
-        ) : null}
         <ElementForm
           // The form of another draft is another form, and so is the form of
           // one that was connected on the diagram since.

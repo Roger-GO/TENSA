@@ -28,9 +28,9 @@
  * `useCommandRegistry()`, which is what the shortcuts are bound from:
  * a command that cannot run has no key.
  *
- * A command a first-time user would look for before it can run (Save
- * parameter edits as case, until a controller parameter has been edited;
- * Run eigenvalue analysis, until a power flow has converged) may also
+ * A command a first-time user would look for before it can run (Undo,
+ * until something has been changed; Run eigenvalue analysis, for a case
+ * with no dynamic-model data) may also
  * give an `unavailableReason`. The registry still leaves it out, but
  * `useMenuCommands()` keeps it, with the reason, for the menus and the
  * palette to draw greyed out and say what to do first: a feature that
@@ -63,9 +63,6 @@ import { useNetworkMatrixStore } from '@/store/networkMatrix';
 import { useCompareViewStore } from '@/store/compareView';
 import {
   useAbortRun,
-  useCloneRedo,
-  useCloneReset,
-  useCloneUndo,
   useCurrentTopology,
   useRedoEdit,
   useReloadCase,
@@ -88,14 +85,15 @@ import { reportAbortError } from '@/lib/abortRun';
 import { describeStep } from '@/lib/editSteps';
 import { toast } from '@/lib/toast';
 import { openPflowComparePanel } from '@/lib/openPflowPanel';
-import { openSessionAnalysis } from '@/lib/selectRoutine';
+import { useBackToFileLosesEdits } from '@/lib/backToFile';
+import { useRunUnderWay } from '@/lib/runUnderWay';
+import { chooseRoutine, ROUTINE_NAME, startRoutine } from '@/lib/startRoutine';
 import { openRunHistory } from '@/lib/runHistory';
 import { saveHtmlReport } from '@/lib/saveHtmlReport';
 import { useSaveOpenCase } from '@/lib/useSaveOpenCase';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { engineHasOp } from '@/lib/engines';
-import { hasDynamicModels, runReadinessNow, type RunRoutine } from '@/lib/useRunReadiness';
-import { EIG_THEN_RELOAD } from '@/lib/runLock';
+import { hasDynamicModels, type RunRoutine } from '@/lib/useRunReadiness';
 import { FIGURE_FOR_A_PAPER } from '@/lib/figureWording';
 import { TIDY_KEEP_RULE } from '@/lib/tidyWording';
 
@@ -262,8 +260,6 @@ function useCommandSets(): CommandSets {
   const openSnapshotLoad = useSnapshotStore((s) => s.openLoadDialog);
   const openReportDialog = useReportDialogStore((s) => s.openDialog);
   const openBundleDialog = useBundleStore((s) => s.openDialog);
-  const setActiveRoutine = useRunModeStore((s) => s.setActiveRoutine);
-  const setActiveCpfSubMode = useAnalyzeStore((s) => s.setActiveCpfSubMode);
   const togglePalette = useCommandPaletteStore((s) => s.togglePalette);
   const openPalettePage = useCommandPaletteStore((s) => s.openPage);
   const openExampleCasesDialog = useExampleCasesStore((s) => s.openDialog);
@@ -278,7 +274,8 @@ function useCommandSets(): CommandSets {
   });
 
   // ---- mutations (Edit group) -------------------------------------------
-  const reloadMutation = useReloadCase();
+  const { mutateAsync: goBackToFile, isPending: goingBackToFile } = useReloadCase();
+  const backToFileLosesEdits = useBackToFileLosesEdits();
   const undoMutation = useUndoLastEdit();
   const redoMutation = useRedoEdit();
 
@@ -297,62 +294,41 @@ function useCommandSets(): CommandSets {
       !run.abortedLocally
     );
   });
+  const hasFinishedActiveRun = useRunsStore((s) => {
+    const run = s.activeRunId === null ? undefined : s.runs[s.activeRunId];
+    return run !== undefined && run.state !== 'starting' && run.state !== 'streaming';
+  });
   const abortMutation = useAbortRun();
   // The diagram is on screen: a case with buses is loaded and the full-space
   // results view is not covering it. Fit view and Reset to auto-layout act on it.
   const resultsViewActive = useLayoutStore((s) => s.resultsViewActive);
 
-  // ---- clone-on-write edit (Unit 22) ------------------------------------
-  const editMode = useCaseStore((s) => s.editMode);
-  const setEditMode = useCaseStore((s) => s.setEditMode);
-  const cloneInitialized = useCaseStore((s) => s.cloneInitialized);
-  const cloneUndoDepth = useCaseStore((s) => s.cloneUndoDepth);
-  const cloneRedoDepth = useCaseStore((s) => s.cloneRedoDepth);
-  const cloneUndoMutation = useCloneUndo();
-  const cloneRedoMutation = useCloneRedo();
-  const cloneResetMutation = useCloneReset();
-
   // ---- derived gates ----------------------------------------------------
   const noTopology = topology === null;
-  const committed = topology?.state === 'committed';
-  const editGateDisabled = noTopology || committed || isPfRunning;
+  // Only a run that is under way holds an edit up; one that ended never does.
+  const runUnderWay = useRunUnderWay();
+  const editGateDisabled = noTopology || runUnderWay !== null;
   const sessionScopeDisabled = sessionId === null || caseSelection === null;
   const reportDisabled = sessionId === null;
   const reloadDisabled = noTopology || caseSelection?.blank === true;
-  // One Undo and one Redo for two histories the substrate keeps apart. Before a
-  // run it records every element added, changed or deleted (the topology names
-  // the newest as `undo`, and the one last taken back as `redo`). After a run,
-  // Edit mode keeps the controller parameter edits in its copy of the case. A
-  // parameter edit sets the case up again and so empties the first history,
-  // which means an element edit, when there is one, is always the newer.
-  const elementUndo = committed ? null : (topology?.undo ?? null);
-  const elementRedo = committed ? null : (topology?.redo ?? null);
-  const parameterUndo = cloneInitialized && cloneUndoDepth > 0;
-  // An element edit made since a parameter edit was undone is a new change, and
-  // a new change leaves nothing to redo: putting the parameter edit back would
-  // set the case up from the copy and drop the element edit.
-  const parameterRedo = cloneInitialized && cloneRedoDepth > 0 && elementUndo === null;
+  // The newest edit of the case and the one last taken back, as the topology names
+  // them: every element added, changed or deleted, before a run or after one.
+  const elementUndo = topology?.undo ?? null;
+  const elementRedo = topology?.redo ?? null;
   // While the topology is being read again (an add or an edit asks for that),
   // `undo` and `redo` are still the ones from before it: wait for the read
   // rather than act on an edit that is no longer the newest.
   const undoRedoPending =
-    topologyRefetching ||
-    undoMutation.isPending ||
-    redoMutation.isPending ||
-    cloneUndoMutation.isPending ||
-    cloneRedoMutation.isPending;
-  const pfConverged = lastPfRun?.converged === true;
+    topologyRefetching || undoMutation.isPending || redoMutation.isPending || runUnderWay !== null;
   // Why the eigenvalue analysis cannot be asked for yet, or `null` when it can.
-  // What only a click can tell (a run that holds the system, a sweep under way)
-  // is left to `runRoutine`, which says it in a notice, as for the other routines.
+  // What only a click can tell (a run or a sweep under way)
+  // is left to `startRoutine`, which says it in a notice, as for the other routines.
   const eigBlocked =
     topology !== null && !hasDynamicModels(topology)
       ? EIG_NEEDS_DYNAMIC_DATA
-      : pfConverged
-        ? null
-        : caseSelection === null
-          ? EIG_NEEDS_A_CASE
-          : EIG_NEEDS_A_POWER_FLOW;
+      : caseSelection === null
+        ? EIG_NEEDS_A_CASE
+        : null;
   // A case that is too large to draw has its diagram held back until it is asked for (and, above
   // a size, never): there is no canvas for the commands of the diagram to run on.
   const diagramHeld = useSldStore((s) => s.diagramHeld);
@@ -379,12 +355,12 @@ function useCommandSets(): CommandSets {
   };
   const undoes = undoTarget(
     diagramVisible ? layoutUndoStep : null,
-    elementUndo !== null || parameterUndo,
+    elementUndo !== null,
     editClock,
   );
   const redoes = redoTarget(
     diagramVisible ? layoutRedoStep : null,
-    elementRedo !== null || parameterRedo,
+    elementRedo !== null,
     editClock,
   );
   const layoutUndoLabel = undoes === 'layout' ? (layoutUndoStep?.label ?? null) : null;
@@ -395,34 +371,6 @@ function useCommandSets(): CommandSets {
   const snapToGrid = useLayoutStore((s) => s.sldSnapToGrid);
 
   return useMemo<CommandSets>(() => {
-    const handleSelectRoutine = (routine: RunRoutine, opts?: { cpfSubMode?: 'nose' | 'qv' }) => {
-      setActiveRoutine(routine);
-      if (routine === 'cpf') setActiveCpfSubMode(opts?.cpfSubMode ?? 'nose');
-      // Every routine is set up and started in the right sidebar, on the open
-      // session's own engine, which is what these commands run.
-      if (routine !== 'sweep') openSessionAnalysis(routine);
-    };
-
-    // Select a routine and start it, which is what "Run ..." says. The run is
-    // started by the routine's own Run button (`useRequestedRun`), after the
-    // check that button makes: a routine that cannot run yet says why, in a
-    // notice, with its tab opened on the reason and the way out of it.
-    const runRoutine = (routine: RunRoutine, opts?: { cpfSubMode?: 'nose' | 'qv' }) => {
-      handleSelectRoutine(routine, opts);
-      const showTab = () => useLayoutStore.getState().showRightSidebarTab('analysis');
-      const readiness = runReadinessNow(routine);
-      if (!readiness.ready) {
-        showTab();
-        toast.warning(`${ROUTINE_NAME[routine]} was not started`, {
-          description: readiness.disabledReason ?? undefined,
-          duration: 8000,
-        });
-        return;
-      }
-      showTab();
-      useRunModeStore.getState().requestRun(routine);
-    };
-
     const all: Command[] = [
       // ---- workspace -----------------------------------------------------
       // Opens the palette's Open case page (the workspace's case files), from the
@@ -472,6 +420,7 @@ function useCommandSets(): CommandSets {
         keywords: ['bus', 'line', 'generator', 'load', 'shunt', 'battery', 'storage', 'create'],
         action: () => openAddPanel(null),
         when: () => !editGateDisabled,
+        unavailableReason: () => (noTopology ? null : runUnderWay),
       },
       {
         id: 'workspace.add-pmu',
@@ -487,6 +436,7 @@ function useCommandSets(): CommandSets {
           __requestPaletteDialog('pmu');
         },
         when: () => !editGateDisabled,
+        unavailableReason: () => (noTopology ? null : runUnderWay),
       },
       {
         id: 'workspace.import-profile',
@@ -495,6 +445,7 @@ function useCommandSets(): CommandSets {
         keywords: ['timeseries', 'profile', 'csv', 'load'],
         action: () => __requestPaletteDialog('profile'),
         when: () => !editGateDisabled,
+        unavailableReason: () => (noTopology ? null : runUnderWay),
       },
       // Save writes the open file back where that is safe (an xlsx or json case with
       // nothing else in the way, see `saveInPlaceTarget`) and otherwise asks for a name
@@ -520,7 +471,7 @@ function useCommandSets(): CommandSets {
         id: 'workspace.save-system',
         label: 'Save system as…',
         description:
-          'Writes the whole system to a new file in the workspace, as a TENSA workbook (Excel) or in another format, and leaves the case you opened as it is. To keep controller parameter edits in the format of the case, use Save parameter edits as case.',
+          'Writes the whole system to a new file in the workspace, as a TENSA workbook (Excel) or in another format, and leaves the case you opened as it is.',
         group: 'workspace',
         keywords: [
           'save',
@@ -537,6 +488,7 @@ function useCommandSets(): CommandSets {
         ],
         action: () => __requestPaletteDialog('save-system'),
         when: () => sessionId !== null && topology !== null,
+        shortcut: SHORTCUTS.saveAs,
       },
       {
         id: 'workspace.export-case',
@@ -593,8 +545,8 @@ function useCommandSets(): CommandSets {
 
       // ---- edit ----------------------------------------------------------
       // Undo and Redo (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) act on whichever history
-      // holds the newest change: the elements added, changed or deleted before
-      // a run, else the controller parameters changed in Edit mode. Redo is on
+      // holds the newest change: the arrangement of the diagram, or the elements
+      // added, changed or deleted. Redo is on
       // Ctrl+Y as well, the key Windows gives it. Cmd+Y is left to the browser,
       // which opens its history with it.
       {
@@ -604,11 +556,9 @@ function useCommandSets(): CommandSets {
             ? `Undo: ${layoutUndoLabel}`
             : elementUndo !== null
               ? `Undo: ${describeStep(elementUndo)}`
-              : parameterUndo
-                ? 'Undo: parameter edit'
-                : 'Undo',
+              : 'Undo',
         description:
-          'Takes back your last change: a bus or device moved on the diagram, a tidy or an alignment, a draft deleted, an element added, changed or deleted before a run, or a controller parameter changed in Edit mode. A deleted element comes back with everything that was deleted with it.',
+          'Takes back your last change: a bus or device moved on the diagram, a tidy or an alignment, a draft deleted, or an element added, changed or deleted. A deleted element comes back with everything that was deleted with it.',
         group: 'edit',
         keywords: [
           'undo',
@@ -636,23 +586,18 @@ function useCommandSets(): CommandSets {
             void undoMutation
               .mutateAsync(sessionId)
               .then(noteUndone, (err: unknown) => noteRefused('Could not undo', err));
-          } else if (parameterUndo) {
-            cloneUndoMutation.mutate(sessionId);
           }
         },
         when: () =>
           layoutUndoLabel !== null ||
-          (sessionId !== null && !undoRedoPending && (elementUndo !== null || parameterUndo)),
+          (sessionId !== null && !undoRedoPending && elementUndo !== null),
         // Listed greyed out while there is nothing to undo, saying what Undo takes back.
         unavailableReason: () => {
-          if (sessionId === null || topology === null || undoRedoPending) return null;
-          if (!committed) {
-            return 'Nothing to undo yet. Move something on the diagram, or add, change or delete an element first.';
-          }
-          if (cloneInitialized) return 'No controller parameter has been changed yet.';
-          return editMode === 'edit'
-            ? 'Nothing to undo since the run. Change a controller parameter in the Properties tab first.'
-            : 'Nothing to undo since the run. Switch to Edit mode to change a controller parameter.';
+          if (sessionId === null || topology === null) return null;
+          if (runUnderWay !== null) return runUnderWay;
+          return undoRedoPending
+            ? null
+            : 'Nothing to undo yet. Move something on the diagram, or add, change or delete an element first.';
         },
         shortcut: 'ctrl+z, meta+z',
       },
@@ -663,9 +608,7 @@ function useCommandSets(): CommandSets {
             ? `Redo: ${layoutRedoLabel}`
             : elementRedo !== null
               ? `Redo: ${describeStep(elementRedo)}`
-              : parameterRedo
-                ? 'Redo: parameter edit'
-                : 'Redo',
+              : 'Redo',
         description: 'Puts back the change you just took back with Undo.',
         group: 'edit',
         keywords: ['redo', 'reapply', 'undo', 'again'],
@@ -679,88 +622,45 @@ function useCommandSets(): CommandSets {
             void redoMutation
               .mutateAsync(sessionId)
               .then(noteRedone, (err: unknown) => noteRefused('Could not redo', err));
-          } else if (parameterRedo) {
-            cloneRedoMutation.mutate(sessionId);
           }
         },
         when: () =>
           layoutRedoLabel !== null ||
-          (sessionId !== null && !undoRedoPending && (elementRedo !== null || parameterRedo)),
+          (sessionId !== null && !undoRedoPending && elementRedo !== null),
         shortcut: 'ctrl+shift+z, meta+shift+z, ctrl+y',
       },
       {
         id: 'edit.reload',
-        label: 'Reload from file',
-        group: 'edit',
-        keywords: ['reload', 'reset', 'discard', 'edits'],
-        action: () => __requestPaletteDialog('reload-confirm'),
-        when: () => sessionId !== null && !reloadDisabled && !reloadMutation.isPending,
-      },
-
-      // ---- clone-on-write edit (Unit 22) --------------------------------
-      // Edit/Run mode toggle — flips the inspector between read-only (Run)
-      // and clone-editable (Edit). Mirrors the EditModeToggle button so the
-      // shortcut + click paths are interchangeable. Always surfaced when a
-      // session exists (the toggle itself no-ops on a non-controller).
-      {
-        id: 'inspector.toggle-edit-mode',
-        label:
-          editMode === 'edit'
-            ? 'Switch to Run mode'
-            : 'Switch to Edit mode (controller parameters)',
+        label: 'Go back to the file…',
         description:
-          editMode === 'edit'
-            ? 'Edit mode is on: controller parameters (exciters, governors) can be changed in the Properties tab. Switch to Run mode to lock them.'
-            : 'Unlocks the controller parameters (exciters, governors) in the Properties tab, and keeps your changes in a copy of the case, so the file you opened stays as it was. Bus, line, generator and load values are edited with the pencil beside them before the case is run, in either mode.',
+          'Reads the case from its file again, without the changes made since it was opened. It asks first when there are any. Results stay.',
         group: 'edit',
-        keywords: ['edit', 'run', 'mode', 'toggle', 'inspector', 'controller', 'parameter'],
-        action: () => setEditMode(editMode === 'edit' ? 'run' : 'edit'),
-        when: () => sessionId !== null,
-      },
-      {
-        id: 'clone.save-as',
-        label: 'Save parameter edits as case…',
-        description:
-          'Writes the case files with your controller parameter edits to the workspace under a new name, in the format of the case you opened. The original case is not changed.',
-        group: 'edit',
-        keywords: ['save', 'save as', 'custom', 'case', 'clone', 'workspace', 'tuned', 'parameter'],
-        action: () => __requestPaletteDialog('save-as-custom'),
-        when: () => sessionId !== null && cloneInitialized,
-        // Listed greyed out, in the Edit menu and beside the other saves in the
-        // Workspace menu, until Edit mode has made the copy that holds the edits.
-        unavailableReason: () => {
-          if (sessionId === null || topology === null) return null;
-          return editMode === 'edit'
-            ? 'Nothing to save yet. Change a controller parameter in the Properties tab first.'
-            : 'Nothing to save yet. Switch to Edit mode and change a controller parameter first.';
-        },
-        shortcut: 'ctrl+shift+s, meta+shift+s',
-      },
-      {
-        id: 'clone.reset',
-        label: 'Discard all parameter edits',
-        group: 'edit',
-        keywords: ['discard', 'reset', 'clone', 'edits', 'revert', 'original'],
+        keywords: ['reload', 'reset', 'discard', 'revert', 'edits', 'file', 'original'],
         action: () => {
-          if (sessionId !== null) cloneResetMutation.mutate(sessionId);
+          if (backToFileLosesEdits) {
+            __requestPaletteDialog('reload-confirm');
+            return;
+          }
+          if (sessionId === null) return;
+          goBackToFile(sessionId).then(
+            () => toast.success('The case is as its file has it'),
+            (err: unknown) => noteRefused('Could not go back to the file', err),
+          );
         },
-        // No shortcut — destructive, menu/palette-only per the plan.
-        when: () => sessionId !== null && cloneInitialized && !cloneResetMutation.isPending,
+        when: () =>
+          sessionId !== null && !reloadDisabled && !goingBackToFile && runUnderWay === null,
       },
 
       // ---- run -----------------------------------------------------------
       // Run commands always surface: the Run menu and the palette list
       // every routine whatever the session holds, and one that cannot
-      // run yet says why when it is chosen (`runRoutine`). EIG is the
+      // run yet says why when it is chosen (`startRoutine`). EIG is the
       // one that is greyed out instead, with the reason under its name
-      // (`eigBlocked`): it has a prerequisite the others do not share,
-      // a converged power flow of a case with dynamic-model data, and
-      // it used to be left out of both lists until then, which read as
-      // the app having no eigenvalue analysis.
+      // (`eigBlocked`): it needs a case with dynamic-model data.
       // Per-routine sequence shortcuts: `r p` (Run PFlow), `r t` (Run
       // TDS), `r e` (Run EIG), `r c` (Run CPF), `r s` (Run SE),
       // `r w` (Run sWeep — `w` since `s` is already taken). Each one
-      // starts its routine (`runRoutine`); the sweep and the QV curve
+      // starts its routine (`startRoutine`); the sweep and the QV curve
       // need something picked first, so theirs open the dialog and the
       // tab, and their labels end in an ellipsis and do not say Run.
       ...(
@@ -797,11 +697,11 @@ function useCommandSets(): CommandSets {
             : keywordsForRoutine(routine),
         action: () => {
           if (routine === 'sweep') {
-            handleSelectRoutine(routine);
+            chooseRoutine(routine);
             __requestPaletteDialog('sweep');
             return;
           }
-          runRoutine(routine);
+          startRoutine(routine);
         },
         when: routine === 'eig' ? () => eigBlocked === null : undefined,
         unavailableReason: routine === 'eig' ? () => eigBlocked : undefined,
@@ -819,7 +719,7 @@ function useCommandSets(): CommandSets {
           'Opens the Analysis tab on the QV curve. Pick the bus there and press Run: nothing is run before that.',
         group: 'run',
         keywords: ['cpf', 'qv', 'qv curve', 'reactive', 'voltage stability', 'bus', 'q margin'],
-        action: () => handleSelectRoutine('cpf', { cpfSubMode: 'qv' }),
+        action: () => chooseRoutine('cpf', 'qv'),
       },
       // Esc. Stops the streaming time-domain run the way the Abort button does.
       // Only offered while a run can be stopped, so Esc does nothing otherwise,
@@ -837,6 +737,18 @@ function useCommandSets(): CommandSets {
         },
         when: () => abortableRun && sessionId !== null && !abortMutation.isPending,
         shortcut: SHORTCUTS.abortRun,
+      },
+
+      // The plot and the diagram go back to showing no run. The run stays in History.
+      {
+        id: 'run.clear',
+        label: 'Clear run from view',
+        description:
+          'Takes the last time-domain run off the diagram and the plot. It stays in Run history, and nothing of the case changes.',
+        group: 'run',
+        keywords: ['clear', 'reset', 'hide', 'overlay', 'tds', 'run', 'animation', 'plot'],
+        action: () => useRunsStore.getState().clearActiveRun(),
+        when: () => hasFinishedActiveRun,
       },
 
       // ---- export --------------------------------------------------------
@@ -915,8 +827,7 @@ function useCommandSets(): CommandSets {
                 : 'The diagram has no buses yet, so there is nothing to draw.',
       },
       // The bus admittance matrix of the loaded case, read on demand: the dialog
-      // says what the read does (it sets the system up) before anything is asked
-      // of the server, and builds the CSV and MATLAB downloads in the browser.
+      // builds the CSV and MATLAB downloads in the browser.
       {
         id: 'export.ybus',
         label: 'Admittance matrix (Ybus)…',
@@ -1432,7 +1343,7 @@ function useCommandSets(): CommandSets {
       // ---- run controls --------------------------------------------------
       // ⌘Enter / Ctrl+Enter — run whichever routine is currently
       // marked active in the Run menu. Re-uses the same path that the
-      // per-routine commands do (`runRoutine`), so it starts the routine
+      // per-routine commands do (`startRoutine`), so it starts the routine
       // and the analyze sub-mode + drawer tab align after the dispatch.
       // There is always SOME active routine (defaults to PFlow), but "again"
       // is of a run: until the routine has run it is greyed out and says so,
@@ -1446,11 +1357,11 @@ function useCommandSets(): CommandSets {
         keywords: ['run', 'active', 'go', 'again', 'repeat', activeRoutine],
         action: () => {
           if (activeRoutine === 'sweep') {
-            handleSelectRoutine(activeRoutine);
+            chooseRoutine(activeRoutine);
             __requestPaletteDialog('sweep');
             return;
           }
-          runRoutine(activeRoutine);
+          startRoutine(activeRoutine);
         },
         when: () => activeRoutineHasRun,
         unavailableReason: () => runAgainNeedsARun(activeRoutine),
@@ -1564,31 +1475,25 @@ function useCommandSets(): CommandSets {
     openSnapshotLoad,
     openReportDialog,
     openBundleDialog,
-    setActiveRoutine,
-    setActiveCpfSubMode,
     togglePalette,
     openPalettePage,
     openExampleCasesDialog,
     toggleCheatsheet,
     startRenamingRun,
     renameTargetRunId,
-    reloadMutation,
+    goBackToFile,
+    goingBackToFile,
+    backToFileLosesEdits,
+    hasFinishedActiveRun,
+    runUnderWay,
+    noTopology,
     undoMutation,
     redoMutation,
     elementUndo,
     elementRedo,
-    parameterUndo,
-    parameterRedo,
     undoRedoPending,
-    committed,
     saveTarget,
     saveOpenCase,
-    editMode,
-    setEditMode,
-    cloneInitialized,
-    cloneUndoMutation,
-    cloneRedoMutation,
-    cloneResetMutation,
     editGateDisabled,
     sessionScopeDisabled,
     reportDisabled,
@@ -1638,16 +1543,6 @@ function noteRefused(title: string, err: unknown): void {
   toast.error(title, { description });
 }
 
-/** What a routine is called in a sentence about it. */
-export const ROUTINE_NAME: Record<RunRoutine, string> = {
-  pflow: 'Power flow (PF)',
-  tds: 'Time-domain simulation (TDS)',
-  eig: 'Eigenvalue analysis (EIG)',
-  cpf: 'Continuation power flow (CPF)',
-  se: 'State estimation (SE)',
-  sweep: 'Parameter sweep',
-};
-
 /**
  * What the command of each routine is called in the Run menu and the palette.
  * One that says Run starts the routine; the sweep opens its dialog first.
@@ -1665,10 +1560,7 @@ const ROUTINE_COMMAND_LABEL: Record<RunRoutine, string> = {
  * Why Run eigenvalue analysis is greyed out in the Run menu and the palette, each
  * with what to do first.
  */
-export const EIG_NEEDS_A_CASE =
-  'Open a case first. Eigenvalues are of a solved operating point, so a power flow comes before them.';
-export const EIG_NEEDS_A_POWER_FLOW =
-  'Run a power flow first: eigenvalues are of the solved operating point.';
+export const EIG_NEEDS_A_CASE = 'Open a case first.';
 export const EIG_NEEDS_DYNAMIC_DATA =
   'Needs dynamic-model data, and this case has none. Open it with a .dyr file, or add a synchronous machine.';
 
@@ -1692,7 +1584,7 @@ const ROUTINE_COMMAND_HINT: Record<RunRoutine, string> = {
   pflow:
     'Solves the power flow of the open session now. The values show on the diagram and in the tables; the options are in the Analysis tab.',
   tds: 'Starts a time-domain run of the open session now, with the settings and the disturbances of the Analysis tab. The plot opens in the Results bar.',
-  eig: `Opens the Analysis tab and runs the eigenvalue analysis of the solved operating point. ${EIG_THEN_RELOAD}`,
+  eig: 'Opens the Analysis tab and runs the eigenvalue analysis. The power flow it starts from is solved with it.',
   cpf: 'Opens the Analysis tab and runs the continuation power flow with the options it shows.',
   se: 'Opens the Analysis tab and runs the state estimation on the measurements generated there.',
   sweep:
@@ -1737,14 +1629,7 @@ function keywordsForRoutine(routine: RunRoutine): string[] {
 // ---------------------------------------------------------------------------
 
 export type PaletteDialogKey =
-  | 'pmu'
-  | 'profile'
-  | 'save-system'
-  | 'export-case'
-  | 'import-bundle'
-  | 'reload-confirm'
-  | 'sweep'
-  | 'save-as-custom';
+  'pmu' | 'profile' | 'save-system' | 'export-case' | 'import-bundle' | 'reload-confirm' | 'sweep';
 
 type Listener = (key: PaletteDialogKey) => void;
 

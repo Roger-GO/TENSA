@@ -75,7 +75,6 @@ test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-ru
     timeout: 30_000,
   });
 
-  // Reset back to idle so a follow-on run is possible.
-  await page.getByTestId('top-bar-reset-run').click();
+  // A follow-on run is possible at once.
   await expect(page.getByTestId('run-tds-button')).toHaveText(/run tds/i);
 });

@@ -127,14 +127,6 @@ describe('<RecoveryActionButton />', () => {
     expect(reloadMutateMock).not.toHaveBeenCalled();
   });
 
-  it('open-pf (readiness-only kind) → runs the power flow and stays on the routine', async () => {
-    render(<RecoveryActionButton recovery={desc('open-pf', 'Run power flow')} />);
-    await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActiveRoutineMock).not.toHaveBeenCalled();
-    expect(openSessionAnalysisMock).not.toHaveBeenCalled();
-    expect(pflowMutateMock).toHaveBeenCalledTimes(1);
-  });
-
   it('run-pflow with no session id → still routes, but starts no power flow', async () => {
     sessionIdValue = null;
     render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow')} />);

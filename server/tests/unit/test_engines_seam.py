@@ -449,7 +449,7 @@ def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) ->
         "run_tds": {"tf": 1.0, "stream": True},
         "eig_participation": {"mode_idx": "0"},
         "network_matrix": {"kind": "ptdf"},
-        "export_exchange": {"directory": "out"},
+        "export_exchange": {},
         "add_disturbance": {
             "spec": {
                 "kind": "fault",
@@ -468,7 +468,7 @@ def test_every_sienna_op_has_a_dispatch_path(monkeypatch: pytest.MonkeyPatch) ->
 
     from tensa.engines.sienna import exchange
 
-    monkeypatch.setattr(exchange, "export_exchange", lambda state, directory: {})
+    monkeypatch.setattr(exchange, "export_exchange", lambda state: {})
     from tensa.engines.sienna import runtime as sienna_module
 
     monkeypatch.setattr(sienna_module, "run_routine", lambda engine, state, args: {})

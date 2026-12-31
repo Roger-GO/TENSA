@@ -448,14 +448,6 @@ describe('<ElementInspector />', () => {
     expect(screen.getByTestId('delete-element-button')).toBeInTheDocument();
   });
 
-  it('hides the DeleteElementButton when state is committed', () => {
-    seedLoadedCase();
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '1' } });
-    render(withQueryClient(<ElementInspector />));
-    expect(screen.queryByTestId('delete-element-button')).toBeNull();
-  });
-
   it('hides the DeleteElementButton while PF is running', () => {
     seedLoadedCase();
     useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '1' } });

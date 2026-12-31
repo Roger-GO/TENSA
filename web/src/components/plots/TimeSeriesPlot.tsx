@@ -802,7 +802,7 @@ export function TimeSeriesPlot({
   // The one run the single-run parts follow (the CSV and COMTRADE exports, the
   // scrub cursor): the active run while there is one, see ``primaryRunOf``.
   const primaryRun = primaryRunOf(overlayRuns, effectiveRunId);
-  // Runs kept after Reset run, a case change or a reload of the page, which
+  // Runs kept after Clear run from view, a case change or a reload of the page, which
   // nothing plots until one is started or pinned: the empty plot says how many
   // there are and has a button that opens the run history.
   const retainedRunCount = useRunsStore((s) => Object.keys(s.runs).length);

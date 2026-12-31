@@ -20,7 +20,6 @@ from tensa.engines.base import EngineRuntime
 from tensa.engines.case_doc import DYNAMICS_NOTE, validate_case_document
 from tensa.engines.distributed_slack import share_the_slack
 from tensa.engines.keys import KeyBook, KeyEntry
-from tensa.engines.language.plain import EARTH_NOTE
 from tensa.engines.matrix_answer import (
     SEVERAL_REFERENCES,
     check_kind,
@@ -54,15 +53,8 @@ def _handle_load_exchange(state: PandapowerState, args: dict[str, Any]) -> Any:
     document = validate_case_document(args["document"])
     built = build_network(document)
     # None of its studies has a dynamic model or an event, so that they are not in the
-    # document says nothing of a result. What a branch has to earth is in the network.
-    notes = [
-        *(
-            note
-            for note in document.notes
-            if note != DYNAMICS_NOTE and not note.startswith(EARTH_NOTE)
-        ),
-        *built.notes,
-    ]
+    # document says nothing of a result.
+    notes = [*(note for note in document.notes if note != DYNAMICS_NOTE), *built.notes]
     state.document = document
     state.built = built
     state.notes = notes

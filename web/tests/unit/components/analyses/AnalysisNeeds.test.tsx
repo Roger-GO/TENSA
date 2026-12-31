@@ -17,6 +17,7 @@ import { useCaseStore } from '@/store/case';
 import { useEditJournalStore } from '@/store/editJournal';
 import { liveEditRevisions } from '@/store/layoutHistory';
 import { usePflowStore } from '@/store/pflow';
+import { useStaleResultsStore } from '@/store/staleResults';
 import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
 import { PFLOW, RING, analysis, engineOf } from '../../helpers/analyses';
@@ -390,8 +391,10 @@ describe('the session', () => {
     openPanel();
     await user.type(await cost('North'), '20');
     await user.click(apply());
-    await screen.findByText(/still needs 4 values\. The results of the runs before are of the/);
-    expect(clearPflow).toHaveBeenCalled();
+    await screen.findByText(/still needs 4 values\.$/);
+    // The results stay, marked as being of the case before.
+    expect(clearPflow).not.toHaveBeenCalled();
+    expect(useStaleResultsStore.getState().stale.has('pflow')).toBe(true);
     const { entries } = useEditJournalStore.getState();
     expect(entries).toMatchObject([{ op: 'fill', values: { 'gen:1-1': { cost_c1: 20 } } }]);
     expect(liveEditRevisions(entries).undoable).toBe(entries[0]?.rev);

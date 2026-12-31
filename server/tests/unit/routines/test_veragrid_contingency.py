@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
-from tests._exchange import make_exchange
+from tests._exchange import document_exchange, make_exchange
 
 
 def _small_exchange(folder: Path) -> dict[str, Any]:
@@ -53,12 +53,8 @@ def _small_exchange(folder: Path) -> dict[str, Any]:
             {"key": "load:5-1", "bus": 5, "id": "1", "p_mw": 20.0, "q_mvar": 0.0},
         ],
     })
-    raw = folder / "contingency.raw"
-    write_raw_document(document, raw)
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(raw), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 
@@ -185,3 +181,59 @@ def test_many_dc_outages_answer_as_each_one_alone(small_exchange: dict[str, Any]
         assert single["max_loading_key"] == row["max_loading_key"]
         assert single["max_loading_pct"] == pytest.approx(row["max_loading_pct"], abs=1e-6)
         assert single["violations"] == row["violations"]
+
+
+@pytest.mark.parametrize("method", ["ac", "dc"])
+def test_what_carries_nothing_is_no_outage(method: str, small_exchange: dict[str, Any]) -> None:
+    """A line in service to a bus that is out of service. Asked for, it leaves the intact case."""
+    exchange = copy.deepcopy(small_exchange)
+    document = exchange["document"]
+    document["buses"].append(
+        {"key": "bus:9", "number": 9, "vn_kv": 100.0, "type": "pq", "v_pu": 1.0, "in_service": False}
+    )
+    document["lines"].append(
+        {"key": "branch:2-9-1", "from": 2, "to": 9, "ckt": "1", "r_pu": 0.0, "x_pu": 0.1}
+    )
+    without = _run(_state(small_exchange), method=method)["tables"]["outages"]
+    beside = _run(_state(exchange), method=method)["tables"]["outages"]
+    assert [row["key"] for row in beside] == [row["key"] for row in without]
+    for name in ("max_loading_pct", "v_min_pu", "v_max_pu"):
+        assert [row[name] for row in beside] == pytest.approx([row[name] for row in without], nan_ok=True)
+    asked = _run(_state(exchange), method=method, outages=["branch:2-9-1"])["tables"]["outages"]
+    assert asked[0]["solved"] and asked[0]["max_loading_pct"] > 0.0
+    study = {"routine": "contingency_series", "options": {"load_profile": [1.0], "method": method}}
+    with_it, plain = (
+        run_routine("veragrid", _state(case), study)["tables"]["steps"]
+        for case in (exchange, small_exchange)
+    )
+    for name in ("outage", "max_loading_key", "violations"):
+        assert [row[name] for row in with_it] == [row[name] for row in plain]
+
+
+@pytest.mark.parametrize("method", ["ac", "dc"])
+def test_a_part_without_a_reference_has_no_supply(method: str, tmp_path: Path) -> None:
+    """Two buses behind one line, with a unit that holds a voltage: the line lost, nothing says
+    who meets their balance, and none of their branches is loaded."""
+    document = {
+        "tensa_case": 1, "name": "cut", "base_mva": 100.0, "freq_hz": 50.0,
+        "buses": [
+            {"key": f"bus:{n}", "number": n, "vn_kv": 100.0, "type": kind, "v_pu": 1.0}
+            for n, kind in ((1, "ref"), (2, "pq"), (3, "pv"))
+        ],
+        "lines": [
+            {"key": f"branch:{a}-{b}-1", "from": a, "to": b, "ckt": "1", "r_pu": 0.0, "x_pu": 0.1,
+             "rate_a_mva": 100.0}
+            for a, b in ((1, 2), (2, 3))
+        ],
+        "generators": [
+            {"key": f"gen:{n}-1", "bus": n, "id": "1", "p_mw": 20.0, "q_mvar": 0.0, "v_set_pu": 1.0}
+            for n in (1, 3)
+        ],
+        "loads": [{"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 50.0, "q_mvar": 10.0}],
+    }  # fmt: skip
+    answer = _run(_state(document_exchange(tmp_path, document)), method=method)
+    first, second = answer["tables"]["outages"]
+    assert (first["key"], first["solved"], first["max_loading_pct"]) == ("branch:1-2-1", True, None)
+    assert second["max_loading_key"] == "branch:1-2-1"
+    assert second["max_loading_pct"] == pytest.approx(50.0 if method == "dc" else 51.0, abs=2.0)
+    assert any("without a reference have no supply" in note for note in answer["notes"])

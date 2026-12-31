@@ -182,7 +182,7 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
     (audit #6): a wide 422 bucket — ``ElementValidationError`` / ``CaseLoadError``
     (both canonical 422) PLUS the bare ``AndesAppError`` category, which is NOT in
     the shared table (it would 500) and is **overridden to 422** here — all with the
-    "roundtrip-capable case (reload to recover)" hint appended. ``no-case-loaded``
+    "bundle export needs a case that can be written to a file" hint appended. ``no-case-loaded``
     → 409 and everything else → 500 come straight from the shared mapper.
     """
     if exc.category in {
@@ -192,8 +192,7 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
         "AndesAppError",
     }:
         exc.detail = (
-            f"{exc.detail} — bundle export needs a roundtrip-capable case "
-            "(reload to recover)."
+            f"{exc.detail}. A bundle needs a case that can be written to a file and read again."
         )
         if exc.category == "AndesAppError":
             # Audit #6 override: the bare ``AndesAppError`` category is unmapped in

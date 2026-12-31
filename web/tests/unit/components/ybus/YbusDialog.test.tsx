@@ -116,13 +116,11 @@ describe('YbusDialog: before the read', () => {
     expect(screen.queryByTestId('ybus-dialog')).not.toBeInTheDocument();
   });
 
-  it('opens on the confirmation state, says what the read does, and fetches nothing yet', () => {
+  it('opens with the button that reads the matrix, and fetches nothing yet', () => {
     openDialog();
     expect(screen.getByRole('dialog', { name: 'Admittance matrix (Ybus)' })).toBeInTheDocument();
-    expect(screen.getByTestId('ybus-setup-note').textContent).toBe(
-      'Reading the matrix sets the system up if it is not, as the connectivity check does: ' +
-        'after that no disturbance can be added until the case is reloaded.',
-    );
+    expect(screen.getByRole('button', { name: 'Read matrix' })).toBeEnabled();
+    expect(screen.getByTestId('ybus-dialog')).not.toHaveTextContent(/disturbance|reload/i);
     expect(screen.queryByTestId('ybus-table')).not.toBeInTheDocument();
     expect(refetch).not.toHaveBeenCalled();
   });
@@ -138,7 +136,6 @@ describe('YbusDialog: before the read', () => {
     openDialog();
     expect(screen.getByTestId('ybus-loading')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('ybus-setup-note')).not.toBeInTheDocument();
   });
 });
 
@@ -168,7 +165,6 @@ describe('YbusDialog: a refusal', () => {
       queryOf({ isError: true, error: err });
       openDialog();
       expect(screen.getByRole('alert').textContent).toBe(detail);
-      expect(screen.queryByTestId('ybus-setup-note')).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
       expect(refetch).toHaveBeenCalledTimes(1);
     },

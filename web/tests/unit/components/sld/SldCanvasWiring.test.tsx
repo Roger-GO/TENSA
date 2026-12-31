@@ -135,6 +135,7 @@ import { useCaseStore } from '@/store/case';
 import { useDraftsStore, type DraftElement } from '@/store/drafts';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useLayoutStore } from '@/store/layout';
+import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { __requestSldCommand, useSldStore } from '@/store/sld';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
@@ -754,33 +755,37 @@ describe('a device that is moved to another bus by the end of its connector', ()
     expect(edge('stub-load-PQ_1')).toMatchObject({ target: '4' });
   });
 
-  it('does not move it once a run has locked the system, and the ring says why', async () => {
-    const info = vi.spyOn(toast, 'info');
+  it('moves it after a run as before it', async () => {
     mockTopology = { ...square(), state: 'committed' };
     await draw();
     select('load-PQ_1');
     const ring = await screen.findByTestId('sld-wire-grip');
+    expect(ring).not.toHaveAttribute('aria-disabled');
+    dragHandle('sld-wire-grip', onBar('4'), onBar('2'));
+    expect(editSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits while a run is under way, and the ring and the line above the diagram say so', async () => {
+    const info = vi.spyOn(toast, 'info');
+    await draw();
+    select('load-PQ_1');
+    act(() => usePflowStore.setState({ isRunning: true }));
+    const ring = await screen.findByTestId('sld-wire-grip');
     expect(ring).toHaveAttribute('aria-disabled', 'true');
     expect(ring).toHaveAccessibleName(
-      /^Move load PQ_1 to another bus: not now\. A run has fixed the system\./,
+      'Move load PQ_1 to another bus: not now. Wait for the power flow to finish.',
     );
-    // The line above the diagram says why, and not how to do what cannot be done.
     const hint = screen.getByTestId('sld-canvas-hint');
     expect(hint).toHaveAttribute('data-hint', 'immovable');
-    expect(hint).toHaveTextContent(
-      /^Load PQ_1 is selected\. It cannot be moved to another bus now, which is why the ring on its bar is greyed out\. A run has fixed the system\./,
-    );
+    expect(hint).toHaveTextContent('Wait for the power flow to finish.');
     dragHandle('sld-wire-grip', onBar('4'), onBar('2'));
     expect(editSpy).not.toHaveBeenCalled();
     expect(screen.queryByTestId('sld-wire-bar')).toBeNull();
     expect(info).toHaveBeenCalledWith(
       'Not moved to another bus',
-      // The sentence of every place a run has locked, with the way out on the notice.
-      expect.objectContaining({
-        description: expect.stringMatching(/^A run has fixed the system\. Reset run lets/),
-        action: expect.objectContaining({ label: 'Reset run' }),
-      }),
+      expect.objectContaining({ description: 'Wait for the power flow to finish.' }),
     );
+    act(() => usePflowStore.setState({ isRunning: false }));
   });
 
   /** Whether the load stands by the bar of the bus `id`, with a connector that drops square onto it. */

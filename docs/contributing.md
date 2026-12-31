@@ -59,7 +59,7 @@ which writes the site to `site/` and turns every warning into a failure. A link 
 - Link to other pages with relative paths to the `.md` file (`[Install](install.md)`), and to a heading with its anchor (`concepts.md#trust-model`). Links to the repository go to GitHub with a full address.
 - Plain sentences, in the voice of the other pages. No em dashes and no emoji.
 - Give every code block its language. When a command differs on Windows, use the tabs the install page uses, with the PowerShell version beside the POSIX one.
-- Name the buttons and menus as the UI does, in bold: **Run PF**, **Reset run**.
+- Name the buttons and menus as the UI does, in bold: **Run PF**, **Save system as**.
 - A flag, a route or a menu item that a page names has to exist. The tests in `server/tests/unit/test_docs_site.py` check the `tensa` commands and flags the pages use, the links between pages, and that every page is in the navigation.
 
 ## Screenshots

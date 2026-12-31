@@ -12,13 +12,6 @@ describe('kindLabel', () => {
     expect(kindLabel('element-redo')).toBe('Redo change');
   });
 
-  it('names the controller parameter edit jobs like the Edit menu items they come from', () => {
-    expect(kindLabel('clone-undo')).toBe('Undo parameter edit');
-    expect(kindLabel('clone-redo')).toBe('Redo parameter edit');
-    expect(kindLabel('clone-save-as')).toBe('Save parameter edits as case');
-    expect(kindLabel('clone-reset')).toBe('Discard parameter edits');
-  });
-
   it('names a run on chosen engines, in the list and in the chip', () => {
     expect(kindLabel('analysis')).toBe('Analysis on chosen engines');
     expect(shortKindLabel('analysis')).toBe('an analysis');

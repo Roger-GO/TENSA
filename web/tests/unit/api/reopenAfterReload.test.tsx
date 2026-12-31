@@ -243,6 +243,21 @@ describe('useReopenAfterReload', () => {
     expect(hasUnsavedEdits()).toBe(true);
   });
 
+  it('replays what it can of the edits an earlier version kept, and says what is left out', async () => {
+    kept.journal = journal(BUILD, { incomplete: true });
+    reloaded({ primaryPath: 'ieee14.raw', addfiles: [] });
+    await waitFor(() => expect(warning).toHaveBeenCalled());
+    expect(sent()).toHaveLength(4);
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      'Some edits could not be restored',
+      expect.objectContaining({
+        description: expect.stringContaining('Change them again in the Inspector.'),
+      }),
+    );
+    expect(useEditJournalStore.getState().entries).toEqual(BUILD);
+    expect(useEditJournalStore.getState()).not.toHaveProperty('incomplete');
+  });
+
   it('builds a system that was built from scratch again, element by element', async () => {
     kept.journal = journal(BUILD);
     reloaded(FROM_SCRATCH);

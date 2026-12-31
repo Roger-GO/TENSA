@@ -112,7 +112,7 @@ def _names(document: CaseDocument) -> list[str]:
     return ["mpc.bus_name = {", *(f"\t'{name}';" for name in escaped), "};"]
 
 
-def _notes_for_a_person(document: CaseDocument, base_mva: float) -> list[str]:
+def _named_losses(document: CaseDocument, base_mva: float) -> list[str]:
     """What the file says that the case does not, and what of the case it leaves out."""
     notes = absent_as_zero(document)
     units = document.generators
@@ -165,12 +165,13 @@ def gencost_rows(costs: Sequence[CostCurveRecord | None]) -> list[list[float]]:
 
 
 def write_matpower_document(
-    document: CaseDocument, path: Path, *, no_limit_as_zero: bool = False
+    document: CaseDocument, path: Path, *, name: str | None = None
 ) -> list[str]:
     """Write ``document`` as MATPOWER v2 and return its loss notes.
 
     ``gencost`` is written only when every in-service generator has a cost.
-    A missing branch reactance raises ``ValueError`` naming its key.
+    A missing branch reactance raises ``ValueError`` naming its key. ``name`` is what the
+    MATLAB function of the file is called, where that is not the name of ``path``.
     """
     given, document = document, numbered_for_files(document)
     base_mva = system_base(document)
@@ -249,13 +250,13 @@ def write_matpower_document(
                 bus.angle_deg or 0.0,
                 bus.vn_kv if bus.vn_kv is not None else 1.0,
                 bus.zone if bus.zone is not None else 1,
-                *voltage_limits(bus, no_limit_as_zero),
+                *voltage_limits(bus),
             ]
         )
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )
-    if without_limits and not no_limit_as_zero:
+    if without_limits:
         notes.append(
             f"{without_limits} buses have no voltage limits in the case; MATPOWER cannot omit them, "
             "so 0.9 and 1.1 pu are written for Vmin and Vmax."
@@ -318,15 +319,14 @@ def write_matpower_document(
         )
 
     output = [
-        f"function mpc = {_identifier(path.stem)}",
+        f"function mpc = {_identifier(name or path.stem)}",
         "mpc.version = '2';",
         f"mpc.baseMVA = {_number(base_mva)};",
         *_matrix("bus", bus_rows),
         *_matrix("gen", gen_rows),
         *_matrix("branch", branch_rows),
+        *_names(document),
     ]
-    if not no_limit_as_zero:
-        output.extend(_names(document))
     active = [generator for generator in document.generators if generator.in_service]
     if all(generator.op is not None and generator.op.cost is not None for generator in active):
         output.extend(
@@ -351,10 +351,7 @@ def write_matpower_document(
             + named([str(number) for number in shared])
         )
     notes.append(MATPOWER_HOLDS_NO["ids"])
-    if not no_limit_as_zero:
-        notes += _notes_for_a_person(document, base_mva)
-    elif document.dynamics:
-        notes.append(MATPOWER_HOLDS_NO["dynamics"])
+    notes += _named_losses(document, base_mva)
     if document.events:
         notes.append(MATPOWER_HOLDS_NO["events"])
     if document.series is not None:

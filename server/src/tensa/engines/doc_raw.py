@@ -3,11 +3,6 @@
 The writer keeps the file's identifiers and electrical bases explicit so that
 reading the file reconstructs the same network and the same TENSA keys. Data
 that RAW cannot represent is reported in the returned notes.
-
-A file is written for a person or for another engine to read the open case from
-(``no_limit_as_zero``). Both have the same network. The one for a person has the
-switched shunts with their steps, which the engines that read the other one would
-start to switch, and its notes name everything the file lacks.
 """
 
 from __future__ import annotations
@@ -32,6 +27,7 @@ from tensa.engines.case_doc import (
 )
 from tensa.engines.file_numbers import device_id, numbered_for_files, numbering_notes
 from tensa.engines.keys import named
+from tensa.engines.language.holding import fixed_beside
 from tensa.engines.left_out import absent_as_zero, left_out
 from tensa.engines.to_earth import (
     Step,
@@ -326,10 +322,23 @@ def _branch_line(
     )
 
 
+def _source_reactance(generator: GeneratorRecord) -> float | None:
+    """The reactance behind which PSS/E has the unit in a fault: the subtransient one, unless the
+    case gives the source another."""
+    return generator.x_subtransient_pu if generator.x_source_pu is None else generator.x_source_pu
+
+
 def _generator_line(
-    generator: GeneratorRecord, bus: BusRecord, base_mva: float, ident: str, voltage: float | None
+    generator: GeneratorRecord,
+    bus: BusRecord,
+    base_mva: float,
+    ident: str,
+    voltage: float | None,
+    fixed: float | None,
 ) -> str:
-    """One generator record, including its source impedance on MBASE."""
+    """One generator record, including its source impedance on MBASE. ``fixed`` is the reactive
+    power of a unit that holds no voltage beside one that does."""
+    q_max, q_min = (generator.q_max_mvar, generator.q_min_mvar) if fixed is None else (fixed, fixed)
     p_max = generator.op.p_max_mw if generator.op is not None else None
     p_min = generator.op.p_min_mw if generator.op is not None else None
     return ", ".join(
@@ -338,13 +347,13 @@ def _generator_line(
             _quoted(ident, 2),
             _number(generator.p_mw),
             _number(generator.q_mvar),
-            _number(generator.q_max_mvar, 9999.0),
-            _number(generator.q_min_mvar, -9999.0),
+            _number(q_max, 9999.0),
+            _number(q_min, -9999.0),
             _number(voltage, 1.0),
             str(generator.regulated_bus or 0),
             repr(generator.mbase_mva if generator.mbase_mva is not None else base_mva),
             _number(generator.r_source_pu),
-            _number(generator.x_source_pu, 1.0),
+            _number(_source_reactance(generator), 1.0),
             "0.0",
             "0.0",
             "1.0",
@@ -431,15 +440,11 @@ def beyond_the_network(document: CaseDocument) -> list[str]:
     return [part for part in RAW_HOLDS_NO if held[part]]
 
 
-def voltage_limits(bus: BusRecord, no_limit_as_zero: bool) -> tuple[float, float]:
+def voltage_limits(bus: BusRecord) -> tuple[float, float]:
     """The highest and the lowest voltage of a bus row, in RAW and in MATPOWER.
 
-    A row cannot leave them out. A file for a person gets 1.1 and 0.9 where the case
-    has none; one for TENSA's own readers gets 0 and 0, which they take for no limit
-    (``case_facts``), so that nothing it holds passes for a limit of the case.
+    A row cannot leave them out, so it has 1.1 and 0.9 where the case has none.
     """
-    if (bus.v_max_pu is None or bus.v_min_pu is None) and no_limit_as_zero:
-        return 0.0, 0.0
     return (
         bus.v_max_pu if bus.v_max_pu is not None else 1.1,
         bus.v_min_pu if bus.v_min_pu is not None else 0.9,
@@ -520,7 +525,7 @@ def _area_lines(document: CaseDocument) -> tuple[list[str], list[str]]:
     return lines, unnumbered
 
 
-def _notes_for_a_person(
+def _named_losses(
     document: CaseDocument, in_steps: list[str], fixed: list[str]
 ) -> list[str]:
     """What the file says that the case does not, and what of the case it leaves out."""
@@ -535,7 +540,7 @@ def _notes_for_a_person(
             "0 MW",
         ),
         ([u.key for u in units if u.mbase_mva is None], "MVA base", "that of the system"),
-        ([u.key for u in units if u.x_source_pu is None], "source reactance", "1 pu"),
+        ([u.key for u in units if _source_reactance(u) is None], "source reactance", "1 pu"),
     ):
         if keys:
             notes.append(
@@ -588,9 +593,7 @@ def _notes_for_a_person(
     return notes + left_out(document, "A RAW file", holds)
 
 
-def write_raw_document(
-    document: CaseDocument, path: Path, *, no_limit_as_zero: bool = False
-) -> list[str]:
+def write_raw_document(document: CaseDocument, path: Path) -> list[str]:
     """Write ``document`` as PSS/E RAW v33 and return its loss notes.
 
     A missing branch reactance is refused because substituting zero would
@@ -601,8 +604,6 @@ def write_raw_document(
     base_mva = system_base(document)
     ids = _ids_in_raw(document)
     switched, fixed = _switched(document, base_mva)
-    if no_limit_as_zero:
-        switched = {}
     buses = {bus.number: bus for bus in document.buses}
     lines = [
         f"0, {base_mva!r}, 33, 0, 0, {_number(document.freq_hz, 60.0)} / TENSA case document",
@@ -610,7 +611,7 @@ def write_raw_document(
         "",
     ]
     for bus in document.buses:
-        highest, lowest = voltage_limits(bus, no_limit_as_zero)
+        highest, lowest = voltage_limits(bus)
         lines.append(
             ", ".join(
                 [
@@ -677,9 +678,11 @@ def write_raw_document(
         for item in charging
     )
     lines.append("0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA")
-    voltages = set_points(document)
+    voltages, stated = set_points(document), fixed_beside(document)
     lines.extend(
-        _generator_line(unit, buses[unit.bus], base_mva, ids[unit.key], voltages.get(unit.key))
+        _generator_line(
+            unit, buses[unit.bus], base_mva, ids[unit.key], voltages.get(unit.key), stated.get(unit.key)
+        )
         for unit in document.generators
     )
     lines.append("0 / END OF GENERATOR DATA, BEGIN BRANCH DATA")
@@ -746,10 +749,16 @@ def write_raw_document(
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     notes = [*numbering_notes(given, document), *format_defaults(document, "RAW")]
+    if stated := fixed_beside(document):
+        notes.append(
+            f"These units hold no voltage and another on their bus does: {named(list(stated))}. A RAW "
+            "file says so by two reactive limits at the set value, so it does not have the limits of "
+            "the case."
+        )
     without_limits = sum(
         bus.v_min_pu is None or bus.v_max_pu is None for bus in document.buses
     )
-    if without_limits and not no_limit_as_zero:
+    if without_limits:
         notes.append(
             f"{without_limits} buses have no voltage limits in the case. RAW requires the fields, "
             "so NVHI, NVLO, EVHI and EVLO are written with the format defaults 1.1 and 0.9 pu. "
@@ -762,17 +771,18 @@ def write_raw_document(
     renamed = [
         f"{key} is {ids[key]!r}" for key, ident in _own_ids(document).items() if ids[key] != ident.strip()
     ]
-    if renamed and not no_limit_as_zero:
+    if renamed:
         notes.append(
             "An id in a RAW file has at most two characters, and no two elements on a bus or between "
             f"two buses have the same one. In it {named(renamed)}."
         )
-    beyond = beyond_the_network(document)
-    if not no_limit_as_zero:
-        notes += _notes_for_a_person(document, list(switched), fixed)
-        # Those two are named there with their elements.
-        beyond = [part for part in beyond if part not in ("costs", "angle_limits")]
-    notes.extend(RAW_HOLDS_NO[part] for part in beyond)
+    notes += _named_losses(document, list(switched), fixed)
+    # Costs and angle limits are named there with their elements.
+    notes.extend(
+        RAW_HOLDS_NO[part]
+        for part in beyond_the_network(document)
+        if part not in ("costs", "angle_limits")
+    )
     return notes
 
 

@@ -3,7 +3,7 @@
  *
  * The hook's contract is the reasons map documented at the top of
  * ``src/lib/useRunReadiness.ts``. Each test seeds a single combination
- * of stores and asserts the matching reason / recovery shape.
+ * of stores and asserts the matching reason.
  *
  * We use ``renderHook`` from React Testing Library to drive the hook
  * inside a real React tree (Zustand selectors are subscription-based
@@ -131,7 +131,7 @@ function resetStores(): void {
     seMeasurementsCount: null,
   });
   useSweepStore.setState({ sweeps: {}, activeSweepId: null });
-  useRunsStore.setState({ activeRunId: null });
+  useRunsStore.getState().clearRuns();
 }
 
 /** Seed a happy-path "case loaded + session live" baseline. */
@@ -194,15 +194,11 @@ afterEach(() => {
 });
 
 describe('useRunReadiness — no case loaded', () => {
-  it.each(ALL_ROUTINES)(
-    '%s: returns disabledReason "No case loaded." with no recovery',
-    (routine) => {
-      const { result } = renderReadiness(routine);
-      expect(result.current.ready).toBe(false);
-      expect(result.current.disabledReason).toBe('No case loaded.');
-      expect(result.current.recovery).toBeNull();
-    },
-  );
+  it.each(ALL_ROUTINES)('%s: returns disabledReason "No case loaded."', (routine) => {
+    const { result } = renderReadiness(routine);
+    expect(result.current.ready).toBe(false);
+    expect(result.current.disabledReason).toBe('No case loaded.');
+  });
 });
 
 describe('useRunReadiness — a case is loading', () => {
@@ -213,7 +209,6 @@ describe('useRunReadiness — a case is loading', () => {
       const { result } = renderReadiness(routine);
       expect(result.current.ready).toBe(false);
       expect(result.current.disabledReason).toBe('Loading wscc9.xlsx…');
-      expect(result.current.recovery).toBeNull();
     },
   );
 
@@ -251,35 +246,31 @@ describe('useRunReadiness — dynamic via a synchronous machine (no controllers)
   );
 });
 
-describe('useRunReadiness — post-TDS dae-dirty gate', () => {
-  // After a TDS run (activeRunId set) the model is dynamic-initialized; PF and
-  // the PF-dependent static routines must be gated until the user resets,
-  // else the substrate 409s/500s.
-  it.each(['pflow', 'cpf', 'eig', 'se'] as RunRoutine[])(
-    '%s: gated with a "Reset the run" reason + recovery while a TDS run is active',
-    (routine) => {
-      seedReadyBaseline();
-      // Make the deeper prerequisites satisfied so the post-TDS gate is the
-      // reason surfaced (converged PF, measurements, dynamic case).
-      usePflowStore.setState({ lastRun: FAKE_PFLOW_OK, isRunning: false, error: null });
-      useAnalyzeStore.setState({ seMeasurementsCount: 5 });
-      useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-      useRunsStore.setState({ activeRunId: 'run-tds-1' });
-
-      const { result } = renderReadiness(routine);
-      expect(result.current.ready).toBe(false);
-      expect(result.current.disabledReason).toMatch(/Reset the run first/i);
-      expect(result.current.recovery).toEqual({ kind: 'reload-case', label: 'Reset run' });
-    },
-  );
-
-  it('tds: NOT gated by an active run (TDS re-initialises each run)', () => {
+describe('useRunReadiness — a time-domain run', () => {
+  beforeEach(() => {
     seedReadyBaseline();
+    useAnalyzeStore.setState({ seMeasurementsCount: 5 });
     useCaseStore.setState({ topology: TOPOLOGY_WITH_CONTROLLER });
-    useRunsStore.setState({ activeRunId: 'run-tds-1' });
-    const { result } = renderReadiness('tds');
-    // TDS stays ready (null reason) — the post-TDS gate excludes it.
-    expect(result.current.disabledReason ?? '').not.toMatch(/Reset the run first/i);
+    useRunsStore.getState().startRun({ runId: 'run-tds-1', tf: 5, columnNames: ['Bus_1_v'] });
+  });
+  afterEach(() => useRunsStore.getState().clearRuns());
+
+  it.each(ALL_ROUTINES.filter((r) => r !== 'tds'))('%s waits while it is under way', (routine) => {
+    const { result } = renderReadiness(routine);
+    expect(result.current).toEqual({
+      ready: false,
+      disabledReason: 'Wait for the time-domain run to finish, or stop it.',
+    });
+  });
+
+  it('leaves the TDS button alone, which is the way to stop it', () => {
+    expect(renderReadiness('tds').result.current.ready).toBe(true);
+  });
+
+  it.each(ALL_ROUTINES)('%s is ready once it has ended', (routine) => {
+    useRunsStore.getState().markRunDone('run-tds-1', 5, true);
+    expect(useRunsStore.getState().activeRunId).toBe('run-tds-1');
+    expect(renderReadiness(routine).result.current).toEqual({ ready: true, disabledReason: null });
   });
 });
 
@@ -404,102 +395,33 @@ describe('useRunReadiness — happy path (PF converged)', () => {
     useAnalyzeStore.setState({ seMeasurementsCount: 5 });
   });
 
-  it.each(ALL_ROUTINES)('%s is ready with no disabledReason and no recovery', (routine) => {
+  it.each(ALL_ROUTINES)('%s is ready with no disabledReason', (routine) => {
     const { result } = renderReadiness(routine);
     expect(result.current.ready).toBe(true);
     expect(result.current.disabledReason).toBeNull();
-    expect(result.current.recovery).toBeNull();
   });
 });
 
-describe('useRunReadiness — PF prerequisite (pre-PF)', () => {
-  beforeEach(() => {
+describe('useRunReadiness — with no solved power flow', () => {
+  // The routines that start from an operating point solve it themselves.
+  it.each<[string, PflowResult | null]>([
+    ['none was run', null],
+    ['the last one did not converge', FAKE_PFLOW_BAD],
+  ])('every routine is ready where %s', (_name, lastRun) => {
     seedReadyBaseline();
-    // No PF run yet.
-    usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
-  });
-
-  it.each<RunRoutine>(['eig', 'cpf', 'se'])(
-    '%s returns the PF-required reason and an open-pf recovery',
-    (routine) => {
-      const { result } = renderReadiness(routine);
-      expect(result.current.ready).toBe(false);
-      expect(result.current.disabledReason).toMatch(/Run the power flow first/);
-      expect(result.current.disabledReason).toMatch(/requires a converged operating point/);
-      expect(result.current.recovery).toEqual({
-        kind: 'open-pf',
-        label: 'Run power flow',
-      });
-    },
-  );
-
-  it('the routine name appears in the reason text (EIG)', () => {
-    const { result } = renderReadiness('eig');
-    expect(result.current.disabledReason).toContain('EIG');
-  });
-
-  it('the routine name appears in the reason text (CPF)', () => {
-    const { result } = renderReadiness('cpf');
-    expect(result.current.disabledReason).toContain('CPF');
-  });
-
-  it('the routine name appears in the reason text (SE)', () => {
-    const { result } = renderReadiness('se');
-    expect(result.current.disabledReason).toContain('SE');
-  });
-
-  it('non-converged PF (200 + converged=false) is treated as "no PF"', () => {
-    usePflowStore.setState({
-      lastRun: FAKE_PFLOW_BAD,
-      isRunning: false,
-      error: null,
-    });
-    const { result } = renderReadiness('eig');
-    expect(result.current.ready).toBe(false);
-    expect(result.current.disabledReason).toMatch(/Run the power flow first/);
-  });
-
-  it('PF and TDS themselves are NOT gated by the PF prerequisite', () => {
-    const pf = renderReadiness('pflow');
-    const tds = renderReadiness('tds');
-    expect(pf.result.current.ready).toBe(true);
-    expect(tds.result.current.ready).toBe(true);
-  });
-});
-
-describe('useRunReadiness — EIG mutated dae state', () => {
-  beforeEach(() => {
-    seedReadyBaseline();
-    usePflowStore.setState({ lastRun: FAKE_PFLOW_OK, isRunning: false, error: null });
-    useAnalyzeStore.setState({ eigResult: EIG_AFTER_RUN });
-  });
-
-  it('PF returns the EIG-mutated reason with reload-case recovery', () => {
-    const { result } = renderReadiness('pflow');
-    expect(result.current.ready).toBe(false);
-    expect(result.current.disabledReason).toBe(
-      'EIG initialised the dynamic state; reload case to re-run PF.',
-    );
-    expect(result.current.recovery).toEqual({
-      kind: 'reload-case',
-      label: 'Reload case',
-    });
-  });
-
-  it('TDS / EIG / CPF / SE are NOT gated by the EIG-mutated check (only PF cares)', () => {
+    usePflowStore.setState({ lastRun, isRunning: false, error: null });
     useAnalyzeStore.setState({ seMeasurementsCount: 5 });
-    for (const routine of ['tds', 'eig', 'cpf', 'se'] as const) {
-      const { result } = renderReadiness(routine);
-      expect(result.current.ready).toBe(true);
+    for (const routine of ALL_ROUTINES) {
+      expect(renderReadiness(routine).result.current.ready, routine).toBe(true);
     }
   });
+});
 
-  it('an EIG result with tds_initialized=false does NOT block PF', () => {
-    useAnalyzeStore.setState({
-      eigResult: { ...EIG_AFTER_RUN, tds_initialized: false },
-    });
-    const { result } = renderReadiness('pflow');
-    expect(result.current.ready).toBe(true);
+describe('useRunReadiness — after an eigenvalue analysis', () => {
+  it.each(ALL_ROUTINES)('%s is ready', (routine) => {
+    seedReadyBaseline();
+    useAnalyzeStore.setState({ eigResult: EIG_AFTER_RUN, seMeasurementsCount: 5 });
+    expect(renderReadiness(routine).result.current.ready).toBe(true);
   });
 });
 
@@ -561,7 +483,6 @@ describe('useRunReadiness — sweep in progress', () => {
       expect(result.current.disabledReason).toBe(
         'Sweep sweep-42 in progress (3/10); wait for it or stop it.',
       );
-      expect(result.current.recovery).toBeNull();
     },
   );
 
@@ -608,7 +529,7 @@ describe('useRunReadiness — SE measurement gate', () => {
 });
 
 describe('useRunReadiness — engine gate', () => {
-  it('a routine the engine lacks is not ready, with the reason and no recovery', () => {
+  it('a routine the engine lacks is not ready, with the reason', () => {
     seedReadyBaseline();
     useSessionStore.getState().setEngine('sienna');
     useSessionStore.getState().setEngines(SIENNA_PFLOW_ONLY);
@@ -619,7 +540,6 @@ describe('useRunReadiness — engine gate', () => {
     expect(result.current.disabledReason).toBe(
       'Time-domain simulation is not available with the Sienna engine.',
     );
-    expect(result.current.recovery).toBeNull();
   });
 
   it('does not fire when the engines list is not loaded (engineRoutines null)', () => {
@@ -690,7 +610,7 @@ describe('useRunReadiness — engine gate', () => {
 
 describe('useRunReadiness — gate ordering', () => {
   it('"No case loaded." shadows every other reason', () => {
-    // Sweep is "in progress" + EIG mutated dae + no PF + no measurements,
+    // Sweep is "in progress" + no measurements,
     // but no case → the case reason wins.
     useSweepStore.setState({
       activeSweepId: 'sweep-42',
@@ -701,19 +621,10 @@ describe('useRunReadiness — gate ordering', () => {
     expect(result.current.disabledReason).toBe('No case loaded.');
   });
 
-  it('sweep-in-progress shadows the PF-prerequisite reason', () => {
+  it('sweep-in-progress shadows the measurements a state estimation asks for', () => {
     seedReadyBaseline();
     useSweepStore.setState({ activeSweepId: 'sweep-1', sweeps: {} });
-    const { result } = renderReadiness('eig');
-    expect(result.current.disabledReason).toMatch(/Sweep sweep-1 in progress/);
-  });
-
-  it('sweep-in-progress shadows the EIG-mutated-dae reason', () => {
-    seedReadyBaseline();
-    usePflowStore.setState({ lastRun: FAKE_PFLOW_OK, isRunning: false, error: null });
-    useAnalyzeStore.setState({ eigResult: EIG_AFTER_RUN });
-    useSweepStore.setState({ activeSweepId: 'sweep-1', sweeps: {} });
-    const { result } = renderReadiness('pflow');
+    const { result } = renderReadiness('se');
     expect(result.current.disabledReason).toMatch(/Sweep sweep-1 in progress/);
   });
 });
@@ -738,7 +649,7 @@ describe('runReadinessNow', () => {
       },
       () => {
         seedReadyBaseline();
-        useRunsStore.setState({ activeRunId: 'run-1' });
+        useRunsStore.getState().startRun({ runId: 'run-1', tf: 5, columnNames: ['Bus_1_v'] });
       },
       () => {
         seedReadyBaseline();
@@ -764,9 +675,9 @@ describe('runReadinessNow', () => {
     });
     seedReadyBaseline();
     expect(runReadinessNow('pflow').ready).toBe(true);
-    expect(runReadinessNow('cpf')).toMatchObject({
+    expect(runReadinessNow('se')).toMatchObject({
       ready: false,
-      disabledReason: 'Run the power flow first; CPF requires a converged operating point.',
+      disabledReason: 'Generate measurements first.',
     });
   });
 });

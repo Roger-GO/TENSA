@@ -369,7 +369,7 @@ export function RunLegendChip({ runId, label, pinned, onToggle, className }: Run
               isActive
                 ? isPinned
                   ? 'Click to unpin this run. It stays on the plot while it is the active run. Double-click to rename it.'
-                  : 'Click to pin this run, so it stays on the plot after Reset run or the next run. Double-click to rename it.'
+                  : 'Click to pin this run, so it stays on the plot beside the next run. Double-click to rename it.'
                 : isPinned
                   ? 'Click to take this run out of the overlay. Double-click to rename it.'
                   : 'Click to add this run to the overlay. Double-click to rename it.'
@@ -393,7 +393,7 @@ export function RunLegendChip({ runId, label, pinned, onToggle, className }: Run
       {isActive ? (
         <span
           data-testid={`run-legend-active-${runId}`}
-          title="The run that was just made. It is on the plot until Reset run or the next run, pinned or not."
+          title="The run that was just made. It is on the plot until the next run, pinned or not."
           className="text-primary text-[10px] font-medium"
         >
           active

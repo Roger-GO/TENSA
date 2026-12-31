@@ -171,7 +171,7 @@ describe('runs store — run numbers and scenarios', () => {
   });
 
   it('keeps the numbers going when the active run is released and another starts', () => {
-    // What Reset run does between two runs: the first stays, the next is #2.
+    // What Clear run from view does between two runs: the first stays, the next is #2.
     start('a');
     useRunsStore.getState().markRunDone('a', 1.0, true);
     useRunsStore.getState().clearActiveRun();
@@ -294,15 +294,14 @@ describe('runs store — clearFinishedRuns', () => {
 
     useRunsStore.getState().clearFinishedRuns();
 
-    // r3 is the run Reset run would release: the Run buttons still read "Reset
-    // run" for it, and dropping it would skip the reload that button does.
+    // r3 is the active run, the one on the plot.
     const { runs, activeRunId, overlayRunIds } = useRunsStore.getState();
     expect(Object.keys(runs)).toEqual(['r3']);
     expect(activeRunId).toBe('r3');
     expect([...overlayRunIds]).toEqual(['r3']);
   });
 
-  it('drops the run Reset run released with the others, the next time', () => {
+  it('drops a run that was cleared from view with the others, the next time', () => {
     finish('r1');
     finish('r2');
     useRunsStore.getState().addOverlayRun('r2');

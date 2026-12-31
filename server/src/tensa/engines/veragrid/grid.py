@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
-from tensa.core.errors import AndesAppError
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
-from tensa.engines.language.plain import EARTH_NOTE, SWITCHED_SHUNT_FIXED
+from tensa.engines.language.plain import SWITCHED_SHUNT_FIXED
 from tensa.engines.veragrid.build import NO_FREQUENCY, GridBuilder
+from tensa.engines.veragrid.dynamics import attach_dynamics
 from tensa.engines.veragrid.keymap import KeyMap
 
 
@@ -49,155 +49,39 @@ def reason_of(exc: BaseException) -> str:
     return " ".join([said, *errors]).strip()
 
 
-#: How VeraGrid's reader begins the reason it left the dynamic records of a unit out.
-_NOT_READ = re.compile(r"^DYR assembly (?:not activated: )?")
-
-
-def _records_by_line(dyr: str) -> dict[int, tuple[int, str, str]]:
-    """The bus, the machine id and the model of each record of a .dyr file, by its first line."""
-    found: dict[int, tuple[int, str, str]] = {}
-    waiting: list[str] = []
-    first = 0
-    for number, line in enumerate(Path(dyr).read_text(encoding="utf-8").splitlines(), start=1):
-        parts = line.split("/")
-        for place, part in enumerate(parts):
-            words = part.replace("'", " ").replace(",", " ").split()
-            if words and not waiting:
-                first = number
-            waiting += words
-            if place < len(parts) - 1:
-                if len(waiting) >= 3 and waiting[0].isdigit():
-                    found[first] = (int(waiting[0]), waiting[2], waiting[1])
-                waiting = []
-    return found
-
-
-def _units_left_out(logger: Any, dyr: str | None) -> dict[tuple[int, str], tuple[list[str], str]]:
-    """The units whose dynamic records VeraGrid left out: their models, and the reason it gave.
-
-    It leaves out every record of a unit for a fault in one, says so once a record, and
-    names the record by its line in the file alone.
-    """
-    if dyr is None:
-        return {}
-    by_line = _records_by_line(dyr)
-    left: dict[tuple[int, str], tuple[list[str], str]] = {}
-    for row in logger.to_df().to_dict(orient="records"):
-        message = str(row.get("Message", ""))
-        if row.get("Class") != "DYR" or not _NOT_READ.match(message):
-            continue
-        try:
-            bus, ident, model = by_line[int(row["Value"])]
-        except (KeyError, TypeError, ValueError):
-            continue
-        models, _reason = left.setdefault((bus, ident), ([], _NOT_READ.sub("", message)))
-        models.append(model)
-    return left
-
-
-def _attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap, dyr: str) -> list[str]:
-    """Give the units the dynamic models of a ``.dyr`` file, and answer what VeraGrid says of it.
-
-    VeraGrid puts the models of a unit together from its records as it reads them: which of two
-    limits holds, what a speed input is, how an exciter starts. Nothing but its reader of such
-    files does that, so the file is read, and its records are matched to the devices the grid
-    has already by the bus and the id. The rest of the source is what the reader asks of the
-    static data: the output, the rating and the source impedance of each machine, the voltage
-    each bus starts from, and the loads.
-    """
-    from VeraGridEngine.basic_structures import Logger
-    from VeraGridEngine.IO.raw.auxiliary_to_veragrid import PsseAuxiliaryConverter
-    from VeraGridEngine.IO.raw.psse_circuit import PsseCircuit
-    from VeraGridEngine.IO.raw.versioned.v33.bus import RawBusV33
-    from VeraGridEngine.IO.raw.versioned.v33.generator import RawGeneratorV33
-    from VeraGridEngine.IO.raw.versioned.v33.load import RawLoadV33
-
-    source = PsseCircuit()
-    source.REV, source.SBASE, source.BASFRQ = 33, float(grid.Sbase), float(grid.fBase)
-    records = {bus.number: bus for bus in document.buses}
-    for bus in document.buses:
-        place = RawBusV33()
-        place.I, place.NAME, place.BASKV = bus.number, bus.name or "", bus.vn_kv or 1.0
-        place.VM = 1.0 if bus.v_pu is None else bus.v_pu
-        place.VA = bus.angle_deg or 0.0
-        source.buses.append(place)
-    for load in document.loads:
-        device, drawn = keys.loads[load.key], RawLoadV33()
-        drawn.I, drawn.ID, drawn.STATUS = load.bus, str(load.id).strip(), int(load.in_service)
-        drawn.AREA, drawn.ZONE = records[load.bus].area or 1, records[load.bus].zone or 1
-        drawn.PL, drawn.QL = device.P, device.Q
-        drawn.IP, drawn.IQ, drawn.YP, drawn.YQ = device.Ir, -device.Ii, device.G, device.B
-        source.loads.append(drawn)
-    for unit in document.generators:
-        machine = RawGeneratorV33()
-        machine.I, machine.ID, machine.STAT = unit.bus, str(unit.id).strip(), int(unit.in_service)
-        machine.PG, machine.QG = unit.p_mw or 0.0, unit.q_mvar or 0.0
-        machine.MBASE = unit.mbase_mva or source.SBASE
-        machine.ZR = unit.r_source_pu or 0.0
-        # PSS/E's own value for a machine whose record leaves the reactance out.
-        machine.ZX = 1.0 if unit.x_source_pu is None else unit.x_source_pu
-        machine.RT, machine.XT = 0.0, 0.0
-        source.generators.append(machine)
-    source.read_auxiliary_file(dyr)
-    logger = Logger()
-    logger += source.auxiliary_logger
-    buses = {bus.number: keys.buses[bus.key] for bus in document.buses}
-    converter = PsseAuxiliaryConverter(source, grid, buses, logger)
-    branches: list[Any] = [*document.lines, *document.transformers]
-    for branch in branches:
-        ends = (branch.from_bus, branch.to_bus, str(branch.ckt).strip())
-        converter.branches.setdefault(ends, []).append(keys.branches[branch.key])
-    converter.convert()
-    errors = _logger_sentences(logger, "error")
-    if errors:
-        raise AndesAppError("VeraGrid refused the dynamic models: " + "; ".join(errors))
-    left_out = _units_left_out(logger, dyr)
-    for record in document.generators:
-        if (found := left_out.get((record.bus, str(record.id).strip()))) is not None:
-            models, reason = found
-            keys.left_out[record.key] = f"{', '.join(models)}: {reason}"
-    return [
-        *(text for text in _logger_sentences(logger, "warning") if "DYR assembly" not in text),
-        *(
-            f"VeraGrid left out the dynamic models of {key} ({said})."
-            for key, said in keys.left_out.items()
-        ),
-    ]
-
-
-def _of_the_case(
-    exchange: dict[str, Any], document: CaseDocument, *, dynamics: bool, steps: bool
-) -> list[str]:
+def _of_the_case(document: CaseDocument, *, steps: bool) -> list[str]:
     """What the case itself says of what an engine is given of it.
 
-    The notes on the files of the exchange are left alone, since the grid is not read from
-    them, but for those on the dynamic models, which are. ``steps`` is whether the grid has the
-    steps of the switched shunts, of which the builder then says what there is to say.
+    ``steps`` is whether the grid has the steps of the switched shunts, of which the builder
+    then says what there is to say.
     """
-    taken = (EARTH_NOTE, SWITCHED_SHUNT_FIXED) if steps else (EARTH_NOTE,)
-    own = [
+    return [
         note
         for note in document.notes
-        if note != DYNAMICS_NOTE and not note.startswith(taken)
+        if note != DYNAMICS_NOTE and not (steps and note.startswith(SWITCHED_SHUNT_FIXED))
     ]
-    return [*own, *(str(note) for note in exchange.get("dynamics_notes") or [] if dynamics)]
 
 
 def build_grid(
-    exchange: dict[str, Any], *, for_opf: bool = False, for_file: bool = False
+    exchange: dict[str, Any],
+    *,
+    for_opf: bool = False,
+    for_dc: bool = False,
+    for_file: bool = False,
 ) -> tuple[Any, KeyMap, list[str]]:
     """The VeraGrid grid of the exchange's document, its devices by key, and what to say of it.
 
     One grid serves every study. An optimal power flow (``for_opf``) reads no dynamic models
-    and takes each load as constant. ``for_file`` is the grid of the ``.veragrid`` file, which
+    and takes each load as constant. ``for_dc`` is a study with DC equations alone, whose shunts
+    draw what they do at 1 pu (``draw_at_one_per_unit``). ``for_file`` is the grid of the ``.veragrid`` file, which
     holds more than a study is given (see ``build.py``).
     """
     document = numbered_for_files(validate_case_document(exchange["document"]))
     grid, keys, said = GridBuilder(document, for_file=for_file).build()
-    dyr = None if for_opf else exchange.get("dyr")
-    notes = _of_the_case(exchange, document, dynamics=not for_opf, steps=for_file)
-    if dyr:
-        notes.extend(_attach_dynamics(document, grid, keys, str(dyr)))
+    notes = _of_the_case(document, steps=for_file)
+    if not for_opf:
+        keys.dynamics_notes = attach_dynamics(document, grid, keys)
+        notes.extend(keys.dynamics_notes)
     notes.extend(said)
     if for_opf:
         notes = [note for note in notes if not note.startswith(NO_FREQUENCY)]
@@ -205,7 +89,44 @@ def build_grid(
     elif not for_file:
         # An optimal power flow takes only the angle from its reference bus.
         drop_empty_references(grid)
+    if for_dc:
+        keys.drawn, _back = draw_at_one_per_unit(grid)
     return grid, keys, list(dict.fromkeys(notes))
+
+
+def draw_at_one_per_unit(grid: Any) -> tuple[list[Any], Callable[[], None]]:
+    """Have everything on the grid draw what it does at 1 pu as constant power, which is what DC
+    equations have for every voltage: the shunts, and the loads that follow the voltage.
+
+    VeraGrid's DC equations take the constant power of the loads and nothing else. What a shunt
+    draws becomes a load at its bus. The answer is those loads, and what puts it all back.
+    """
+    import VeraGridEngine as vg
+
+    names = ("P", "Q", "Ir", "Ii", "G", "B")
+    before = [
+        (load, [float(getattr(load, name)) for name in names]) for load in grid.get_loads()
+    ]
+    shunts = [(shunt, float(shunt.G)) for shunt in grid.get_shunts() if shunt.active and shunt.G]
+    for load, (p, q, i_real, i_reactive, conductance, susceptance) in before:
+        load.P, load.Q = p + i_real + conductance, q - i_reactive - susceptance
+        load.Ir = load.Ii = load.G = load.B = 0.0
+    drawn = []
+    for shunt, mw in shunts:
+        shunt.G = 0.0
+        drawn.append(vg.Load(name=f"what {shunt.name} draws", P=mw))
+        grid.add_load(bus=shunt.bus, api_obj=drawn[-1])
+
+    def back() -> None:
+        for load in drawn:
+            grid.delete_injection_device(load)
+        for load, values in before:
+            for name, value in zip(names, values, strict=True):
+                setattr(load, name, value)
+        for shunt, mw in shunts:
+            shunt.G = mw
+
+    return drawn, back
 
 
 def _loads_at_nominal(keys: KeyMap) -> list[str]:
@@ -286,4 +207,4 @@ def splitting_branches(grid: Any) -> set[int]:
     }
 
 
-__all__ = ["build_grid", "drop_empty_references", "splitting_branches"]
+__all__ = ["build_grid", "draw_at_one_per_unit", "drop_empty_references", "splitting_branches"]

@@ -187,7 +187,7 @@ describe('the ring at the bar end of a connector', () => {
   });
 
   it('says why it does nothing while its device cannot be moved', () => {
-    const reason = 'A run has locked the system.';
+    const reason = 'Wait for the power flow to finish.';
     draw({ grip: { ...GRIP, blocked: reason } });
     const ring = screen.getByTestId('sld-wire-grip');
     expect(ring).toHaveAttribute('aria-disabled', 'true');

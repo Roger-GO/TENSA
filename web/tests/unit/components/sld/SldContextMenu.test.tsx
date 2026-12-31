@@ -28,6 +28,7 @@ import { useSnapshotStore } from '@/store/snapshot';
 import { toast } from '@/lib/toast';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { TopologySummary } from '@/api/types';
+import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 
 const TOPOLOGY: TopologySummary = {
@@ -43,7 +44,7 @@ const TOPOLOGY: TopologySummary = {
   shunts: [],
 };
 
-/** What the session's topology reads as: `TOPOLOGY`, unless a test says a run has locked it. */
+/** What the session's topology reads as: `TOPOLOGY`, unless a test says otherwise. */
 let currentTopology: TopologySummary = TOPOLOGY;
 
 vi.mock('@/api/queries', async () => {
@@ -223,17 +224,22 @@ describe('menu for a bus', () => {
     });
   });
 
-  it('Add element here is greyed out, with the reason, once a run has locked the system', async () => {
+  it('Add element here works after a run, and is greyed out with the reason while one is under way', async () => {
     currentTopology = { ...TOPOLOGY, state: 'committed' };
+    act(() => usePflowStore.setState({ isRunning: true }));
     const menu = await openMenu(BUS);
     const item = within(menu).getByTestId('sld-context-add-element');
     expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item).toHaveTextContent('A run has fixed the system.');
-    expect(item).toHaveTextContent('Reset run');
+    expect(item).toHaveTextContent('Wait for the power flow to finish.');
     // The other items of the bus do not depend on it.
     expect(within(menu).getByTestId('sld-context-fault')).not.toHaveAttribute('aria-disabled');
     fireEvent.click(item);
     expect(useCaseStore.getState().addPanelOpen).toBe(false);
+
+    act(() => usePflowStore.setState({ isRunning: false }));
+    expect(item).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(item);
+    expect(useCaseStore.getState().addPanelOpen).toBe(true);
   });
 
   it('Fault here opens the Add disturbance dialog on a fault at this bus, and Add schedules it', async () => {
@@ -584,10 +590,10 @@ describe('menu for a generator, load, shunt or controller', () => {
       name: 'PQ_1',
       nodeId: 'load-PQ_1',
     };
-    let menu = await openMenu(target, { moveBlocked: 'A run has locked the system.' });
+    let menu = await openMenu(target, { moveBlocked: 'Wait for the power flow to finish.' });
     let item = within(menu).getByTestId('sld-context-move-to-bus');
     expect(item).toHaveAttribute('data-disabled');
-    expect(item).toHaveTextContent('A run has locked the system.');
+    expect(item).toHaveTextContent('Wait for the power flow to finish.');
     cleanup();
     menu = await openMenu(target, { locked: true });
     item = within(menu).getByTestId('sld-context-move-to-bus');
@@ -864,8 +870,8 @@ describe('menu for a draft', () => {
     expect(within(menu).queryByTestId('sld-context-edit-route')).toBeNull();
   });
 
-  it('Connect to a bus asks for the bus, whatever a run has locked: a draft is not in the system', async () => {
-    const menu = await openMenu(DRAFT, { moveBlocked: 'A run has locked the system.' });
+  it('Connect to a bus asks for the bus, whatever run is under way: a draft is not in the system', async () => {
+    const menu = await openMenu(DRAFT, { moveBlocked: 'Wait for the power flow to finish.' });
     const item = within(menu).getByTestId('sld-context-move-to-bus');
     expect(item).toHaveTextContent('Connect to a bus…');
     expect(item).not.toHaveAttribute('data-disabled');

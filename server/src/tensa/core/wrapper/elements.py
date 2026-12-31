@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -322,7 +322,7 @@ class ElementsMixin(CaseMixin):
             ) from exc
         self._record_add(model, replay_snapshot, idx)
 
-        self._rate_unit(model, idx)
+        self._settle(model, idx)
         if model == ESD1_MODEL:
             log_esd1_base_notice(idx, replay_snapshot.get("Sn"), _system_base_mva(ss))
 
@@ -379,26 +379,45 @@ class ElementsMixin(CaseMixin):
                 "delete that one first"
             )
 
-    def _rate_unit(self, model: str, idx: int | str) -> None:
-        """Give the static generator of a machine that was added or changed the rating and the
-        source impedance the case now has for the unit, which are the machine's."""
+    def _settle(self, model: str, idx: int | str, written: Iterable[str] | None = None) -> None:
+        """Bring the System in line with the case after a device was added, or had the params
+        ``written`` changed.
+
+        A change that reaches other devices has the System built again: they take a rating from
+        a bus, a unit or a node, the units of one bus hold one voltage, a load and its split go
+        together, and what an event does depends on the state it finds its element in. What
+        reaches the device alone is written to it.
+        """
+        from tensa.engines.andes.build import ratings_of
         from tensa.engines.case_doc import DeviceRecord
         from tensa.engines.language import kinds
-        from tensa.engines.language.held import params_with_idx
 
-        if kinds()[model]["group"] != "SynGen":
+        document = self.held.document
+        group = kinds()[model]["group"]
+        whole = (
+            group == "SynGen"
+            or model == _SPLIT
+            or (written is not None and "u" in written and bool(document.events))
+            or (written is not None and model in ("Bus", "Node") and bool({"Vn", "Vdcn"} & set(written)))
+        )
+        record = self.held.records.get(self.held.key_of(model, idx) or "")
+        if group == "StaticGen":
+            whole |= written is not None or sum(
+                unit.bus == getattr(record, "bus", None) for unit in document.generators
+            ) > 1
+        if group == "StaticLoad":
+            whole |= getattr(record, "zip", None) is not None
+        if whole:
+            self._rebuild()
             return
-        held = self.held
-        record = held.records.get(held.key_of(model, idx) or "")
-        unit = record.refs.get("gen") if isinstance(record, DeviceRecord) else None
-        if not isinstance(unit, str) or unit not in held.records:
+        if not isinstance(record, DeviceRecord):
             return
-        kind, params = params_with_idx(held, unit)
-        static = getattr(self._ss, kind)
-        at = [str(one) for one in static.idx.v].index(str(held.handles[unit][1]))
-        for name in ("Sn", "ra", "xs"):
-            param = getattr(static, name)
-            write_value(param, at, params.get(name, param.default))
+        device = self._require_loaded().models[model]
+        at = [str(one) for one in device.idx.v].index(str(idx))
+        for name, value in ratings_of(document, record).items():
+            # What a device reads of the one it is on has no values before the set-up.
+            if name in device.params and record.params.get(name) is None and len(device.params[name].v) > at:
+                write_value(device.params[name], at, value)
 
     def _require_unsplit(self, load: Any) -> None:
         """Refuse a second split of a load, which ANDES would draw on top of the first."""
@@ -583,10 +602,7 @@ class ElementsMixin(CaseMixin):
             # the ones before it, and the log has to say what the System holds.
             if written:
                 self._follow(EditOp(model=model, idx=idx_values[i], params=written))
-        self._rate_unit(model, idx_values[i])
-        if "u" in written and self.held.document.events:
-            # What an event does to an element depends on the state it finds it in.
-            self._rebuild()
+        self._settle(model, idx_values[i], written)
 
         if model == ESD1_MODEL and "Sn" in params:
             log_esd1_base_notice(idx_values[i], params["Sn"], _system_base_mva(ss))

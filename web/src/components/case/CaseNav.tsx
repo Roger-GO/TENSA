@@ -19,7 +19,6 @@ import { useDeleteSession, useListWorkspaceFiles } from '@/api/queries';
 import { cn } from '@/lib/cn';
 import { pairedDynamics, useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
-import { requestResetRun } from '@/lib/resetRunRequest';
 import { useAddComponent } from '@/lib/useAddComponent';
 import type { CaseSelection } from '@/store/case';
 import type { TopologySummary } from '@/api/types';
@@ -39,8 +38,8 @@ const ChangeCaseConfirmDialog = lazyNamed(
  *   `WorkspaceFilePicker`. The picker creates a session lazily and
  *   wires the case-load mutation.
  * - **Case loaded** (`case.selection !== null`): renders a summary card
- *   with the case name, how many buses it has, its dynamic data, topology state
- *   badge, a "Change case" button and an "Add element" button. Change case opens
+ *   with the case name, how many buses it has, its dynamic data,
+ *   a "Change case" button and an "Add element" button. Change case opens
  *   `ChangeCaseConfirmDialog` (R18: this is the appropriate use of a
  *   modal — destructive confirmation). Add element opens the Add element
  *   panel; while nothing can be added, it is greyed out and the card says
@@ -62,18 +61,6 @@ interface SummaryCardProps {
 }
 
 function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: SummaryCardProps) {
-  const stateLabel = topology?.state ?? 'pre-setup';
-  // Phase-1 polish: bump the non-committed badge contrast — the previous
-  // bg-muted / muted-foreground combo washed out against the rail. Use
-  // warning-toned tints for pre-setup so the state actually catches the
-  // eye, and keep the success tint for committed. The dot adds a
-  // pre-attentive cue so the badge reads as a status, not a tag.
-  const isCommitted = stateLabel === 'committed';
-  const stateBadgeClass = isCommitted
-    ? 'bg-success/15 text-foreground border-success/40'
-    : 'bg-warning/20 text-foreground border-warning/50';
-  const stateDotClass = isCommitted ? 'bg-success' : 'bg-warning';
-
   // Outline button reads as a real secondary action, not a footnote.
   const changeCaseButton = (
     <Button
@@ -89,8 +76,8 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
     </Button>
   );
 
-  // Why nothing can be added now (a run has locked the system, say), or null.
-  const { blockedReason: addBlockedReason, lockedByRun } = useAddComponent();
+  // Why nothing can be added now (a run is under way, say), or null.
+  const { blockedReason: addBlockedReason } = useAddComponent();
 
   const isBlank = selection.blank === true;
   const openName = isBlank || !selection.primaryPath ? null : baseName(selection.primaryPath);
@@ -177,18 +164,8 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-0.5',
-            'font-mono text-xs',
-            stateBadgeClass,
-          )}
-        >
-          <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', stateDotClass)} />
-          {stateLabel}
-        </span>
-        {/* R18: does the case carry dynamic-model data (TDS/EIG enabler)? */}
+      {/* R18: does the case carry dynamic-model data (TDS/EIG enabler)? */}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         <DynamicContentBadge />
       </div>
 
@@ -217,28 +194,13 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
         <AddElementButton blockedReason={addBlockedReason} describedBy="add-element-blocked" />
       </div>
       {addBlockedReason !== null ? (
-        <div className="flex flex-col items-start gap-1.5">
-          <p
-            id="add-element-blocked"
-            data-testid="add-element-blocked"
-            className="text-muted-foreground text-[11px] leading-snug"
-          >
-            {addBlockedReason}
-          </p>
-          {/* The way out of a run's lock, where the lock is said. */}
-          {lockedByRun ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void requestResetRun()}
-              data-testid="case-nav-reset-run"
-              className="h-6 px-2 text-[11px]"
-            >
-              Reset run
-            </Button>
-          ) : null}
-        </div>
+        <p
+          id="add-element-blocked"
+          data-testid="add-element-blocked"
+          className="text-muted-foreground text-[11px] leading-snug"
+        >
+          {addBlockedReason}
+        </p>
       ) : null}
     </div>
   );

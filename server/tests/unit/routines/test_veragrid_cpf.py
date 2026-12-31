@@ -9,10 +9,11 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._alike import answers, states
 from tests._exchange import make_exchange
+from tests._whole import whole_system
 
 
 def _two_bus_exchange(folder: Path) -> dict[str, Any]:
@@ -40,10 +41,7 @@ def _two_bus_exchange(folder: Path) -> dict[str, Any]:
         "loads": [{"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 100.0, "q_mvar": 0.0}],
     }
     document = validate_case_document(data)
-    raw = folder / "cpf_two_bus.raw"
-    write_raw_document(document, raw)
-    return {"document": document.model_dump(mode="json", by_alias=True), "raw": str(raw),
-            "dyr": None, "matpower": None, "native": None, "fingerprint": "test", "notes": []}
+    return {"document": document.model_dump(mode="json", by_alias=True)}
 
 
 def _run(exchange: dict[str, Any], options: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -91,7 +89,6 @@ def test_a_unit_at_its_limit_brings_the_nose_nearer(tmp_path: Path) -> None:
     document["buses"][1]["type"] = "pv"
     for unit in document["generators"][1:]:
         unit.update(v_set_pu=1.0, q_min_mvar=-25.0, q_max_mvar=25.0)
-    write_raw_document(validate_case_document(document), Path(exchange["raw"]))
     free = _run(exchange, {"direction": "load"})
     held = _run(exchange, {"direction": "load", "enforce_q_limits": True})
 
@@ -122,7 +119,6 @@ def test_a_unit_leaves_its_limit_when_the_voltage_is_back(tmp_path: Path) -> Non
     document["buses"][1]["type"] = "pv"
     for unit in document["generators"][1:]:
         unit.update(v_set_pu=0.98, q_min_mvar=0.0, q_max_mvar=25.0)
-    write_raw_document(validate_case_document(document), Path(exchange["raw"]))
     answer = _run(exchange, {"direction": "load", "enforce_q_limits": True})
 
     # The end is that of the case above: 0.5 pu at the bus. Held at 0 it would be 5 - 0.8.
@@ -187,3 +183,49 @@ def test_unknown_option_is_refused(tmp_path: Path) -> None:
     state.load_exchange(_two_bus_exchange(tmp_path))
     with pytest.raises(ElementValidationError, match="no option 'unknown'"):
         run_routine("veragrid", state, {"routine": "cpf", "options": {"unknown": 1}})
+
+
+@pytest.mark.parametrize("seed", [0, 1, 4, 5, 8])
+def test_the_nose_is_the_one_andes_finds(seed: int, tmp_path: Path) -> None:
+    """Systems with parts apart, a bus out of service, loads that follow the voltage and, in the
+    first, angles past 180 degrees from the reference."""
+    document = whole_system(seed)
+    told = answers(states(document, tmp_path), "cpf", {})
+    summaries = [told[engine]["summary"] for engine in ("andes", "veragrid")]
+    assert all(summary["nose_found"] for summary in summaries)
+    for name in ("max_loading", "load_margin_mw"):
+        assert summaries[0][name] == pytest.approx(summaries[1][name], rel=1e-4)
+    off = {bus.key for bus in document.buses if not bus.in_service}
+    for answer in told.values():
+        lines = answer["curves"]["voltage"]["lines"]
+        assert {key for key, line in lines.items() if line[0] is None} == off
+
+
+def test_parts_apart_rise_by_one_factor_to_the_nearest_nose(tmp_path: Path) -> None:
+    """The second part has its nose at 0.5 pu over 0.2 pu of load, a factor of 1.5 further on,
+    before the first, and its curve is the one that ends."""
+    exchange = _two_bus_exchange(tmp_path)
+    document = exchange["document"]
+    document["buses"] += [
+        {"key": "bus:8", "number": 8, "vn_kv": 100.0, "type": "ref", "v_pu": 1.0},
+        {"key": "bus:9", "number": 9, "vn_kv": 100.0, "type": "pq", "v_pu": 1.0},
+    ]
+    document["lines"].append({"key": "branch:8-9-1", "from": 8, "to": 9, "ckt": "1", "r_pu": 0.0,
+                              "x_pu": 1.0, "b_pu": 0.0})  # fmt: skip
+    document["generators"].append({"key": "gen:8-1", "bus": 8, "id": "1", "p_mw": 20.0,
+                                   "q_mvar": 0.0, "v_set_pu": 1.0})  # fmt: skip
+    document["loads"].append({"key": "load:9-1", "bus": 9, "id": "1", "p_mw": 20.0, "q_mvar": 0.0})
+    answer = _run(exchange)
+    assert answer["summary"]["max_loading"] == pytest.approx(1.5, abs=1e-3)
+    rows = {row["key"]: row["v_pu"] for row in answer["tables"]["buses"]}
+    assert rows["bus:9"] == pytest.approx(2**-0.5, abs=0.02)
+    # The first part at the same factor: 2.5 pu of load less 0.2 pu given beside it.
+    assert rows["bus:2"] == pytest.approx(((1.0 + (1.0 - 0.04 * 2.3**2) ** 0.5) / 2.0) ** 0.5, abs=1e-4)
+    assert any("2 parts" in note and "bus:8" in note for note in answer["notes"])
+
+
+def test_nothing_to_raise_is_said(tmp_path: Path) -> None:
+    exchange = _two_bus_exchange(tmp_path)
+    exchange["document"]["loads"][0]["bus"] = 1
+    with pytest.raises(ElementValidationError, match="nothing to raise"):
+        _run(exchange)

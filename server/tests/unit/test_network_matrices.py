@@ -17,7 +17,6 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.analyses import analysis
 from tensa.engines.case_doc import BusRecord, CaseDocument, validate_case_document
 from tensa.engines.compare import ComparisonInput, compare_documents
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.matrix_answer import KINDS, check_size, kinds_of
 from tensa.engines.results_doc import EngineBlock, matrix_document
 from tests._awkward import AWKWARD, opened
@@ -166,11 +165,8 @@ def _dense(answer: dict[str, Any], document: CaseDocument) -> Any:
 
 
 def _exchange(document: CaseDocument, folder: Path) -> dict[str, Any]:
-    write_raw_document(document, folder / "case.raw")
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(folder / "case.raw"), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 

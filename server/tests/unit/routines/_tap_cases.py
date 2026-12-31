@@ -9,7 +9,6 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.case_doc import validate_case_document
-from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
@@ -54,12 +53,8 @@ def exchange(folder: Path, **parts: Any) -> dict[str, Any]:
     document = validate_case_document(
         {"tensa_case": 1, "name": "taps", "base_mva": 100.0, "freq_hz": 50.0, **parts}
     )
-    raw = folder / "taps.raw"
-    write_raw_document(document, raw)
     return {
         "document": document.model_dump(mode="json", by_alias=True),
-        "raw": str(raw), "dyr": None, "matpower": None, "native": None,
-        "fingerprint": "test", "notes": [],
     }
 
 

@@ -16,9 +16,8 @@ import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
 
 /**
- * `POST /sessions/{id}/pflow`. Invalidates topology because PF triggers
- * `ss.setup()`, flipping the topology's `state` from "pre-setup" to
- * "committed".
+ * `POST /sessions/{id}/pflow`. Invalidates topology, whose `state`
+ * says that the results of the last run are those of the case as it stands.
  */
 export function useRunPflow(): UseMutationResult<PflowResult, Error, SessionId> {
   const queryClient = useQueryClient();

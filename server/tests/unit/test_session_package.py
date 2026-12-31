@@ -113,7 +113,6 @@ METHODS: dict[str, str] = {
     "_close_side_sessions": "side",
     "_close_side_sessions_after_death": "side",
     "case_writing": "side",
-    "side_folders": "side",
     "forget_stop": "side",
 }
 

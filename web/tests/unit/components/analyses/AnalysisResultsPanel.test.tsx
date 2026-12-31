@@ -147,7 +147,7 @@ describe('AnalysisResultsPanel', () => {
     run.stale = true;
     seed(run);
     render(<AnalysisResultsPanel />);
-    expect(screen.getByText('The case was edited after this run')).toBeDefined();
+    expect(screen.getByText('Results of the case before your last change')).toBeDefined();
     expect(screen.getByTestId('analysis-pflow-andes-buses-cell-bus:9-angle_deg').textContent).toBe(
       '90',
     );

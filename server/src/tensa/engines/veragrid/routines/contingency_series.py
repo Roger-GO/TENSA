@@ -12,7 +12,9 @@ from tensa.engines.veragrid.outages import CUT_OFF, Outages
 def run(state: Any, options: dict[str, Any]) -> Answer:
     """Take each element out at every step of the profile."""
     _exchange, document, _grid, _keys = state.require()
-    network = Outages(state, follows=bool(options["generation_follows"]))
+    network = Outages(
+        state, dc=options["method"] == "dc", follows=bool(options["generation_follows"])
+    )
     return study_outages(
         network,
         document,

@@ -44,8 +44,6 @@ import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { runReadinessNow, useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { useRequestedRun } from '@/lib/useRequestedRun';
-import { EIG_THEN_RELOAD, reloadAfterEigNote } from '@/lib/runLock';
-import { useReloadDiscardsEdits } from '@/lib/useResetRunAction';
 import { ProblemDetailsError } from '@/api/client';
 import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
 import type { RecoveryDescriptor } from '@/lib/recovery';
@@ -102,7 +100,6 @@ export function AnalyzeRunButton({
   onClick,
   testId,
   disabledOverride,
-  hint,
 }: {
   routine: RunRoutine;
   label: string;
@@ -110,8 +107,6 @@ export function AnalyzeRunButton({
   isPending: boolean;
   onClick: () => void;
   testId: string;
-  /** What a press leaves behind, for a routine whose run changes later runs. */
-  hint?: string;
   /** Sub-mode-specific extra disabled gate. */
   disabledOverride?: boolean;
 }) {
@@ -129,7 +124,6 @@ export function AnalyzeRunButton({
       aria-describedby={
         readiness.disabledReason !== null && !isPending ? `${testId}-hint` : undefined
       }
-      aria-description={hint}
     >
       {isPending ? pendingLabel : label}
     </Button>
@@ -153,38 +147,22 @@ export function AnalyzeRunButton({
       </TooltipProvider>
     );
   }
-  if (hint !== undefined && !disabled) {
-    return (
-      <TooltipProvider delayDuration={150}>
-        <Tooltip>
-          <TooltipTrigger asChild>{button}</TooltipTrigger>
-          <TooltipPortal>
-            <TooltipContent data-testid={`${testId}-press-hint`} className="max-w-xs">
-              {hint}
-            </TooltipContent>
-          </TooltipPortal>
-        </Tooltip>
-      </TooltipProvider>
-    );
-  }
   return button;
 }
 
-/** The Generate Measurements button and its pre-click disabled reason. */
+/** The Generate Measurements button. */
 function SeGenerateButton({
   disabled,
   isPending,
   hasMeasurements,
   onClick,
-  disabledReason,
 }: {
   disabled: boolean;
   isPending: boolean;
   hasMeasurements: boolean;
   onClick: () => void;
-  disabledReason: string | null;
 }) {
-  const button = (
+  return (
     <Button
       type="button"
       variant={hasMeasurements ? 'outline' : 'primary'}
@@ -192,7 +170,6 @@ function SeGenerateButton({
       disabled={disabled}
       onClick={onClick}
       data-testid="analyze-se-generate-measurements"
-      aria-describedby={disabledReason !== null ? 'analyze-se-run-hint' : undefined}
     >
       {isPending
         ? 'Generating…'
@@ -200,25 +177,6 @@ function SeGenerateButton({
           ? 'Re-generate Measurements'
           : 'Generate Measurements'}
     </Button>
-  );
-
-  if (disabledReason === null) return button;
-
-  return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span tabIndex={0} aria-disabled="true" className="inline-block">
-            {button}
-          </span>
-        </TooltipTrigger>
-        <TooltipPortal>
-          <TooltipContent data-testid="analyze-se-generate-measurements-disabled-reason">
-            {disabledReason}
-          </TooltipContent>
-        </TooltipPortal>
-      </Tooltip>
-    </TooltipProvider>
   );
 }
 
@@ -320,7 +278,6 @@ export function EigSetup({ className }: { className?: string }) {
             isPending={eigRun.isPending}
             onClick={onRun}
             testId="analyze-run-eig"
-            hint={EIG_THEN_RELOAD}
           />
         </div>
         <RunReadinessNote routine="eig" testId="analyze-run-eig" />
@@ -333,15 +290,7 @@ export function EigSetup({ className }: { className?: string }) {
 
 /** The EIG result notices, charts, participation table and sweep. */
 export function EigResults({ className }: { className?: string }) {
-  const lastPf = usePflowStore((s) => s.lastRun);
   const eigResult = useAnalyzeStore((s) => s.eigResult);
-  const reloadDiscardsEdits = useReloadDiscardsEdits();
-
-  useEffect(() => {
-    if (lastPf === null && eigResult !== null) {
-      useAnalyzeStore.getState().clearEigResult();
-    }
-  }, [lastPf, eigResult]);
 
   const eigDynamics =
     eigResult === null
@@ -353,21 +302,6 @@ export function EigResults({ className }: { className?: string }) {
       data-testid="eig-results"
       className={cn('flex min-w-0 flex-col gap-3 p-3 pt-0', className)}
     >
-      {eigResult !== null && eigResult.tds_initialized ? (
-        <span
-          role="status"
-          data-testid="eig-info-tds-initialized"
-          className={cn(
-            'border-warning/40 bg-warning/10 text-foreground',
-            'self-start rounded border px-2 py-1 text-[10px] leading-snug',
-          )}
-        >
-          Running EIG initialised the dynamic state. To run power flow again, reload the case first
-          (Reload case, beside Run PF in the Analysis tab).{' '}
-          {reloadAfterEigNote(reloadDiscardsEdits)}
-        </span>
-      ) : null}
-
       {eigDynamics !== null &&
       ((eigDynamics.notes ?? []).length > 0 || (eigDynamics.load_model ?? null) !== null) ? (
         <div data-testid="eig-result-notes" className="flex flex-col gap-1">
@@ -575,15 +509,6 @@ export function CpfResults({
   className?: string;
   showSummary?: boolean;
 }) {
-  const lastPf = usePflowStore((s) => s.lastRun);
-  const cpfResult = useAnalyzeStore((s) => s.cpfResult);
-
-  useEffect(() => {
-    if (lastPf === null && cpfResult !== null) {
-      useAnalyzeStore.getState().clearCpfResult();
-    }
-  }, [lastPf, cpfResult]);
-
   return (
     <div data-testid="cpf-results" className={cn('flex min-w-0 flex-col gap-3', className)}>
       {showSummary ? <CpfSummary /> : null}
@@ -665,7 +590,6 @@ function sameSeRunOptions(a: SeRunOptionsSnapshot, b: SeRunOptionsSnapshot): boo
 /** The two-step SE form, its Run button, readiness and errors. */
 export function SeSetup({ className }: { className?: string }) {
   const sessionId = useSessionStore((s) => s.sessionId);
-  const lastPf = usePflowStore((s) => s.lastRun);
   const seMeasurementsCount = useAnalyzeStore((s) => s.seMeasurementsCount);
   const seGenerate = useSeGenerateMeasurements();
   const seRun = useSeRun();
@@ -711,14 +635,8 @@ export function SeSetup({ className }: { className?: string }) {
   });
 
   const activeError = seGenerate.error ?? seRun.error;
-  const pfConverged = lastPf !== null && lastPf.converged;
-  const generateDisabledReason = pfConverged
-    ? null
-    : 'Run the power flow first; SE requires a converged operating point.';
-  const canGenerate =
-    sessionId !== null && !seGenerate.isPending && noiseSeedError === null && pfConverged;
-  const needsMeasurements =
-    pfConverged && !(seMeasurementsCount !== null && seMeasurementsCount > 0);
+  const canGenerate = sessionId !== null && !seGenerate.isPending && noiseSeedError === null;
+  const needsMeasurements = seMeasurementsCount === null || seMeasurementsCount === 0;
 
   return (
     <div data-testid="se-setup" className={cn('flex min-w-0 flex-col gap-3 p-3', className)}>
@@ -729,9 +647,6 @@ export function SeSetup({ className }: { className?: string }) {
             isPending={seGenerate.isPending}
             hasMeasurements={seMeasurementsCount !== null}
             onClick={onGenerate}
-            disabledReason={
-              noiseSeedError !== null || seGenerate.isPending ? null : generateDisabledReason
-            }
           />
           <AnalyzeRunButton
             routine="se"
@@ -752,7 +667,7 @@ export function SeSetup({ className }: { className?: string }) {
           testId="analyze-se-run"
           extra={
             needsMeasurements
-              ? 'Generate Measurements builds the set from the solved power flow, so no measurement file is required. Then click Run SE.'
+              ? 'Generate Measurements solves the power flow and builds the set from it, so no measurement file is required. Then click Run SE.'
               : null
           }
         />
@@ -923,18 +838,10 @@ export function SeSetup({ className }: { className?: string }) {
 
 /** The bad-data test and residual chart of the last SE run. */
 export function SeResults({ className }: { className?: string }) {
-  const lastPf = usePflowStore((s) => s.lastRun);
   const seResult = useAnalyzeStore((s) => s.seResult);
-  const seMeasurementsCount = useAnalyzeStore((s) => s.seMeasurementsCount);
   const form = useAnalyzeStore((s) => s.seForm);
   const runStatus = useAnalyzeStore((s) => s.seRunStatus);
   const lastRunOptions = useAnalyzeStore((s) => s.seLastRunOptions);
-
-  useEffect(() => {
-    if (lastPf === null && (seResult !== null || seMeasurementsCount !== null)) {
-      useAnalyzeStore.getState().clearSeResult();
-    }
-  }, [lastPf, seResult, seMeasurementsCount]);
 
   const runOptions = seRunOptionsOf(
     form.algorithm,

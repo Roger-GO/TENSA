@@ -1,27 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/Input';
 import { EditElementButton } from '@/components/elements/EditElementButton';
-import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipPortal,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { useCaseStore } from '@/store/case';
 import { editedParams, useEditJournalStore } from '@/store/editJournal';
 import { usePflowStore } from '@/store/pflow';
-import { useRunsStore } from '@/store/runs';
-import { useSessionStore } from '@/store/session';
 import { useUnitsStore } from '@/store/units';
-import { useCloneDiff, useCloneEdit, useCurrentTopology, useTopologySchema } from '@/api/queries';
-import type { CloneDiffPair, ParamValue, TopologyEntry, TopologyParamMeta } from '@/api/types';
+import { useCurrentTopology, useTopologySchema } from '@/api/queries';
+import type { ParamValue, TopologyEntry, TopologyParamMeta } from '@/api/types';
 import type { SelectedElement } from '@/store/case';
-import { findTopologyEntry, isUndrawnGroup } from '@/lib/topology';
-import { announceEdit } from '@/lib/announceEdit';
+import { findTopologyEntry } from '@/lib/topology';
 import { cn } from '@/lib/cn';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 import {
   CONSTANTS_PARAM,
   CONSTANTS_TEXT,
@@ -29,14 +17,9 @@ import {
   kindInfoOf,
   type KindInfo,
 } from '@/lib/kindEngines';
-import { useDepsChanged } from '@/lib/useDepsChanged';
-import { useEngineLacks } from '@/lib/useEngineLacks';
 import { entryBaseKv, formatDisplayed, unratedBusIdx, voltageDisplay } from '@/lib/units';
 import { branchBaseEquivalent, systemBaseEquivalent } from '@/components/elements/elementHelp';
 import { busRatedVoltage } from '@/components/elements/elementValues';
-import { runLockNotice } from '@/lib/runLock';
-import { UNDO } from '@/lib/undoWording';
-import { useReloadDiscardsEdits, useResetRunAction } from '@/lib/useResetRunAction';
 import { assessVoltage, busVoltageLimits, voltageStatusText } from '@/components/sld/voltage';
 import { formatLoading, loadingCheckText } from '@/components/sld/loading';
 import { ModifiedFromOriginalDot } from './ModifiedFromOriginalDot';
@@ -53,12 +36,11 @@ import { ModifiedFromOriginalDot } from './ModifiedFromOriginalDot';
  *
  * 1. No case loaded → minimal placeholder text.
  * 2. Case loaded but no selection → minimal placeholder text.
- * 3. Element selected → ``ResetBanner`` (when committed) +
- *    ``PropertiesTab`` body (definition-list of params with optional
- *    inline edit affordances).
+ * 3. Element selected → a line on how to edit + the ``PropertiesBody``
+ *    (definition-list of params with inline edit affordances).
  *
- * Edit-affordance gating mirrors v2 behaviour: editable when topology is
- * pre-setup AND no PF run is in flight.
+ * A value can be changed at any time, whatever ran before; only while a run
+ * is under way does the session take nothing else, and the form says so.
  */
 
 /**
@@ -74,164 +56,6 @@ function formatValue(v: number | string | boolean): string {
   }
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   return v;
-}
-
-/** Coerce raw input text back to the param's value type (number / bool / str). */
-function coerceInput(raw: string, sample: ParamValue): ParamValue {
-  if (typeof sample === 'number') {
-    const n = Number(raw);
-    return Number.isNaN(n) ? raw : n;
-  }
-  if (typeof sample === 'boolean') {
-    return raw === 'true' || raw === '1';
-  }
-  return raw;
-}
-
-interface CloneEditFieldProps {
-  model: string;
-  idx: string;
-  param: string;
-  value: ParamValue;
-  /** Disabled (e.g. a TDS run is streaming) — input is locked with a tooltip. */
-  streamingLock: boolean;
-  /** This param's clone-vs-original diff pair, when it differs. */
-  diff?: CloneDiffPair;
-}
-
-/**
- * One clone-editable controller param (Unit 22). Commits via ``useCloneEdit``
- * on blur / Enter; shows a spinner while the write + reload + setup round-trip
- * is in flight; on success the value updates from the substrate's ``new_value``
- * and a toast confirms it (``announceEdit``);
- * on failure the local edit reverts and an inline ``ProblemDetailsErrorSurface``
- * banner renders below the input. While a TDS run streams the input is disabled
- * with a tooltip.
- */
-function CloneEditField({ model, idx, param, value, streamingLock, diff }: CloneEditFieldProps) {
-  const sessionId = useSessionStore((s) => s.sessionId);
-  const cloneEdit = useCloneEdit();
-  // Local mirror of the committed value (seeded from the topology value, then
-  // updated from the substrate's read-back on a successful edit).
-  const [committed, setCommitted] = useState<ParamValue>(value);
-  const [draft, setDraft] = useState<string>(String(value));
-  const [error, setError] = useState<Error | null>(null);
-
-  const inFlight = cloneEdit.isPending;
-  const disabled = streamingLock || sessionId === null;
-
-  // Re-sync to the upstream value when it changes EXTERNALLY (undo / redo /
-  // reset / a topology re-fetch) and no commit is in flight, so the input
-  // reflects the current clone-file value rather than a stale local draft.
-  // Without this, an undo reverts the substrate but the field keeps showing
-  // the just-undone value. Only on an upstream value change, not when a
-  // commit toggles the pending flag; and while rendering, so no render
-  // shows the value of before.
-  if (useDepsChanged([value]) && !inFlight) {
-    setCommitted(value);
-    setDraft(String(value));
-  }
-
-  const commit = () => {
-    if (disabled || inFlight) return;
-    const next = coerceInput(draft, committed);
-    if (next === committed) return; // no-op edit
-    if (sessionId === null) return;
-    setError(null);
-    cloneEdit.mutate(
-      { sessionId, model, idx, param, value: next },
-      {
-        onSuccess: (resp) => {
-          // ``new_value`` is what the server read back: show that, not what
-          // was typed.
-          const applied = resp.new_value ?? next;
-          setCommitted(applied);
-          setDraft(String(applied));
-          announceEdit(model, idx, [param], 'copy');
-        },
-        onError: (err) => {
-          // Revert the draft to the last committed value + surface the banner.
-          setDraft(String(committed));
-          setError(err);
-        },
-      },
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-1.5">
-        {streamingLock ? (
-          <TooltipProvider delayDuration={200}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* tabIndex+role+aria-label make the lock reason reachable by
-                    keyboard (a disabled input can't be focused, so the tooltip
-                    would otherwise never open without a pointer). */}
-                <span
-                  tabIndex={0}
-                  role="group"
-                  aria-label={`${param}: a TDS run is under way, and editing is available when it completes`}
-                  className="focus-visible:ring-ring inline-block w-full rounded-[var(--radius-sm)] focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <Input
-                    type="text"
-                    data-testid={`clone-edit-input-${param}`}
-                    value={draft}
-                    onChange={setDraft}
-                    disabled
-                    className="h-6 text-xs"
-                  />
-                </span>
-              </TooltipTrigger>
-              <TooltipPortal>
-                <TooltipContent data-testid={`clone-edit-tds-tooltip-${param}`}>
-                  A TDS run is under way. Editing is available when it completes.
-                </TooltipContent>
-              </TooltipPortal>
-            </Tooltip>
-          </TooltipProvider>
-        ) : (
-          <Input
-            type="text"
-            data-testid={`clone-edit-input-${param}`}
-            value={draft}
-            onChange={setDraft}
-            disabled={disabled || inFlight}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commit();
-              }
-            }}
-            className="h-6 text-xs"
-          />
-        )}
-        {inFlight ? (
-          <span
-            data-testid={`clone-edit-spinner-${param}`}
-            role="status"
-            aria-live="polite"
-            aria-label={`Saving ${param}`}
-            className="border-muted-foreground border-t-foreground inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2"
-          />
-        ) : null}
-        {diff ? (
-          <ModifiedFromOriginalDot model={model} idx={idx} param={param} diff={diff} />
-        ) : null}
-      </div>
-      {error ? (
-        <ProblemDetailsErrorSurface
-          variant="banner"
-          error={error}
-          testId={`clone-edit-error-${param}`}
-          onDismiss={() => setError(null)}
-          className="text-xs"
-        />
-      ) : null}
-    </div>
-  );
 }
 
 /** What the Inspector says about the selected bus once a power flow has solved it. */
@@ -279,22 +103,12 @@ function editHint(kind: string): string {
 interface PropertiesBodyProps {
   entry: TopologyEntry | null;
   selected: SelectedElement;
-  /** Whether per-field edit affordances (static-element path) should render. */
+  /** Whether per-field edit affordances should render. */
   editable: boolean;
-  /**
-   * Whether the clone-on-write edit path is active (Edit mode + a
-   * clone-editable controller selection). When true, whitelisted controller
-   * params render a ``CloneEditField`` instead of read-only text.
-   */
-  cloneEditable: boolean;
-  /** A TDS run is streaming — clone inputs are locked with a tooltip. */
-  streamingLock: boolean;
   /** Per-field metadata from the topology schema; falls back to read-only when missing. */
   paramMetas: Map<string, TopologyParamMeta>;
   /** What the schema says of the model, or `null` for one it does not list. */
   kindInfo: KindInfo | null;
-  /** Per-param clone-vs-original diff pairs (Unit 23), keyed by param name. */
-  diffByParam: Map<string, CloneDiffPair>;
   /** A bus's solved voltage and where it stands against its limits, after a power flow. */
   busReading: BusReading | null;
   /** A line's solved loading against its rating, after a power flow. */
@@ -309,11 +123,8 @@ function PropertiesBody({
   entry,
   selected,
   editable,
-  cloneEditable,
-  streamingLock,
   paramMetas,
   kindInfo,
-  diffByParam,
   busReading,
   branchReading,
   baseMva,
@@ -331,9 +142,7 @@ function PropertiesBody({
   }>({ source: null, values: EMPTY_OVERRIDES });
   const unitMode = useUnitsStore((s) => s.mode);
   const [showMore, setShowMore] = useState(false);
-  // The params changed since the case was opened, by an edit of the user's or
-  // by one the app made with it (the Vn that goes with a device to another
-  // bus): each is marked, where a notice that said so is gone in seconds.
+  // The params changed since the case was opened, each marked beside its name.
   const journal = useEditJournalStore((s) => s.entries);
   const edited = useMemo(
     () => new Set(entry ? editedParams(journal, entry.kind, String(entry.idx)) : []),
@@ -458,13 +267,6 @@ function PropertiesBody({
             );
           }
           const isIdentifierField = isIdentifierParam(key, meta);
-          // Clone-edit path (Unit 22): whitelisted controller params become
-          // editable inputs that commit via the clone-on-write endpoint. The
-          // substrate is whitelist-first, so a non-editable param simply 422s
-          // — but we still gate the UI to identifier fields to avoid surfacing
-          // an input that would always fail.
-          const canCloneEdit = cloneEditable && !isIdentifierField;
-          // Static-element edit path (unchanged): per-field EditElementButton.
           const canEditThisField = editable && meta !== undefined && !isIdentifierField;
           // A power per unit of the system base, in the unit a user thinks in:
           // at rest too, since the value is typed in pu whatever the display units.
@@ -478,27 +280,10 @@ function PropertiesBody({
                 className="text-muted-foreground flex items-center gap-1 font-mono text-xs"
               >
                 {meta?.label ?? key}
-                {edited.has(key) ? (
-                  <span
-                    role="img"
-                    aria-label="changed since the case was opened"
-                    title={`${key} was changed since the case was opened. ${UNDO} takes the change back.`}
-                    data-testid={`inspector-edited-${key}`}
-                    className="bg-primary inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-                  />
-                ) : null}
+                {edited.has(key) ? <ModifiedFromOriginalDot param={key} /> : null}
               </dt>
               <dd className="text-foreground font-mono text-xs">
-                {canCloneEdit ? (
-                  <CloneEditField
-                    model={entry.kind}
-                    idx={String(entry.idx)}
-                    param={key}
-                    value={value}
-                    streamingLock={streamingLock}
-                    diff={diffByParam.get(key)}
-                  />
-                ) : canEditThisField && meta ? (
+                {canEditThisField && meta ? (
                   <EditElementButton
                     model={entry.kind}
                     idx={String(entry.idx)}
@@ -513,22 +298,10 @@ function PropertiesBody({
                     }
                   />
                 ) : (
-                  <span className="flex items-center gap-1.5">
-                    <span>
-                      {formatValue(value)}
-                      {meta?.unit ? (
-                        <span className="text-muted-foreground ml-1 text-[10px]">{meta.unit}</span>
-                      ) : null}
-                    </span>
-                    {/* Read-only mode still surfaces the Modified-from-Original
-                        dot so a user in Run mode can see what they changed. */}
-                    {diffByParam.has(key) ? (
-                      <ModifiedFromOriginalDot
-                        model={entry.kind}
-                        idx={String(entry.idx)}
-                        param={key}
-                        diff={diffByParam.get(key)!}
-                      />
+                  <span>
+                    {formatValue(value)}
+                    {meta?.unit ? (
+                      <span className="text-muted-foreground ml-1 text-[10px]">{meta.unit}</span>
                     ) : null}
                   </span>
                 )}
@@ -567,48 +340,6 @@ function PropertiesBody({
   );
 }
 
-interface ResetBannerProps {
-  onReset: () => void;
-  resetting: boolean;
-  /** Whether the reset would lose edits that were not saved (`useReloadDiscardsEdits`). */
-  discardsEdits: boolean;
-  /** The selection is a controller, whose parameters Edit mode can change on a locked case. */
-  controller: boolean;
-}
-
-function ResetBanner({ onReset, resetting, discardsEdits, controller }: ResetBannerProps) {
-  return (
-    <div
-      role="status"
-      data-testid="inspector-reset-banner"
-      className={cn(
-        'border-warning/30 bg-warning/10 text-foreground',
-        'flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border px-2 py-1.5',
-        'text-xs',
-      )}
-    >
-      <span>
-        {runLockNotice(
-          discardsEdits,
-          controller
-            ? 'Edit mode, above, changes controller parameters without a reset.'
-            : undefined,
-        )}
-      </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={resetting}
-        onClick={onReset}
-        className="text-xs"
-      >
-        {resetting ? 'Resetting…' : 'Reset run'}
-      </Button>
-    </div>
-  );
-}
-
 export interface ElementFormFieldsProps {
   className?: string;
 }
@@ -622,16 +353,8 @@ export interface ElementFormFieldsProps {
  */
 export function ElementFormFields({ className }: ElementFormFieldsProps) {
   const selectedElement = useCaseStore((s) => s.selectedElement);
-  const editMode = useCaseStore((s) => s.editMode);
   const topology = useCurrentTopology();
-  const isPflowRunning = usePflowStore((s) => s.isRunning);
-  const tdsStreaming = useRunsStore((s) =>
-    Object.values(s.runs).some((r) => r.state === 'starting' || r.state === 'streaming'),
-  );
-  // The reset says what the top bar's does, and that it happened: the banner is
-  // gone once the case is unlocked.
-  const resetRun = useResetRunAction({ errorTitle: 'Reset run', confirm: true });
-  const discardsEdits = useReloadDiscardsEdits();
+  const runUnderWay = useRunUnderWay();
   const schema = useTopologySchema();
   const pflow = usePflowStore((s) => s.lastRun);
 
@@ -639,29 +362,6 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
     if (!topology || !selectedElement) return null;
     return findTopologyEntry(topology, selectedElement);
   }, [topology, selectedElement]);
-
-  // Clone diff (Unit 23) — gated inside the hook on cloneInitialized + a
-  // non-empty (model, idx). For controllers the model is the ANDES class; for
-  // static elements there is no clone editing, so we pass nulls (disabled).
-  // A device the diagram does not draw (a motor) is selected as a controller is,
-  // and changed as a bus is: Edit mode's copy of the case is not for it. Neither
-  // is it for a model the engine has none of, which the server refuses there.
-  const engineLacks = useEngineLacks();
-  const isController =
-    selectedElement?.kind === 'controller' &&
-    !isUndrawnGroup(entry?.group) &&
-    !(entry !== null && engineLacks(entry.kind));
-  const diffModel = isController && entry ? entry.kind : null;
-  const diffIdx = isController && entry ? String(entry.idx) : null;
-  const cloneDiff = useCloneDiff(diffModel, diffIdx);
-
-  const diffByParam = useMemo(() => {
-    const map = new Map<string, CloneDiffPair>();
-    const params = cloneDiff.data?.params;
-    if (!params) return map;
-    for (const [name, pair] of Object.entries(params)) map.set(name, pair);
-    return map;
-  }, [cloneDiff.data]);
 
   const paramMetas = useMemo(() => {
     const map = new Map<string, TopologyParamMeta>();
@@ -710,18 +410,10 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
 
   if (!selectedElement) return null;
 
-  const isPreSetup = topology?.state === 'pre-setup';
-  const isCommitted = topology?.state === 'committed';
-  const editable = isPreSetup && !isPflowRunning;
-  // Clone-edit is available for controllers in Edit mode. Unlike the static
-  // edit path it does NOT require a pre-setup System — the clone endpoint
-  // re-loads + re-setups from the edited files on every commit.
-  const cloneEditable = editMode === 'edit' && isController;
+  const editable = topology !== null && runUnderWay === null;
   // Say how to edit, once, where it can be done: the pencils are small, and a
   // first-time user has no other cue that the values are editable.
-  const showEditHint =
-    editable &&
-    !cloneEditable &&
+  const hasEditableParams =
     entry !== null &&
     Object.keys(entry.params ?? {}).some((key) => {
       const meta = paramMetas.get(key);
@@ -730,28 +422,17 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
 
   return (
     <div data-testid="element-form-fields" className={cn('flex min-h-0 flex-col gap-2', className)}>
-      {isCommitted && !cloneEditable ? (
-        <ResetBanner
-          onReset={resetRun.reset}
-          resetting={resetRun.isPending}
-          discardsEdits={discardsEdits}
-          controller={isController}
-        />
-      ) : null}
-      {showEditHint ? (
+      {hasEditableParams ? (
         <p data-testid="inspector-edit-hint" className="text-muted-foreground text-xs">
-          {editHint(entry.kind)}
+          {runUnderWay ?? editHint(entry.kind)}
         </p>
       ) : null}
       <PropertiesBody
         entry={entry}
         selected={selectedElement}
         editable={editable}
-        cloneEditable={cloneEditable}
-        streamingLock={tdsStreaming}
         paramMetas={paramMetas}
         kindInfo={entry === null ? null : kindInfoOf(entry.kind, schema.data)}
-        diffByParam={diffByParam}
         busReading={busReading}
         branchReading={branchReading}
         baseMva={topology?.base_mva ?? null}
@@ -761,7 +442,7 @@ export function ElementFormFields({ className }: ElementFormFieldsProps) {
   );
 }
 
-// ResetBanner + PropertiesBody + the helpers above are intentionally
+// PropertiesBody + the helpers above are intentionally
 // kept private. Tests exercise behaviour through the public component
 // shape; the back-compat ``ElementInspector`` wrapper composes
 // ``ElementFormFields`` directly without reaching into helpers.

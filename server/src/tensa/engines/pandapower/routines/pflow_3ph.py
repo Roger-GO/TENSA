@@ -14,7 +14,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.network import BuiltNetwork, GeneratorRow, follow_the_case
 from tensa.engines.routines import Answer
-from tensa.engines.zero_sequence import OPEN_PU, has_reactance, named, open_sequences
+from tensa.engines.zero_sequence import OPEN_PU, has_reactance, open_sequences
 
 METHOD = (
     "pandapower couples a Newton positive-sequence power flow to zero- and "
@@ -51,9 +51,24 @@ _NOT_SETTLED = (
     "which settles only where they are small beside the short-circuit power of the machines"
 )
 
-# Where a net keeps the admittances of the machines on the buses whose voltage a unit holds,
+# Where a net keeps the admittances of the machines on the buses other than the reference,
 # negative and zero sequence, in MVA at 1 pu.
 _MACHINES = "tensa_machines"
+
+# Where it keeps what the transformers have to earth at each bus, drawn in MVA at 1 pu.
+_TRANSFORMER_EARTH = "tensa_transformer_earth"
+
+# Where it keeps the way to earth of the machines on the reference buses, in the same unit.
+_REFERENCE_EARTH = "tensa_reference_earth"
+
+# Where it keeps the units that hold no voltage: the row of each in ``sgen``, that of the phase
+# load that stands for it while the net is solved, and its two admittances.
+_FREE_UNITS = "tensa_free_units"
+
+# Where it keeps how the phase loads follow the voltage, by their rows: the shares of constant
+# impedance, current and power of P and of Q.
+_VOLTAGE_SHARES = "tensa_voltage_shares"
+_PHASE_POWERS = tuple(f"{part}_{phase}_{unit}" for part, unit in (("p", "mw"), ("q", "mvar")) for phase in "abc")
 
 
 def _held_buses(net: Any) -> list[int]:
@@ -66,21 +81,28 @@ def _held_buses(net: Any) -> list[int]:
 
 
 def _apply_load_shares(net: Any, built: BuiltNetwork, rows: Any) -> None:
-    """Replace each listed constant-power load by its three wye phase loads.
+    """Replace each listed load by its three wye phase loads.
 
     The loads on a bus whose voltage a unit holds are all replaced: ``solve_three_phase`` takes
-    their power off the unit's, and reads it from the phase loads.
+    their power off the unit's, and reads it from the phase loads. So are those that follow the
+    voltage, each phase that of its own.
     """
     import pandapower as pp
 
     if not isinstance(rows, list):
         raise ElementValidationError("load_shares must be a list of load rows")
     held = set(_held_buses(net))
+    varying = {
+        load.key: (load.zip.p, load.zip.q)
+        for load in built.document.loads
+        if load.zip is not None and any((*load.zip.p[:2], *load.zip.q[:2]))
+    }
+    net[_VOLTAGE_SHARES] = shares_at = {}
     listed = {row.get("key") for row in rows if isinstance(row, dict)}
     rows = rows + [
         {"key": key, "a": 1.0 / 3.0, "b": 1.0 / 3.0, "c": 1.0 / 3.0}
         for key, index in built.loads.items()
-        if key not in listed and int(net.load.at[index, "bus"]) in held
+        if key not in listed and (key in varying or int(net.load.at[index, "bus"]) in held)
     ]
     seen: set[str] = set()
     for place, row in enumerate(rows, start=1):
@@ -105,7 +127,7 @@ def _apply_load_shares(net: Any, built: BuiltNetwork, rows: Any) -> None:
         q_mvar = float(net.load.at[index, "q_mvar"])
         net.load.at[index, "p_mw"] = 0.0
         net.load.at[index, "q_mvar"] = 0.0
-        pp.create_asymmetric_load(
+        made = pp.create_asymmetric_load(
             net,
             bus=int(net.load.at[index, "bus"]),
             p_a_mw=p_mw * shares[0],
@@ -119,6 +141,8 @@ def _apply_load_shares(net: Any, built: BuiltNetwork, rows: Any) -> None:
             type="wye",
             name=key,
         )
+        if key in varying:
+            shares_at[int(made)] = varying[key]
 
 
 def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> list[str]:
@@ -127,6 +151,8 @@ def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> lis
     A unit without a reactance (a converter, or a machine the case has no data of) feeds the
     positive sequence alone.
     """
+    import pandapower as pp
+
     generators = {generator.key: generator for generator in built.document.generators}
     held = set(_held_buses(net))
     # What the negative and the zero sequence see at each reference bus, in MVA at 1 pu.
@@ -134,7 +160,7 @@ def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> lis
         int(bus): [_shunts_at(net, int(bus)), 0.0j]
         for bus in net.ext_grid.bus[net.ext_grid.in_service.astype(bool)]
     }
-    free: list[str] = []
+    net[_FREE_UNITS] = free = []
     machines: dict[int, tuple[complex, complex]] = {}
     for row in built.generators:
         if not row.in_service:
@@ -142,7 +168,12 @@ def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> lis
         generator = generators[row.key]
         reactance = float(generator.x_subtransient_pu or 0.0)
         mbase = float(generator.mbase_mva or built.base_mva)
+        stands_free = row.table == "sgen" and row.bus not in grids and row.bus not in held
+        if stands_free:
+            phases = pp.create_asymmetric_load(net, bus=row.bus, name=f"{row.key} by phase")
         if not has_reactance(generator):
+            if stands_free:
+                free.append((row.index, int(phases), 0.0j, 0.0j))
             continue
         resistance = float(generator.r_source_pu or 0.0)
         negative = complex(resistance, reactance * float(options["machine_x2_x1"]))
@@ -155,24 +186,18 @@ def _machine_data(net: Any, built: BuiltNetwork, options: dict[str, Any]) -> lis
         if row.bus in grids:
             grids[row.bus][0] += mbase / negative
             grids[row.bus][1] += mbase / zero
-        elif row.bus in held:
+        else:
             other = machines.get(row.bus, (0.0j, 0.0j))
             machines[row.bus] = (other[0] + mbase / negative, other[1] + mbase / zero)
             _earth_path(net, row, zero, mbase)
-        else:
-            free.append(row.key)
-            _earth_path(net, row, zero, mbase)
+            if stands_free:
+                free.append((row.index, int(phases), mbase / negative, mbase / zero))
     for index, bus in net.ext_grid["bus"].items():
         if int(bus) in grids:
             _grid_impedance(net, index, *grids[int(bus)])
     net[_MACHINES] = machines
-    notes = open_sequences(built.document)
-    if free:
-        notes.append(
-            "pandapower's three-phase power flow has no path for the negative sequence through a "
-            f"unit that holds no voltage: {named(free)}."
-        )
-    return notes
+    net[_REFERENCE_EARTH] = {bus: zero for bus, (_negative, zero) in grids.items()}
+    return open_sequences(built.document)
 
 
 def _shunts_at(net: Any, bus: int) -> complex:
@@ -205,14 +230,16 @@ def _grid_impedance(net: Any, index: Any, negative: complex, zero: complex) -> N
 
 @contextmanager
 def _sequence_networks() -> Iterator[None]:
-    """Put right three things of the networks pandapower solves in the block, and when it ends.
+    """Put right five things of the networks pandapower solves in the block, and when it ends.
 
     It lets the negative sequence through the external grid and has no element that is in that
     sequence alone, so the machines go straight into its network. And it starts the zero and the
     negative sequence at 1 pu, as it does the positive: two of the phases then start at no
     voltage, and the first currents of the loads are endless. They start at nothing here. It also
     turns the zero sequence by the phase shift of a transformer, which makes its shift from the
-    voltages between phases and so leaves that sequence as it is.
+    voltages between phases and so leaves that sequence as it is. The shunts that stand for what
+    a transformer has to earth it has in the zero sequence too, where the transformer has none,
+    and one at the bus of an external grid it puts in the place of the grid's own earth.
 
     Its loop ends when the power of the positive sequence is right, which with nearly equal
     phases it is while the other two sequences still move: an unbalance of 0.005 % was 3 to 7 %
@@ -230,6 +257,16 @@ def _sequence_networks() -> Iterator[None]:
             network["bus"][:, VM] = 0.0
         if sequence == 0:
             network["branch"][:, SHIFT] = 0.0
+            # A transformer has no way to earth here but its windings; its charging and its
+            # losses to earth are shunts of the net, which are in every sequence.
+            place = net["_pd2ppc_lookups"]["bus"]
+            # A shunt at the bus of an external grid takes the place of the grid's own earth.
+            for bus, machine in net[_REFERENCE_EARTH].items():
+                whole_earth = (machine + _shunts_at(net, bus)) / 3.0
+                network["bus"][place[bus], [GS, BS]] = whole_earth.real, whole_earth.imag
+            for bus, earth in net[_TRANSFORMER_EARTH].items():
+                network["bus"][place[bus], GS] -= earth.real / 3.0
+                network["bus"][place[bus], BS] += earth.imag / 3.0
         if sequence == 2:
             place = net["_pd2ppc_lookups"]["bus"]
             for bus, (negative, _zero) in net[_MACHINES].items():
@@ -360,9 +397,21 @@ def branch_rows(net: Any, built: BuiltNetwork) -> tuple[list[dict[str, Any]], fl
         row: dict[str, Any] = {"key": branch.key}
         for phase in "abc":
             if branch.in_service:
-                p = _finite(result.at[branch.index, f"p_{phase}_{from_end}_mw"])
-                q = _finite(result.at[branch.index, f"q_{phase}_{from_end}_mvar"])
-                p_to = _finite(result.at[branch.index, f"p_{phase}_{to_end}_mw"])
+                # What the branch has to earth as shunts at its buses is part of it.
+                here, there = (
+                    float(net.res_bus_3ph.at[bus, f"vm_{phase}_pu"]) ** 2 / 3.0
+                    for bus in (branch.from_bus, branch.to_bus)
+                )
+                p = _finite(
+                    result.at[branch.index, f"p_{phase}_{from_end}_mw"] + branch.loss_mw[0] * here
+                )
+                q = _finite(
+                    result.at[branch.index, f"q_{phase}_{from_end}_mvar"]
+                    - branch.charging_mvar[0] * here
+                )
+                p_to = _finite(
+                    result.at[branch.index, f"p_{phase}_{to_end}_mw"] + branch.loss_mw[1] * there
+                )
             else:
                 p, q, p_to = 0.0, 0.0, 0.0
             row[f"p{phase}_mw"] = p
@@ -381,8 +430,14 @@ def three_phase_network(built: BuiltNetwork, options: dict[str, Any]) -> tuple[A
     notes = list(built.notes)
     _apply_load_shares(net, built, options["load_shares"])
     said = _sequence_data(net, built, options)
-    if any(load.zip is not None for load in built.document.loads):
-        notes.append("The three-phase solver treats every load as constant power.")
+    earth: dict[int, complex] = {}
+    net[_TRANSFORMER_EARTH] = earth
+    for row in built.branches:
+        if row.table != "line" and row.shunts and row.in_service:
+            for bus, loss, charging in zip(
+                (row.from_bus, row.to_bus), row.loss_mw, row.charging_mvar, strict=True
+            ):
+                earth[bus] = earth.get(bus, 0.0j) + complex(loss, -charging)
     notes.append(
         "Zero- and negative-sequence machine resistances equal the source resistance, and a shunt is "
         "from each phase to earth."
@@ -423,8 +478,13 @@ def solve_three_phase(net: Any, options: dict[str, Any]) -> str | None:
 
     On a bus whose voltage a unit holds, pandapower's positive sequence leaves out the phase
     loads and counts a balanced load three times. So all loads there are phase loads, and what
-    they draw is taken off the power of the unit until the two agree.
+    they draw is taken off the power of the unit until the two agree. A phase load that follows
+    the voltage gets what it draws at that of its phase in the same rounds, and a unit that holds
+    no voltage the powers its phases have with a current of the positive sequence alone.
     """
+    free = [unit for unit, *_rest in net[_FREE_UNITS]]
+    output = net.sgen.loc[free, ["p_mw", "q_mvar"]].astype(float).copy()
+    at_one_pu = net.asymmetric_load[list(_PHASE_POWERS)].astype(float).copy()
     given = net.gen["p_mw"].astype(float).copy()
     first = {
         bus: next(iter(net.gen.index[(net.gen["bus"] == bus) & net.gen["in_service"].astype(bool)]))
@@ -435,19 +495,81 @@ def solve_three_phase(net: Any, options: dict[str, Any]) -> str | None:
     total = (loads["p_a_mw"] + loads["p_b_mw"] + loads["p_c_mw"]) * on
     drawn = {bus: float(total[loads["bus"] == bus].sum()) for bus in first}
     try:
+        for unit, phases, *_rest in net[_FREE_UNITS]:
+            whole = float(net.sgen.at[unit, "scaling"])
+            for column, power in zip(("p_mw", "q_mvar"), output.loc[unit], strict=True):
+                part, size = column.split("_")
+                for phase in "abc":
+                    net.asymmetric_load.at[phases, f"{part}_{phase}_{size}"] = -power * whole / 3.0
+        net.sgen.loc[free, ["p_mw", "q_mvar"]] = 0.0
         for _ in range(_MOST_ROUNDS):
             for bus, unit in first.items():
                 net.gen.at[unit, "p_mw"] = float(given[unit]) - drawn[bus]
             failure = _solve_once(net, options)
             if failure is not None:
                 return failure
+            moved = max(_follow_the_voltage(net, at_one_pu), _feed_one_sequence(net, output))
             now = {bus: _drawn(net, bus) for bus in first}
-            if all(abs(now[bus] - drawn[bus]) < _SETTLED_MW for bus in first):
+            if moved < _SETTLED_MW and all(abs(now[bus] - drawn[bus]) < _SETTLED_MW for bus in first):
                 return None
             drawn = now
     finally:
         net.gen["p_mw"] = given
+        net.asymmetric_load[list(_PHASE_POWERS)] = at_one_pu
+        net.sgen.loc[free, ["p_mw", "q_mvar"]] = output
     return "the power of the units and of the loads beside them did not settle"
+
+
+def _follow_the_voltage(net: Any, at_one_pu: Any) -> float:
+    """Give each phase load that follows the voltage its power at that of its phase in the
+    solution; the largest change, in MW or MVAr."""
+    largest = 0.0
+    for index, (active, reactive) in net[_VOLTAGE_SHARES].items():
+        bus = net.asymmetric_load.at[index, "bus"]
+        for phase in "abc":
+            volts = float(net.res_bus_3ph.at[bus, f"vm_{phase}_pu"])
+            if not math.isfinite(volts):
+                continue
+            for column, (z, i, p) in ((f"p_{phase}_mw", active), (f"q_{phase}_mvar", reactive)):
+                power = float(at_one_pu.at[index, column]) * (z * volts**2 + i * volts + p)
+                largest = max(largest, abs(power - float(net.asymmetric_load.at[index, column])))
+                net.asymmetric_load.at[index, column] = power
+    return largest
+
+
+def _feed_one_sequence(net: Any, output: Any) -> float:
+    """Give the phases of each unit that holds no voltage their powers at the solved voltages;
+    the largest change, in MW or MVAr.
+
+    The unit feeds a current of the positive sequence, and its admittances take what the other
+    two drive through them. The three together give its whole power.
+    """
+    turn = cmath.exp(2.0j * math.pi / 3.0)
+    largest = 0.0
+    for unit, row, negative_path, zero_path in net[_FREE_UNITS]:
+        bus = net.asymmetric_load.at[row, "bus"]
+        volts = [
+            cmath.rect(
+                float(net.res_bus_3ph.at[bus, f"vm_{phase}_pu"]),
+                math.radians(float(net.res_bus_3ph.at[bus, f"va_{phase}_degree"])),
+            )
+            for phase in "abc"
+        ]
+        zero = sum(volts) / 3.0
+        positive = (volts[0] + turn * volts[1] + turn * turn * volts[2]) / 3.0
+        negative = (volts[0] + turn * turn * volts[1] + turn * volts[2]) / 3.0
+        if not cmath.isfinite(positive) or not positive:
+            continue
+        power = complex(*output.loc[unit]) * float(net.sgen.at[unit, "scaling"])
+        power += negative_path.conjugate() * abs(negative) ** 2
+        power += zero_path.conjugate() * abs(zero) ** 2
+        current = (power / (3.0 * positive)).conjugate()
+        for phase, volt, factor in zip("abc", volts, (1.0, turn * turn, turn), strict=True):
+            fed = volt * (factor * current).conjugate()
+            for column, value in ((f"p_{phase}_mw", -fed.real), (f"q_{phase}_mvar", -fed.imag)):
+                largest = max(largest, abs(value - float(net.asymmetric_load.at[row, column])))
+                net.asymmetric_load.at[row, column] = value
+    return largest
 
 
 def _solve_once(net: Any, options: dict[str, Any]) -> str | None:

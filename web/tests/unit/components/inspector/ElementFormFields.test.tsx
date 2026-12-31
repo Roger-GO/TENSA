@@ -5,7 +5,7 @@
  * never outlives the topology entry it was made on.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -35,17 +35,10 @@ vi.mock('@/api/client', async () => {
   return {
     ...actual,
     andesClient: {
-      // The one read these tests let through: what a controller's copy differs in.
       get: vi.fn(() => Promise.resolve({ params: {} })),
       post: vi.fn(),
-      put: (
-        path: string,
-        opts: { body?: { params?: Record<string, unknown>; value?: unknown } },
-      ) => {
+      put: (path: string, opts: { body?: { params?: Record<string, unknown> } }) => {
         putSpy(path, opts.body);
-        if (path.includes('/case/clone/')) {
-          return Promise.resolve({ new_value: opts.body?.value, undo_depth: 1, redo_depth: 0 });
-        }
         return Promise.resolve({
           idx: 1,
           name: 'BUS1',
@@ -58,7 +51,6 @@ vi.mock('@/api/client', async () => {
 });
 
 let mockTopology: TopologySummary | null = null;
-const resetMutate = vi.fn();
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
   return {
@@ -85,6 +77,7 @@ vi.mock('@/api/queries', async () => {
             { name: 'rate_a', kind: 'number', required: false, unit: 'MVA' },
           ],
           ESAC6A: [{ name: 'Ka', kind: 'number', required: true }],
+          EXST1: [{ name: 'KA', kind: 'number', required: false }],
           PQ: [{ name: 'p0', kind: 'number', required: false, unit: 'pu' }],
           Motor5: [
             { name: 'Sn', kind: 'number', required: false, unit: 'MVA', default: 100 },
@@ -112,7 +105,6 @@ vi.mock('@/api/queries', async () => {
         },
       },
     }),
-    useResetRun: () => ({ mutate: resetMutate, isPending: false }),
   };
 });
 
@@ -163,7 +155,6 @@ function select(kind: 'bus' | 'line' | 'load' | 'generator', idx: string) {
 describe('<ElementFormFields />', () => {
   beforeEach(() => {
     putSpy.mockClear();
-    resetMutate.mockClear();
     toastMock.success.mockClear();
     toastMock.info.mockClear();
     toastMock.error.mockClear();
@@ -173,7 +164,6 @@ describe('<ElementFormFields />', () => {
       selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
       layoutSidecar: null,
       selectedElement: null,
-      editMode: 'run',
     });
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     useUnitsStore.setState({ mode: 'pu' });
@@ -186,10 +176,6 @@ describe('<ElementFormFields />', () => {
     useCaseStore.setState({
       selection: null,
       selectedElement: null,
-      editMode: 'run',
-      cloneInitialized: false,
-      cloneUndoDepth: 0,
-      cloneRedoDepth: 0,
     });
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     useUnitsStore.setState({ mode: 'pu' });
@@ -224,86 +210,29 @@ describe('<ElementFormFields />', () => {
       expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('rate_a');
     });
 
-    it('does not offer a hint once a run has locked the case', () => {
+    it('offers the same after a run, and waits for one that is under way', () => {
       mockTopology = topology('committed');
       select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
-      expect(screen.queryByTestId('inspector-edit-hint')).not.toBeInTheDocument();
+      const { rerender } = render(withQueryClient(<ElementFormFields />));
+      expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent('Click the pencil');
+      expect(screen.getByTestId('edit-vmin')).toBeInTheDocument();
+
+      act(() => usePflowStore.setState({ isRunning: true }));
+      rerender(withQueryClient(<ElementFormFields />));
+      expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
+        'Wait for the power flow to finish.',
+      );
       expect(screen.queryByTestId('edit-vmin')).not.toBeInTheDocument();
     });
-
-    it('explains the lock and what resetting costs, and the button resets the run', async () => {
-      const user = userEvent.setup();
-      mockTopology = topology('committed');
-      select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
-      const banner = screen.getByTestId('inspector-reset-banner');
-      // What every place locked by a run says. Nothing was edited since the
-      // case was opened, so it does not say that a reset loses anything.
-      expect(banner).toHaveTextContent(
-        'A run has fixed the system. Reset run lets you edit again; the result stays in the Results bar and in Run history.',
-      );
-      expect(banner).not.toHaveTextContent('not saved yet');
-      await user.click(within(banner).getByRole('button', { name: 'Reset run' }));
-      // The reset the top bar and the tables make: it releases the run as well.
-      expect(resetMutate).toHaveBeenCalledWith('test-session-id', expect.anything());
-    });
-
-    it('answers the reset with a toast, since the banner is gone once it has worked', async () => {
-      const user = userEvent.setup();
-      mockTopology = topology('committed');
-      select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
-      await user.click(
-        within(screen.getByTestId('inspector-reset-banner')).getByRole('button', {
-          name: 'Reset run',
-        }),
-      );
-      const outcome = resetMutate.mock.calls[0]?.[1] as {
-        onSuccess: () => void;
-        onError: (err: Error) => void;
-      };
-      act(() => outcome.onSuccess());
-      expect(toastMock.info).toHaveBeenCalledWith('Run reset', {
-        description: 'The results are cleared and the values can be changed again.',
-      });
-      // And a reset that failed is not silent either.
-      act(() => outcome.onError(new Error('worker is gone')));
-      expect(toastMock.error).toHaveBeenCalledWith('Reset run', {
-        description: 'Could not reset: worker is gone',
-      });
-    });
   });
 
-  it('points a locked controller at Edit mode as well as at Reset run', () => {
-    mockTopology = {
-      ...topology('committed'),
-      controllers: [{ idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { Ka: 200 } }],
-    };
-    useCaseStore.setState({
-      selectedElement: {
-        kind: 'controller',
-        idx: 'EXST1_1',
-        subKind: 'exciter',
-        modelClass: 'EXST1',
-      },
-    });
-    render(withQueryClient(<ElementFormFields />));
-    const banner = screen.getByTestId('inspector-reset-banner');
-    expect(banner).toHaveTextContent(
-      'Edit mode, above, changes controller parameters without a reset.',
-    );
-    expect(banner).toHaveTextContent('Reset run lets you edit again');
-  });
-
-  it('confirms a controller value changed in Edit mode with a toast that names it', async () => {
+  it('changes a controller after a run like any other element, and marks what was changed', async () => {
     const user = userEvent.setup();
     mockTopology = {
       ...topology('committed'),
-      controllers: [{ idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { Ka: 200 } }],
+      controllers: [{ idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { KA: 200 } }],
     };
     useCaseStore.setState({
-      editMode: 'edit',
       selectedElement: {
         kind: 'controller',
         idx: 'EXST1_1',
@@ -312,19 +241,21 @@ describe('<ElementFormFields />', () => {
       },
     });
     render(withQueryClient(<ElementFormFields />));
-    const input = screen.getByTestId('clone-edit-input-Ka');
+    expect(screen.queryByTestId('inspector-edited-KA')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('edit-KA'));
+    const input = screen.getByTestId('edit-input-KA').querySelector('input')!;
     await user.clear(input);
     await user.type(input, '150{Enter}');
-    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
-    expect(putSpy.mock.calls[0]?.[0]).toContain('/case/clone/params/EXST1/EXST1_1/Ka');
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/elements/EXST1/EXST1_1'), {
+        params: { KA: 150 },
+      }),
+    );
+    expect(await screen.findByTestId('inspector-edited-KA')).toBeInTheDocument();
     expect(toastMock.success).toHaveBeenCalledWith(
-      'Changed Ka of EXST1 EXST1_1',
+      'Changed KA of EXST1 EXST1_1',
       expect.objectContaining({
-        // Edit mode writes to the copy of the case, and the notice says so.
-        description: expect.stringMatching(
-          /^Undo \(Ctrl\+Z or Edit > Undo\) takes it back\. It is kept in a copy of the case, .* the file you opened is not changed\./,
-        ),
+        description: expect.stringMatching(/^Undo \(Ctrl\+Z or Edit > Undo\) takes it back\./),
       }),
     );
   });
@@ -604,10 +535,11 @@ describe('<ElementFormFields />', () => {
       }),
     );
     unmount();
-    // Once a run has locked the case there is nothing to give it with.
-    mockTopology = { ...topology('committed'), generators: [unit] };
+    // While a run is under way there is nothing to give it with.
+    usePflowStore.setState({ isRunning: true });
     render(withQueryClient(<ElementFormFields />));
     expect(screen.getByTestId('inspector-properties')).not.toHaveTextContent('Energy cost');
+    usePflowStore.setState({ isRunning: false });
   });
 });
 
@@ -622,7 +554,6 @@ describe('<ElementFormFields /> on a device the diagram does not draw', () => {
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('case.xlsx'), addfiles: [] },
       selectedElement: { kind: 'controller', subKind: 'other', modelClass: 'Motor5', idx: 'M1' },
-      editMode: 'run',
     });
   };
 
@@ -645,7 +576,7 @@ describe('<ElementFormFields /> on a device the diagram does not draw', () => {
     expect(screen.queryByTestId('inspector-more-params')).toBeNull();
   });
 
-  it('changes a motor in the case itself, with no word of Edit mode', async () => {
+  it('changes a motor in the case itself', async () => {
     const user = userEvent.setup();
     mockTopology = motor({ Sn: 5, gammap: 1 });
     selectMotor();
@@ -663,13 +594,12 @@ describe('<ElementFormFields /> on a device the diagram does not draw', () => {
 });
 
 describe('<ElementFormFields /> on a model not every engine has', () => {
-  const select = (modelClass: string, idx: string, editMode: 'run' | 'edit' = 'run') => {
+  const select = (modelClass: string, idx: string) => {
     mockTopology = OTHER_MODELS;
     useSessionStore.setState({ sessionId: parseSessionId('test-session-id') });
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('case.raw'), addfiles: [] },
       selectedElement: selectionOf({ kind: modelClass, idx }, OTHER_MODELS),
-      editMode,
     });
     render(withQueryClient(<ElementFormFields />));
   };
@@ -688,26 +618,5 @@ describe('<ElementFormFields /> on a model not every engine has', () => {
     expect(screen.getByTestId('inspector-constants')).toHaveTextContent('6.5; 0.06; 0.2');
     expect(screen.getByTestId('inspector-constants-note')).toHaveTextContent(CONSTANTS_TEXT);
     expect(screen.queryByTestId('edit-constants')).toBeNull();
-  });
-
-  it('keeps them read only in Edit mode, where the values of a controller are inputs', () => {
-    useCaseStore.setState({ cloneInitialized: true });
-    select('MAXEX1', 'O1', 'edit');
-    const constants = screen.getByTestId('inspector-constants');
-    expect(constants).toHaveTextContent('1.05; 60');
-    expect(constants.querySelector('input')).toBeNull();
-  });
-
-  it('has no Edit mode for a model the engine lacks, which the server refuses there', () => {
-    useSessionStore.setState({ engine: 'andes' });
-    select('ESAC6A', 'E1', 'edit');
-    expect(screen.queryByTestId(/^clone-edit-input-/)).toBeNull();
-    // Before a run it is changed as anything else is, with the pencil.
-    expect(screen.getByTestId('edit-Ka')).toBeInTheDocument();
-    cleanup();
-    useSessionStore.setState({ engine: 'sienna' });
-    select('ESAC6A', 'E1', 'edit');
-    expect(screen.getByTestId('clone-edit-input-Ka')).toBeInTheDocument();
-    useSessionStore.setState({ engine: null });
   });
 });

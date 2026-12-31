@@ -23,11 +23,9 @@ class SideSession:
     """The public handle of one side session.
 
     ``loaded`` is the fingerprint of the case the caller has loaded into the
-    worker, ``notes`` what was said when it was loaded and ``names`` what this
-    engine calls the elements it names otherwise than the home session does.
-    ``folder`` is where the files of that case are, which the worker can read again. The
-    manager does not interpret any of them. ``lock`` serializes a complete analysis, including loading
-    a changed case and running it. ``used`` orders the side sessions by their
+    worker, ``notes`` what was said when it was loaded and ``dynamics_notes`` those of
+    them about the dynamic models. The manager does not interpret any of them. ``lock``
+    serializes a complete analysis, including loading a changed case and running it. ``used`` orders the side sessions by their
     last use, so that room for a new one is made by closing the one idle longest.
     """
 
@@ -35,8 +33,7 @@ class SideSession:
     engine: str
     loaded: str | None = None
     notes: list[str] = field(default_factory=list)
-    names: dict[str, str] = field(default_factory=dict)
-    folder: str | None = None
+    dynamics_notes: list[str] = field(default_factory=list)
     used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -46,7 +43,7 @@ class SideMixin(RegistryMixin):
 
     def case_writing(self, home_id: str) -> asyncio.Lock:
         """What a run of the analyses holds while the home session's worker reads the case
-        and writes it for the engines. Raises ``SessionExpiredError`` for a closed session."""
+        for the engines. Raises ``SessionExpiredError`` for a closed session."""
         return self._require_session(home_id).case_writing
 
     async def side_session(self, home_id: str, engine: str) -> SideSession:
@@ -154,14 +151,6 @@ class SideMixin(RegistryMixin):
             await self.signal_abort(side.session_id)
         else:
             await self.drop_side_session(home_id, engine)
-
-    def side_folders(self, home_id: str) -> set[str]:
-        """The folders the side sessions of a home session have their case from."""
-        return {
-            side.folder
-            for (home, _engine), side in self._side_sessions.items()
-            if home == home_id and side.folder is not None
-        }
 
     async def forget_stop(self, session_id: str) -> None:
         """Take back a stop no run was there to take, before the next run starts.

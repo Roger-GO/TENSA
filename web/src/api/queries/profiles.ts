@@ -102,15 +102,13 @@ export interface AddProfileVars {
 }
 
 /**
- * ``POST /api/sessions/{id}/profiles`` — stage a TimeSeries device
- * pre-setup. On success: append the new entry to the profiles slice +
+ * ``POST /api/sessions/{id}/profiles`` — stage a TimeSeries device.
+ * On success: append the new entry to the profiles slice +
  * invalidate the listProfiles + topology queries so any other consumer
  * sees the new device without an extra round-trip.
  *
  * Errors:
  *
- * - 409 — session committed; caller surfaces a "reload to recover"
- *   banner.
  * - 422 — profile path missing / outside workspace, target device
  *   absent, mode=2, or ANDES rejected the underlying ``ss.add``.
  */
@@ -182,8 +180,7 @@ export interface DeleteProfileVars {
 }
 
 /**
- * ``DELETE /api/sessions/{id}/profiles/{idx}`` — remove a TimeSeries
- * pre-setup.
+ * ``DELETE /api/sessions/{id}/profiles/{idx}`` — remove a TimeSeries.
  *
  * On success: drop the entry from the profiles slice + invalidate the
  * listProfiles query so any other consumer sees the removal without
@@ -192,7 +189,6 @@ export interface DeleteProfileVars {
  * Errors:
  *
  * - 404 — unknown TimeSeries idx.
- * - 409 — session committed; caller must reload first.
  */
 export function useDeleteProfile(): UseMutationResult<void, Error, DeleteProfileVars> {
   const queryClient = useQueryClient();

@@ -94,10 +94,38 @@ def test_a_tap_changer_between_two_sides_without_a_unit_holds_the_lower_voltage(
 ) -> None:
     changed = document.model_copy(deep=True)
     changed.generators = [unit for unit in changed.generators if unit.bus == 1]
+    # Both sides are fed without the transformer too.
+    changed.lines[1].to_bus = 3
     buses = {bus.number: bus for bus in changed.buses}
     buses[2].vn_kv, buses[3].vn_kv = from_kv, to_kv
     (row,) = case_rows(changed, "tap_control", "controls").rows
     assert row["bus"] == held
+
+
+def test_a_tap_changer_holds_the_side_it_feeds(document: CaseDocument) -> None:
+    changed = document.model_copy(deep=True)
+    changed.generators = [unit for unit in changed.generators if unit.bus == 1]
+    buses = {bus.number: bus for bus in changed.buses}
+    buses[2].vn_kv, buses[3].vn_kv = 20.0, 100.0
+    (row,) = case_rows(changed, "tap_control", "controls").rows
+    assert row["bus"] == "bus:3", "though it has the higher voltage"
+
+
+def test_a_tap_changer_between_two_held_sides_is_left_out_and_named(document: CaseDocument) -> None:
+    changed = document.model_copy(deep=True)
+    unit = changed.generators[0]
+    for bus in changed.buses[1:]:
+        bus.type = "pv"
+    changed.generators = [unit] + [
+        unit.model_copy(update={"key": f"gen:{number}-9", "bus": number, "v_set_pu": 1.0})
+        for number in (2, 3)
+    ]
+    found = case_rows(changed, "tap_control", "controls")
+    assert found.rows == []
+    (note,) = found.notes
+    assert changed.transformers[0].key in note and "both sides" in note
+    # Asked for by name it gets its row, and the study says what is wrong with it.
+    assert len(case_rows(changed, "tap_control", "controls", [changed.transformers[0].key]).rows) == 1
 
 
 def test_a_conductor_table_has_every_voltage_of_the_lines(document: CaseDocument) -> None:

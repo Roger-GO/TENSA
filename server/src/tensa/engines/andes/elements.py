@@ -55,6 +55,10 @@ NO_PMIN_PU = -1.0
 DEFAULT_FREQ_HZ = 60.0
 _MACHINE_VALUES = ("ra", "xd1", "xd2", "Sn", "Vn")
 
+#: The ones a machine has of its unit and its bus where the case gives it none (``build.py``),
+#: and not the constant ANDES has for them.
+_OF_THE_UNIT = frozenset({"ra", "Sn", "Vn"})
+
 
 @dataclass(frozen=True)
 class Network:
@@ -258,6 +262,15 @@ def _power_at_voltage(record: LoadRecord, net: Network) -> tuple[float, float]:
     """What a load draws at the voltage the case gives its bus."""
     p, q = _parts(record, net.v.get(record.bus) or 1.0)
     return (record.p_mw or 0.0) * sum(p), (record.q_mvar or 0.0) * sum(q)
+
+
+def parts_at_one_pu(record: LoadRecord, net: Network) -> tuple[list[float], list[float]]:
+    """The constant impedance, current and power parts of a load at 1 pu, per unit of the system."""
+    p, q = _parts(record, 1.0)
+    return (
+        [part * (record.p_mw or 0.0) / net.base_mva for part in p],
+        [part * (record.q_mvar or 0.0) / net.base_mva for part in q],
+    )
 
 
 def shares_of(record: LoadRecord, net: Network) -> Params:
@@ -501,7 +514,9 @@ def source_of(
         known = kinds()[machine.kind]["params"]
         classical = machine.kind == "GENCLS"
         for name in _MACHINE_VALUES:
-            value = machine.params.get(name, known.get(name, {}).get("default"))
+            value = machine.params.get(name)
+            if value is None and name not in _OF_THE_UNIT:
+                value = known.get(name, {}).get("default")
             if isinstance(value, int | float):
                 values[name] = float(value)
     mbase = values.get("Sn") or static.get("Sn")
@@ -642,5 +657,6 @@ __all__ = [
     "source_of",
     "split_at_one_pu",
     "with_operation",
+    "parts_at_one_pu",
     "with_power",
 ]

@@ -24,6 +24,7 @@ from tensa.engines.andes.read import ReadCase, read_with_andes
 from tensa.engines.angle_limits import branches_of
 from tensa.engines.case_doc import (
     CaseDocument,
+    GeneratorRecord,
     LineRecord,
     ZipFractions,
     system_base,
@@ -33,6 +34,7 @@ from tensa.engines.case_facts import CaseFactsError, read_case_facts
 from tensa.engines.doc_raw import on_system_base
 from tensa.engines.keys import branch_key, load_key, named
 from tensa.engines.language.held import HELD_MARK, book_of, follow_keys, from_dict, open_case
+from tensa.engines.language.holding import without_fixed_set_points
 from tensa.engines.language.saved import open_workbook
 from tensa.engines.language.workbook import is_tensa_workbook
 from tensa.engines.to_earth import line_scale, number
@@ -42,6 +44,10 @@ VERAGRID_SUFFIXES = (".veragrid", ".gridcal")
 _HEAD = 4096
 #: How a case document written as JSON begins, without the handles of an open case.
 _DOCUMENT_MARK = b'"tensa_case"'
+#: What the formats write for a power limit there is none of, in MW or MVAr, and the size from
+#: which a number is one too.
+_FILLERS = frozenset({9999.0, 99999.0})
+_NO_LIMIT = 1e6
 
 
 def _pandapower(path: Path) -> CaseDocument:
@@ -186,6 +192,37 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
     return ReadCase(held, read.book, read.identity)
 
 
+def _stated(limit: float | None) -> float | None:
+    """A power limit of a RAW or MATPOWER file, ``None`` for the numbers that stand for none."""
+    if limit is None or abs(limit) in _FILLERS or abs(limit) >= _NO_LIMIT:
+        return None
+    return limit
+
+
+def _with_stated_limits(unit: GeneratorRecord) -> GeneratorRecord:
+    """``unit`` without the limits its file has only because the format wants a number there.
+
+    An analysis that needs one asks for it then, where it would have run on 9999 MW.
+    """
+    changed: dict[str, Any] = {
+        name: _stated(getattr(unit, name)) for name in ("q_min_mvar", "q_max_mvar")
+    }
+    if unit.op is not None:
+        changed["op"] = unit.op.model_copy(
+            update={name: _stated(getattr(unit.op, name)) for name in ("p_min_mw", "p_max_mw")}
+        )
+    return unit.model_copy(update=changed)
+
+
+def _with_what_it_states(read: ReadCase) -> ReadCase:
+    """``read`` with no limit where its file has a number that stands for none, and no voltage
+    held by a unit whose limits leave it no reactive power to hold one with."""
+    document = read.held.document
+    units = [_with_stated_limits(unit) for unit in document.generators]
+    stated = without_fixed_set_points(document.model_copy(update={"generators": units}))
+    return ReadCase(open_case(stated, read.held.handles), read.book, read.identity)
+
+
 def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCase:
     """The open case of ``path``, with its dynamic data files where the format takes them.
 
@@ -206,7 +243,9 @@ def read_case_file(path: Path, addfiles: Sequence[Path] | None = None) -> ReadCa
         read = reader_of(path)
         if read is None:
             found = read_with_andes(path, addfiles)
-            return _with_what_is_left_out(found, path) if path.suffix.lower() in (".raw", ".m") else found
+            if path.suffix.lower() not in (".raw", ".m"):
+                return found
+            return _with_what_it_states(_with_what_is_left_out(found, path))
         if addfiles:
             raise CaseLoadError(str(path), "a dynamic data file goes with a PSS/E .raw file only")
         held = open_case(read(path))

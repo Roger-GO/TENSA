@@ -79,7 +79,7 @@ describe('unsavedWork', () => {
     expect(hasUnsavedWork()).toBe(false);
   });
 
-  it('still counts a run that Reset run released, since its results stay in the tab', () => {
+  it('still counts a run that was cleared from view, since its results stay in the tab', () => {
     startRun();
     useRunsStore.getState().appendFrame('r1', {
       t: new Float64Array([0, 0.1]),

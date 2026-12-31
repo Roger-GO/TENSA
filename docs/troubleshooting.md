@@ -79,6 +79,18 @@ A banner reads `TDS halted at t=...`. A near-bolted fault is a common cause: a f
 
 The case badge in the **Project** tab reads `Static-only`: the case has no dynamic models, so a time-domain or eigenvalue run has nothing to integrate. A `.raw` file holds only the power flow data, and needs its `.dyr` file loaded with it. Drop both on the window together and the pair opens as one case, or choose an `.xlsx` or `.json` case that has the dynamic data in it.
 
+### The results do not show a change I made
+
+A result is of the case as it was when the run was made. After a change the Results bar says **Results of the case before your last change** over it, with a button that runs the analysis again. A result changes only with a new run.
+
+### I want the case as the file has it
+
+**Go back to the file** in the **Edit** menu reads the case from its file again. It asks first when there are changes it would lose. To take back the last change alone, use **Undo** (`Ctrl+Z`).
+
+### A value cannot be edited
+
+A run is under way. The table, the **Properties** tab and the greyed out menu entries say which run they wait for. Let it finish, or press **Stop run** if it is a time-domain run.
+
 ### An analysis cannot be run
 
 The list in the **Analysis** tab says why beside each one. **Needs costs** or **Needs ratings** means the case lacks that data: pick the analysis, and the box **The case still needs** says what is missing. **Not available** means that no engine on this server can run it. In the setup, an engine marked **not available** has its reason under it and, where one command installs it, a **Copy command** button. Run the command in the environment of the server and start the server again. A reason that reads `This study is not part of this version yet.` has no command: that engine does not have the analysis in the TENSA you run.

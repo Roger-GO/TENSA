@@ -11,12 +11,13 @@ import type {
   TopologySummary,
 } from '@/api/types';
 import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useMessagesStore } from '@/store/messages';
-import { usePflowStore } from '@/store/pflow';
 import { useRecentCasesStore } from '@/store/recentCases';
 import { queryKeys, snapshotsKey } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+import { withoutRunDisturbances } from './startAfresh';
 
 export interface LoadCaseVars {
   sessionId: SessionId;
@@ -73,8 +74,11 @@ export function useLoadCase(): UseMutationResult<TopologySummary, Error, LoadCas
 }
 
 /**
- * `POST /sessions/{id}/reload`. Re-parses the case (full cost, not a
- * fast path); invalidates topology + clears PF cache.
+ * `POST /sessions/{id}/reload`: back to the file. The case is read from it again, without
+ * the edits made since it was opened and without the disturbances the session holds (the
+ * page's own list stays). The results stay too, marked as being of the case before
+ * (the edit journal does that with every change). Also the way back for a session whose
+ * worker died.
  */
 export function useReloadCase(): UseMutationResult<TopologySummary, Error, SessionId> {
   const queryClient = useQueryClient();
@@ -90,7 +94,8 @@ export function useReloadCase(): UseMutationResult<TopologySummary, Error, Sessi
       useEditJournalStore.getState().record({ op: 'reload' });
       queryClient.setQueryData(queryKeys.topology(sessionId), data);
       useCaseStore.getState().setTopology(data);
-      usePflowStore.getState().clearPflow();
+      useDisturbanceStore.setState({ committed: false, dirty: true });
+      useDisturbanceStore.getState().setLeftovers(false);
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
     onError: (err, _vars, ctx) => {
@@ -154,6 +159,7 @@ export function useSaveCase(): UseMutationResult<SaveCaseResponse, Error, SaveCa
   return useMutation({
     mutationKey: SAVE_CASE_MUTATION_KEY,
     mutationFn: async ({ sessionId, body }: SaveCaseVars) => {
+      await withoutRunDisturbances(queryClient, sessionId);
       return await andesClient.post<SaveCaseResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/save`,
         { body, timeoutMs: TIMEOUTS.caseLoad },
