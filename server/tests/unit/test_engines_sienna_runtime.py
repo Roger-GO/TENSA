@@ -255,7 +255,7 @@ def test_run_eig_handler_echoes_load_model_and_notes(state: SiennaState) -> None
     assert payload["mode_count"] == 1
     assert payload["eigenvalues"] == [{"real": -1.0, "imag": 2.0}]
     payload = _HANDLERS["run_eig"](double, {"load_model": "power"})
-    assert seen == ["impedance", "power"]
+    assert seen == ["as-case", "power"]
     assert payload["load_model"] == "power"
 
 

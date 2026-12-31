@@ -79,7 +79,7 @@ def _neutral(engine: str, *disturbances: dict[str, Any]) -> _Acts:
         assert client.portal is not None
         acting = [Disturbance.model_validate(item) for item in disturbances]
         client.portal.call(
-            partial(add_disturbances, manager, engine, sid, acting, "impedance", alone=True)
+            partial(add_disturbances, manager, engine, sid, acting, alone=True)
         )
 
     return add
