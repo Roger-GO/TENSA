@@ -349,11 +349,24 @@ def _one_bus(members: list[BusRecord], notes: list[str]) -> BusRecord:
     )
 
 
+def jumper_ends(document: CaseDocument) -> dict[str, tuple[str, str]]:
+    """The two buses of each jumper that is closed between buses in service, by its key."""
+    live = {bus.key for bus in document.buses if bus.in_service and bus.type != "isolated"}
+    found: dict[str, tuple[str, str]] = {}
+    for device in document.devices:
+        if kinds()[device.kind]["group"] != _GROUP or not device.in_service:
+            continue
+        ends = _ends(device)
+        if len(ends) == 2 and ends[0] != ends[1] and live.issuperset(ends):
+            found[device.key] = (ends[0], ends[1])
+    return found
+
+
 def join(document: CaseDocument) -> tuple[CaseDocument, Joined | None]:
     """``document`` with the buses of each closed jumper as one, and what was joined; the document
     itself, and None, where no jumper is closed between two buses in service."""
     records = {bus.key: bus for bus in document.buses if bus.in_service and bus.type != "isolated"}
-    jumpers: dict[str, tuple[str, str]] = {}
+    jumpers = jumper_ends(document)
     group = {key: key for key in records}
 
     def root(key: str) -> str:
@@ -361,13 +374,8 @@ def join(document: CaseDocument) -> tuple[CaseDocument, Joined | None]:
             key = group[key]
         return key
 
-    for device in document.devices:
-        if kinds()[device.kind]["group"] != _GROUP or not device.in_service:
-            continue
-        ends = _ends(device)
-        if len(ends) == 2 and ends[0] != ends[1] and all(end in records for end in ends):
-            jumpers[device.key] = (ends[0], ends[1])
-            group[root(ends[1])] = root(ends[0])
+    for first, second in jumpers.values():
+        group[root(second)] = root(first)
     if not jumpers:
         return document, None
 

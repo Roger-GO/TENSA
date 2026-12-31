@@ -45,6 +45,9 @@ QUANTITIES = {
 MACHINES = {"SynGen", "RenGen", "Motor", "StaticGen"}
 #: A bias in MW, which ANDES multiplies by a ratio of powers.
 SCALED_OTHERWISE = {("ACE", "bias"), ("ACEc", "bias")}
+#: What ANDES fills in for every element and TENSA does not take for the case's: without them a load
+#: is one of constant power in a power flow at any voltage (``engines/andes/own_numbers.py``).
+NOT_A_DEFAULT = {("PQ", "vmin"), ("PQ", "vmax")}
 
 
 def andes_base(model: Any, name: str) -> str | None:
@@ -117,7 +120,7 @@ def andes_kinds() -> dict[str, dict[str, Any]]:
                 entry = {"type": "flag" if param.unit == "bool" else "number"}
                 if base := andes_base(model, own):
                     entry["per_unit_of"] = base
-            entry["default"] = default_of(param.default)
+            entry["default"] = None if (name, own) in NOT_A_DEFAULT else default_of(param.default)
             if param.get_property("mandatory"):
                 entry["required"] = True
             if param.info:

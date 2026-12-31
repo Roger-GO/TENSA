@@ -6,14 +6,19 @@ import contextlib
 import io
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_files import Solution
 from tensa.core.cpf_options import generators_past_limits
 from tensa.core.errors import AndesAppError, NoOperatingPointError, RunOutdatedError
 from tensa.core.messages import NOTICE_LOGGER
-from tensa.core.pflow_options import pflow_options_applied, validate_pflow_options
+from tensa.core.pflow_options import (
+    FIXED_Q,
+    PflowSettings,
+    pflow_options_applied,
+    validate_pflow_options,
+)
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.pflow_extract import (
     _bus_solution,
@@ -25,6 +30,7 @@ from tensa.core.wrapper.pflow_extract import (
 from tensa.core.wrapper.results import PflowResult
 from tensa.engines.andes.loads import solve_with_voltage_loads
 from tensa.engines.ops import ENGINE_LABELS
+from tensa.engines.starting import COLLAPSED_PU, started_again, starting_voltages
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -139,6 +145,59 @@ def solve_pflow(ss: System, method: str = "NR") -> None:
             "the power flow did not settle: the loads that vary with the voltage keep changing "
             "with it"
         )
+
+
+def _lowest(ss: System) -> float:
+    """The lowest voltage of the buses in service, in per unit; -1 with no solution."""
+    if not bool(getattr(ss.PFlow, "converged", False)):
+        return -1.0
+    volts = [float(v) for v, on in zip(ss.Bus.v.v, ss.Bus.u.v, strict=True) if on]
+    return min(volts, default=1.0)
+
+
+def _start_at(ss: System, held: HeldCase, starts: Mapping[int, tuple[float, float]]) -> None:
+    """Have the power flow of ``ss`` start at ``starts``, by the numbers of the buses.
+
+    ANDES starts a bus with a ``PV`` at the ``v0`` of that device. One that gives its reactive
+    power and holds no voltage has none of the case's, so it takes that of its bus."""
+    magnitudes: dict[int | str, float] = {}
+    for number, (magnitude, angle) in starts.items():
+        idx = held.idx_of_bus[number]
+        at = ss.Bus.idx2uid(idx)
+        ss.Bus.v0.v[at], ss.Bus.a0.v[at] = magnitude, math.radians(angle)
+        magnitudes[idx] = magnitude
+    for name, idx in getattr(ss, FIXED_Q, {}):
+        model = ss.models[name]
+        at = model.idx2uid(idx)
+        model.v0.v[at] = magnitudes[model.bus.v[at]]
+
+
+def solve_case(
+    make: Callable[[], System], held: HeldCase | None, options: Mapping[str, Any]
+) -> tuple[System, PflowSettings]:
+    """A System ``make`` gives, set up, at its power flow, and the settings it was solved with.
+
+    A solver that finds nothing from the voltages the case stores, or ends where a bus has
+    collapsed, is given a second System and the start the network alone gives
+    (`tensa.engines.starting`). The better of the two is the answer. A flat start that was asked
+    for is a start of its own, and is left at that.
+    """
+    ss = make()
+    if held is not None and not options.get("flat_start"):
+        _start_at(ss, held, starting_voltages(held.document))
+    with pflow_options_applied(ss, **options) as settings:
+        solve_pflow(ss, settings.method)
+    first = _lowest(ss)
+    if first >= COLLAPSED_PU or settings.flat_start or held is None:
+        return ss, settings
+    again = make()
+    _start_at(again, held, starting_voltages(held.document, afresh=True))
+    with pflow_options_applied(again, **options) as settings:
+        solve_pflow(again, settings.method)
+    if _lowest(again) <= first:
+        return ss, settings
+    _log.warning("%s", started_again(first < 0.0))
+    return again, settings
 
 
 def _solve_within_limits(ss: System, method: str) -> None:
@@ -267,19 +326,11 @@ class PflowMixin(WrapperBase):
             "n_factorize": n_factorize,
             "linesearch": linesearch,
         }
-        ss = self._fresh()
         self._spend()
-        with pflow_options_applied(
-            ss,
-            tolerance=tolerance,
-            max_iterations=max_iterations,
-            flat_start=flat_start,
-            enforce_q_limits=enforce_q_limits,
-            method=method,
-            n_factorize=n_factorize,
-            linesearch=linesearch,
-        ) as settings:
-            solve_pflow(ss, settings.method)
+        ss, settings = solve_case(self._fresh, self._held, asked)
+        if ss is not self._system:
+            # The first of two was the better one.
+            self._ss, self._moved = ss, True
         converged = bool(getattr(ss.PFlow, "converged", False))
         if converged:
             self._stands_at = _named(asked)

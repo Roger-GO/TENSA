@@ -38,6 +38,18 @@ def line_scale(line: LineRecord, vn_kv: float | None, base_mva: float) -> float:
     return base_mva / size * ((rated / vn_kv) ** 2 if rated and vn_kv else 1.0)
 
 
+def branch_scale(
+    branch: LineRecord | TransformerRecord, vn: Mapping[int, float | None], base_mva: float
+) -> float:
+    """What takes an impedance of the branch on its own base to the system base. ``vn`` has the
+    base voltage of each bus by its number."""
+    rated = vn[branch.from_bus]
+    if isinstance(branch, LineRecord):
+        return line_scale(branch, rated, base_mva)
+    step = branch.vn_from_kv / rated if branch.vn_from_kv and rated else 1.0
+    return base_mva / (branch.rate_mva or base_mva) * step**2
+
+
 def branch_to_earth(
     branch: LineRecord | TransformerRecord, scale: float, base_mva: float
 ) -> tuple[complex, complex]:
@@ -102,6 +114,7 @@ __all__ = [
     "TO_EARTH",
     "Step",
     "alike",
+    "branch_scale",
     "branch_to_earth",
     "has_more_than_charging",
     "line_scale",

@@ -79,10 +79,16 @@ class _Routine(SimpleNamespace):
 
 def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
     """What ``run_eig`` reads of a System whose routine has returned ``mu``."""
+    units = SimpleNamespace(idx=SimpleNamespace(v=[]), q=SimpleNamespace(v=[]))
     return SimpleNamespace(
         is_setup=True,
         PFlow=SimpleNamespace(converged=True),
-        TDS=SimpleNamespace(initialized=False),
+        TDS=SimpleNamespace(
+            initialized=False, init=lambda: True, itm_step=lambda: True, test_ok=True
+        ),
+        config=SimpleNamespace(mva=100.0),
+        PV=units,
+        Slack=units,
         EIG=_Routine(run=lambda: True, mu=mu, **eig),
         dae=SimpleNamespace(t=0.0, x_name=[f"x{i}" for i in range(len(mu))]),
         PQ=SimpleNamespace(config=SimpleNamespace()),

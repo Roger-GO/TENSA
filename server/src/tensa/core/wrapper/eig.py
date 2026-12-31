@@ -34,10 +34,10 @@ from tensa.core.errors import (
     ElementNotFoundError,
     SetupFailedError,
 )
-from tensa.core.pflow_options import pflow_options_applied
+from tensa.core.wrapper.at_rest import not_at_rest, reactive_outputs
 from tensa.core.wrapper.base import WrapperBase, _sanitize_message, set_up
 from tensa.core.wrapper.load_model import check_load_model, notes_on_loads, set_load_model
-from tensa.core.wrapper.pflow import solve_pflow
+from tensa.core.wrapper.pflow import solve_case
 from tensa.engines.andes.references import device_position
 from tensa.engines.andes.stand_ins import STAND_INS
 from tensa.engines.language import kinds
@@ -78,7 +78,13 @@ class EigMixin(WrapperBase):
         set_load_model(ss, load_model)
 
         use_exact_reduction(ss.EIG)
+        gives = reactive_outputs(ss)
         try:
+            # The analysis would start the models itself and take the step at 0 s, and leave
+            # nothing of the check to read.
+            ss.TDS.init()
+            moving = not_at_rest(ss, self.held, gives)
+            ss.TDS.itm_step()
             ss.EIG.run()
         except EigPrerequisiteError:
             raise
@@ -118,7 +124,7 @@ class EigMixin(WrapperBase):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
-            notes=notes_on_loads(ss, self.held.document),
+            notes=[*([moving] if moving else []), *notes_on_loads(ss, self.held.document)],
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:
@@ -292,15 +298,19 @@ class EigMixin(WrapperBase):
         if key is None:  # one ANDES adds by itself, such as the frequency measurement of a bus
             raise EigComputationError(f"{model} {idx!r} is ANDES's own and not an element of the case")
         own = self.held.handles[key][1]
-        fresh = self._build_system(
-            self._held_after([*self._edit_log, EditOp(model=model, idx=own, params={param: value})])
+        held = self._held_after(
+            [*self._edit_log, EditOp(model=model, idx=own, params={param: value})]
         )
-        try:
-            set_up(fresh)
-        except SetupFailedError as exc:
-            raise EigComputationError(f"the system did not set up: {exc}") from exc
-        with pflow_options_applied(fresh, **pflow) as applied:
-            solve_pflow(fresh, applied.method)
+
+        def make() -> System:
+            system = self._build_system(held)
+            try:
+                set_up(system)
+            except SetupFailedError as exc:
+                raise EigComputationError(f"the system did not set up: {exc}") from exc
+            return system
+
+        fresh, _settings = solve_case(make, held, pflow)
         if not bool(getattr(fresh.PFlow, "converged", False)):
             raise EigComputationError("the power flow did not converge")
         use_exact_reduction(fresh.EIG)

@@ -39,6 +39,7 @@ from tensa.engines.doc_raw import on_system_base
 from tensa.engines.language import kinds
 from tensa.engines.language.holding import holding
 from tensa.engines.left_out import PARTS, starts_from_another_state
+from tensa.engines.starting import starting_voltages
 from tensa.engines.veragrid.keymap import KeyMap
 
 #: What VeraGrid writes for a limit that is not given, in MW, MVAr and MVA.
@@ -162,6 +163,7 @@ class GridBuilder:
         for zone in zones.values():
             self.grid.add_zone(zone)
         without = []
+        starts = starting_voltages(self.document)
         for record in self.document.buses:
             if not record.vn_kv:
                 without.append(record.key)
@@ -176,8 +178,8 @@ class GridBuilder:
                 is_slack=record.type == "ref",
                 area=areas.get(record.area),
                 zone=zones.get(record.zone),
-                Vm0=1.0 if record.v_pu is None else record.v_pu,
-                Va0=math.radians(record.angle_deg or 0.0),
+                Vm0=starts[record.number][0],
+                Va0=math.radians(starts[record.number][1]),
             )
             self.grid.add_bus(bus)
             self.bus[record.number] = bus

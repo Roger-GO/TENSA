@@ -197,7 +197,7 @@ _STORAGE = (
     Cell("start_pct", "Charge at the start", unit="%", typical=50.0),
     Cell("efficiency_pct", "Efficiency each way", unit="%", typical=95.0),
 )
-_STORAGE_AT = "A battery at a bus, of 20 MW for four hours."
+_STORAGE_AT = "A battery at a bus, of a tenth of the load for four hours."
 _RELAY_AT = "A relay at the from end of a branch, which picks up at 1.25 times the branch's rating."
 #: The time curves a relay of the study of protection operations can have, by VeraGrid's names.
 #: The one that is drawn point by point is left out: a row has no place for the points.

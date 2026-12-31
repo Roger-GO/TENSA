@@ -137,6 +137,11 @@ def _cell_out(column: Cell) -> AnalysisCell:
     return AnalysisCell(**asked, choice_labels=_choice_labels(column.choices))
 
 
+def _megawatts(value: float) -> str:
+    """Whole megawatts for a large area, and three figures for one a megawatt matters in."""
+    return f"{value:.0f}" if abs(value) >= 100.0 else f"{value:.3g}"
+
+
 def _areas(document: CaseDocument) -> list[CaseChoice]:
     """The areas of the case, each with what is in it."""
     buses = Counter(bus.area for bus in document.buses if bus.area is not None)
@@ -149,7 +154,7 @@ def _areas(document: CaseDocument) -> list[CaseChoice]:
         CaseChoice(
             value=area,
             label=f"Area {area}: {count} {'bus' if count == 1 else 'buses'}, "
-            f"{load.get(area, 0.0):.0f} MW of load",
+            f"{_megawatts(load.get(area, 0.0))} MW of load",
         )
         for area, count in sorted(buses.items())
     ]

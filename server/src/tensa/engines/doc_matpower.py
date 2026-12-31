@@ -29,6 +29,7 @@ from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 from tensa.engines.keys import in_order, named
 from tensa.engines.language.holding import fixed_beside
 from tensa.engines.left_out import absent_as_zero, as_programs_read_it, dynamic_kinds, left_out
+from tensa.engines.starting import starting_voltages
 from tensa.engines.to_earth import branch_to_earth, has_more_than_charging, line_scale
 
 #: What a MATPOWER case has no place for, by the part of the case.
@@ -263,6 +264,7 @@ def write_matpower_document(
 
     bus_rows: list[list[float | int]] = []
     bus_types = {"pq": 1, "pv": 2, "ref": 3, "isolated": 4}
+    starts = starting_voltages(document)
     for bus in document.buses:
         values = demand[bus.number]
         bus_rows.append(
@@ -271,8 +273,7 @@ def write_matpower_document(
                 bus_types[bus.type] if bus.in_service else 4,
                 *values,
                 bus.area if bus.area is not None else 1,
-                bus.v_pu if bus.v_pu is not None else 1.0,
-                bus.angle_deg or 0.0,
+                *starts[bus.number],
                 bus.vn_kv if bus.vn_kv is not None else 1.0,
                 bus.zone if bus.zone is not None else 1,
                 *voltage_limits(bus),

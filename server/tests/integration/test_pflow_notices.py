@@ -2,8 +2,9 @@
 turned into impedances, against real ANDES.
 
 IEEE 14 (``ieee14.raw``) solves two generators past their reactive limits, so
-enforcing the limits holds them there. Its loads, scaled up until the voltage
-falls under 0.8 pu, are turned into impedances by ANDES's ``pq2z``. Neither is
+enforcing the limits holds them there. Loads that are given a lowest voltage, and are
+scaled up until the voltage falls under it, are turned into impedances by ANDES's
+``pq2z``. Neither is
 logged by ANDES; the worker's power-flow handler reads the limiter flags and says
 so through the notice logger, which the message capture picks up.
 
@@ -66,7 +67,7 @@ def _scale_loads(wrapper: Wrapper, factor: float) -> None:
         wrapper.edit_element(
             "PQ",
             idx,
-            {"p0": float(ss.PQ.p0.v[i]) * factor, "q0": float(ss.PQ.q0.v[i]) * factor},
+            {"p0": float(ss.PQ.p0.v[i]) * factor, "q0": float(ss.PQ.q0.v[i]) * factor, "vmin": 0.8},
         )
 
 

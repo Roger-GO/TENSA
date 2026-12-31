@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -64,6 +63,13 @@ def _by_engine(engine: str) -> Callable[[CaseDocument, Path], list[str]]:
     return write
 
 
+def _sienna(document: CaseDocument, path: Path) -> list[str]:
+    from tensa.engines.sienna.state import SiennaState
+
+    state = SiennaState(workspace=str(path.parent), session_id="files", owner_pid=None)
+    return state.write_system(document, path)
+
+
 def _andes(document: CaseDocument, path: Path) -> list[str]:
     from tensa.core.wrapper import Wrapper
 
@@ -94,7 +100,7 @@ _FILES: dict[str, tuple[str, Callable[[CaseDocument, Path], list[str]], bool]] =
     "tensa-case": ("case.tensa.json", _document, True),
     "xlsx": ("case.xlsx", _andes, True),
     "andes-json": ("case.json", _andes, True),
-    "sienna": ("case.json", _by_engine("sienna"), True),
+    "sienna": ("case.json", _sienna, True),
     "psse": ("case.raw", _psse, False),
     "veragrid": ("case.veragrid", _by_engine("veragrid"), False),
     "pandapower": ("case.json", _by_engine("pandapower"), False),

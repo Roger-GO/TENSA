@@ -95,6 +95,7 @@ def _sienna(document: CaseDocument, folder: Path) -> Any:
 
     state = SiennaState(workspace=str(folder), session_id=f"l{id(document)}", owner_pid=None)
     state.load_document(document)
+    assert not state.left_out
     assert state.run_pflow().converged
     return state
 

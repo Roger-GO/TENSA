@@ -15,7 +15,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.eig_math import (
@@ -44,6 +44,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.costs import curve_in_pieces, output_before, running_before
 from tensa.engines.keys import named
 from tensa.engines.language.holding import holding
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.load_shares import load_notes
 from tensa.engines.matrix_answer import kinds_of
 from tensa.engines.one_reference import taken_out_at, with_one_reference
@@ -58,6 +59,7 @@ from tensa.engines.sienna.operations import check_case, running_case
 from tensa.engines.sienna.session_case import SiennaCase, log_notes
 from tensa.engines.sienna.sim import SimResult, check_load_profile, sim_result
 from tensa.engines.sienna.uc import UcResult, check_uc_overrides, check_uc_request, uc_result
+from tensa.engines.starting import COLLAPSED_PU, started_again, starting_voltages
 from tensa.engines.voltage_limits import opf_voltage_limits
 
 if TYPE_CHECKING:
@@ -295,12 +297,15 @@ class SiennaState(SiennaCase):
             assert method is not None  # noqa: S101 - is_dc implies a method
             pflow = bridge.dc_pflow(system, method)
         else:
-            pflow = bridge.pflow(
-                system,
-                tolerance=None if tolerance is None else float(tolerance),
-                max_iterations=max_iterations,
-                method=ac_method,
-                enforce_q_limits=bool(enforce_q_limits),
+            pflow = self._solve_ac(
+                lambda **start: bridge.pflow(
+                    system,
+                    tolerance=None if tolerance is None else float(tolerance),
+                    max_iterations=max_iterations,
+                    method=ac_method,
+                    enforce_q_limits=bool(enforce_q_limits),
+                    **start,
+                )
             )
         self._pflow_json = pflow
         # A new operating point is not the one the last analysis linearised at.
@@ -329,6 +334,28 @@ class SiennaState(SiennaCase):
         )
         self._pflow_settings = result.settings
         return result
+
+    def _solve_ac(self, solve: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+        """The power flow ``solve`` finds from the voltages of the case or, where that is none or
+        one with a bus that has collapsed, from the start the network alone gives."""
+
+        def lowest(found: Mapping[str, Any]) -> float:
+            if not found["converged"]:
+                return -1.0
+            on = {bus.number for bus in document.buses if bus.in_service and bus.type != "isolated"}
+            return min((bus["v_pu"] for bus in found["buses"] if bus["number"] in on), default=1.0)
+
+        document = as_it_runs(self.held.document)
+        first = solve()
+        before = lowest(first)
+        if before >= COLLAPSED_PU:
+            return first
+        again = solve(start=starting_voltages(document, afresh=True))
+        if lowest(again) > before:
+            log.warning("%s", started_again(before < 0.0))
+            return again
+        # The System holds what was solved last, so the first is solved again.
+        return solve()
 
     def _beyond_limits(self) -> list[str]:
         """What is said of the units that give more or less than their limits in the last power
