@@ -210,12 +210,10 @@ def test_the_sheet_of_the_analyses_has_the_columns_to_fill_in() -> None:
     assert said[("Generator costs", "Upper active limit (MW)")] == {"gen:1-1", "gen:2-1"}
 
 
-def test_a_case_can_be_filled_in_and_read_alike_in_every_session() -> None:
-    here, there = (listing_of(bare_case(), engine, "opf") for engine in ("andes", "sienna"))
-    for listing in (here, there):
-        assert listing.can_fill and listing.can_fill_reason is None
-    assert there.analyses == here.analyses
+def test_every_case_can_be_filled_in_and_an_analysis_alone_comes_with_its_places() -> None:
+    here = listing_of(bare_case(), "opf")
+    assert here.can_fill and here.can_fill_reason is None
     # An analysis alone comes with its places, and the whole list with their number.
     assert here.analyses[0].missing[0].places
-    whole = {row.routine: row for row in listing_of(bare_case(), "andes", None).analyses}
+    whole = {row.routine: row for row in listing_of(bare_case(), None).analyses}
     assert not whole["opf"].missing[0].places and whole["opf"].missing[0].count == 2

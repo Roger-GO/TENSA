@@ -11,7 +11,7 @@ from typing import Any, Final
 
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.language import kinds
-from tensa.engines.language.plain import SWITCHED_SHUNTS, unit_of
+from tensa.engines.language.plain import SWITCHED_SHUNTS, idle_devices, unit_of
 from tensa.engines.ops import ENGINE_LABELS
 
 #: The groups whose kinds no study of a unit or a network needs, as ``TensaSiennaCase.jl`` has them.
@@ -26,6 +26,42 @@ BYSTANDERS: Final = frozenset(
 def is_studied(kind: str) -> bool:
     """Whether a run is another one without a device of ``kind``."""
     return kind not in SWITCHED_SHUNTS and kinds()[kind]["group"] not in BYSTANDERS
+
+
+def has_model_of(engine: str, kind: str) -> bool:
+    """Whether ``engine`` has equations for a dynamic model of ``kind``, its own or those of
+    another kind it runs in its place."""
+    if engine == "andes":
+        from tensa.engines.andes.stand_ins import runs_as
+
+        return runs_as(kind) is not None
+    if engine == "sienna":
+        from tensa.engines.sienna.dyr_models import lacking_models
+
+        return not lacking_models([kind])
+    return engine in kinds()[kind]["engines"]
+
+
+def without_values(engine: str, document: CaseDocument) -> dict[str, tuple[str, ...]]:
+    """The values each device ``engine`` runs has to have and the case does not give, by key.
+
+    They are the numbers and the switches of a kind the catalogue has no usual value for, so an
+    engine has nothing to take in their place. A device with its constants by position has them
+    all, and one that takes no part in a run needs none.
+    """
+    idle = idle_devices(document)
+    found = {}
+    for device in document.devices:
+        if device.key in idle or device.values is not None or not is_studied(device.kind):
+            continue
+        absent = tuple(
+            name
+            for name, item in kinds()[device.kind]["params"].items()
+            if item["type"] in ("number", "flag") and item["default"] is None and name not in device.params
+        )
+        if absent and has_model_of(engine, device.kind):
+            found[device.key] = absent
+    return found
 
 
 def devices_without(
@@ -56,9 +92,7 @@ def devices_without(
 def lacking_in(engine: str, document: CaseDocument) -> list[dict[str, str]]:
     """The devices of ``document`` that ``engine`` is known to lack. VeraGrid says so itself."""
     if engine == "andes":
-        from tensa.engines.andes.stand_ins import runs_as
-
-        return devices_without(document, lambda kind: runs_as(kind) is not None)
+        return devices_without(document, lambda kind: has_model_of(engine, kind))
     if engine == "sienna":
         from tensa.engines.sienna.dyr_models import lacking_devices
 
@@ -83,4 +117,5 @@ def refusal(engine: str, records: Iterable[Mapping[str, str]]) -> str:
     )
 
 
-__all__ = ["BYSTANDERS", "devices_without", "is_studied", "lacking_in", "refusal"]
+__all__ = ["BYSTANDERS", "devices_without", "has_model_of", "is_studied", "lacking_in", "refusal",
+           "without_values"]

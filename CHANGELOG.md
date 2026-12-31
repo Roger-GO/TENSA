@@ -16,6 +16,7 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 - A case with dynamic models an engine lacks opens. A run that needs them is refused in that engine with the list, unless it is sent `leave_out_unsupported: true`. `on_unsupported` of a load is accepted and does nothing.
 - What an earlier run left (the operating point, the participation factors, the state matrix) is refused after a change of the case, with the reason. An eigenvalue analysis, a continuation power flow and a state estimation solve the power flow first when it is not solved.
 - An element of the topology has in `params` what the case states and in `defaults` what is taken for the rest.
+- A dynamic model without a value that has no usual one, such as the mode of a stabiliser or the constants of an `AC7B`, stops an analysis that uses it, with the names of what is missing. A saved `.dyr` has its constants on the MVA base the `.raw` gives the unit.
 - `GET /engines` has no `home` and no `editing` any more, and `GET /sessions/{id}/fidelity` takes the engine.
 - After a run the topology shows the values of a machine or a controller as the case gives them. It showed them on the system base, so a value read differently from the one typed.
 - An alter that sets or adds takes its amount in the unit the case has the parameter in, for every parameter. For one that ANDES converts, such as `VMAX` of a `TGOV1`, the amount used to be per unit of the system base. A factor (`*`, `/`) is what it was, and so is an alter in an `.xlsx` or `.json` file of ANDES.

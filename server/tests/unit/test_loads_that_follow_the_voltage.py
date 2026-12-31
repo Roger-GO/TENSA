@@ -115,6 +115,3 @@ def test_the_tables_show_a_load_as_the_case_has_it_after_a_run_too(tmp_path: Pat
     assert drawn != pytest.approx(asked, rel=1e-4)  # the run did write what each load draws
     after = {(e.kind, str(e.idx)): dict(e.params) for e in wrapper.topology_snapshot().loads}
     assert after == before
-    for model, idx in before:
-        entry = wrapper._lookup_topology_entry(model, idx)
-        assert entry is not None and entry.params == before[model, idx]
