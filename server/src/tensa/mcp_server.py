@@ -685,9 +685,10 @@ def run_tds(
     run with the same controllers and a larger tf keeps their state (an ffr
     that has fired does not fire again); after a reload or a restored snapshot
     they start afresh.
-    load_model ('impedance', 'power' or 'as-case') says how the loads behave
-    in the run; a Sienna session takes all three (default impedance), an
-    ANDES session impedance only. Under Sienna dae_vars and controllers are
+    load_model ('impedance' or 'power') makes that of every load in the run.
+    Left out, or 'as-case', a load follows the shares of constant impedance,
+    current and power the case gives it, and one with none is a constant
+    impedance. Under Sienna dae_vars and controllers are
     422, and traces are named quantity|key. Engines: andes, sienna.
     """
     body: dict[str, Any] = {"tf": tf}
@@ -1418,7 +1419,9 @@ def run_analysis(
     load draws from then on), {"kind": "setpoint", "target": "gen:2-1", "t": 1.0,
     "signal": "p_ref", "value": 0.05, "method": "+"} (also v_ref, q_ref, omega_ref) and
     {"kind": "set", "target": key, "t": 1.0, "param": name, "value": number}.
-    load_model ('impedance' or 'power') is what loads are in 'tds' and 'eig'.
+    load_model ('impedance' or 'power') makes that of every load in 'tds' and 'eig'. Left out,
+    a load follows the shares of constant impedance, current and power the case gives it, and
+    one with none is a constant impedance; the notes say which.
 
     An engine does one analysis of a session at a time: a second one on it waits for the
     first, while other engines are free for theirs. The first run of an engine takes longer,

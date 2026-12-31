@@ -276,7 +276,8 @@ class LoadRecord(BaseModel):
     )
     zip: ZipFractions | None = Field(
         default=None,
-        description="How the power varies with the voltage; null when the engine does not hold it.",
+        description="How the power varies with the voltage; null when the case does not say, which "
+        "is constant power in a power flow and a constant impedance in a run.",
     )
     more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
         default_factory=dict,

@@ -67,6 +67,7 @@ class EigResult:
     - ``tds_initialized``: always ``True`` after a successful EIG.run
       (per the spike — ``EIG._pre_check`` calls ``TDS.init()`` +
       ``TDS.itm_step()`` if not already initialised).
+    - ``notes``: what the loads were in the analysis.
     """
 
     eigenvalues: list[ComplexNumber]
@@ -76,6 +77,7 @@ class EigResult:
     state_count: int
     state_names: list[str]
     tds_initialized: bool
+    notes: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(frozen=True)

@@ -261,6 +261,7 @@ class TdsBatchResult:
     callpert_count: int  # how many times the per-step hook fired
     integrator: str = "trapezoidal"  # the integrator the run used, by its API name
     aborted: bool = False  # it was asked to stop, and did before its end time
+    notes: list[str] = field(default_factory=list)  # what the loads were in the run
 
 
 @dataclass

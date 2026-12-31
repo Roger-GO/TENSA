@@ -16,8 +16,7 @@ from tensa.core.open_lines import give_open_lines_their_admittance
 from tensa.core.sound_steps import keep_voltages_sound
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
-from tensa.core.wrapper.base import WrapperBase
-from tensa.core.wrapper.load_model import aim_load_steps
+from tensa.core.wrapper.load_model import LoadModelMixin, aim_load_steps, hold_load_model
 from tensa.core.wrapper.pflow import solve_pflow
 from tensa.core.wrapper.results import (
     TdsBatchResult,
@@ -25,6 +24,7 @@ from tensa.core.wrapper.results import (
     TdsInitResidual,
     TdsInitResult,
 )
+from tensa.engines.andes.loads import let_events_reach_zip
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -55,7 +55,7 @@ _notice = logging.getLogger("tensa.notice")
 _INIT_DIAGNOSTICS_CAP = 500
 
 
-class TdsMixin(WrapperBase):
+class TdsMixin(LoadModelMixin):
     """Time-domain simulation: the request checks, the controllers a run takes,
     and the run itself."""
 
@@ -483,7 +483,11 @@ class TdsMixin(WrapperBase):
         # of a run from scratch is carried over from that call.
         ss.exit_code = 1 if _starts_from_failed_init(ss) else 0
         if float(ss.dae.t) <= 0.0:
+            if not bool(getattr(ss.TDS, "initialized", False)):
+                # The power flow above may have written the shares of the loads.
+                hold_load_model(ss)
             aim_load_steps(ss)
+            let_events_reach_zip(ss)
         start_from_before_the_fault(ss)
         keep_voltages_sound(ss)
         try:
@@ -506,6 +510,7 @@ class TdsMixin(WrapperBase):
             callpert_count=callpert_count,
             integrator=integrator,
             aborted=stopped,
+            notes=self.load_notes(),
         )
 
 

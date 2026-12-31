@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from tensa.core.pflow_options import PflowSettings
 
 
-class EigMixin(LoadModelMixin, CaseMixin):
+class EigMixin(CaseMixin, LoadModelMixin):
     """Eigenvalue analysis: the run, one mode's participation, the state matrix,
     and a sweep of one parameter (root loci data)."""
 
@@ -112,6 +112,7 @@ class EigMixin(LoadModelMixin, CaseMixin):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
+            notes=self.load_notes(),
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:

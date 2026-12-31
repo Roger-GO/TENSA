@@ -159,9 +159,9 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "pflow": {
                 "methods": list(METHODS),
             },
-            "eig": {"options": {"load_model": ["impedance", "power"]}},
+            "eig": {"options": {"load_model": ["impedance", "power", "as-case"]}},
             "tds": {
-                "options": {"load_model": ["impedance", "power"]},
+                "options": {"load_model": ["impedance", "power", "as-case"]},
                 "fields": list(_ANDES_TDS_FIELDS),
             },
         },
