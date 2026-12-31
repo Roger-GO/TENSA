@@ -134,6 +134,7 @@ from tensa.engines.series_names import (
     build_name,
     neutral_name_andes,
     state_name_andes,
+    unit_key_of_machine,
 )
 
 
@@ -1888,10 +1889,10 @@ def _neutral_stream_columns(
 
     Every column is renamed with ``tensa.engines.series_names``: a group
     column by ``neutral_name_andes``, a ``dae_vars`` column by
-    ``state_name_andes`` (``state|<key>#<variable>``). A column that has no
-    neutral name (an element the book does not key) raises
-    :class:`TdsRequestError` naming the columns, before the run starts: never
-    a stream with a column silently renamed or dropped.
+    ``state_name_andes`` (``state|<key>#<variable>``). A variable of a device
+    the case has no key for keeps the name it was asked by, and a group column
+    without a key raises :class:`TdsRequestError` before the run starts: never
+    a stream with a column silently dropped.
 
     The relative quantities follow the renamed columns: ``angle_rel|<bus
     key>`` for every bus when the ``bus_v`` group is streamed, against the
@@ -1910,12 +1911,7 @@ def _neutral_stream_columns(
             unnamed.append(column)
         else:
             renamed.append(neutral)
-    for name in dae_names:
-        neutral = state_name_andes(name, book)
-        if neutral is None:
-            unnamed.append(name)
-        else:
-            renamed.append(neutral)
+    renamed += [state_name_andes(name, book) or name for name in dae_names]
     if unnamed:
         raise TdsRequestError(
             f"no neutral name for column(s) {short_repr(unnamed, 80)}: the book "
@@ -1959,19 +1955,12 @@ def _neutral_stream_columns(
         weights: list[float] = []
         for idx in syngen_idx_values:
             model = ss.SynGen.idx2model(idx)
-            entry = next(
-                (
-                    e
-                    for e in book.entries()
-                    if e.bucket == "dynamic" and e.model == model.class_name and str(e.idx) == str(idx)
-                ),
-                None,
-            )
-            if entry is None:  # the columns above were renamed, so this cannot happen
+            key = unit_key_of_machine(book, str(idx))
+            if key is None:  # the columns above were renamed, so this cannot happen
                 raise TdsRequestError(
                     f"the book does not key {model.class_name} {short_repr(idx)}"
                 )
-            unit_keys.append(entry.key.partition("/")[0])
+            unit_keys.append(key)
             # ANDES's M is 2H on the machine base Sn; the weight is H * Sn.
             # ANDES's M is 2H on the machine base Sn as the case gives it
             # (``vin``); ``setup()`` puts ``v`` on the system base, so the
@@ -2129,27 +2118,12 @@ def _handle_run_tds(
         controllers = wrapper.tds_controllers(parse_controllers(args.get("controllers")))
 
         # The names the recorded traces carry: with ``names: "neutral"`` each
-        # variable is renamed ``state|<key>#<variable>``, and a name that
-        # cannot be renamed fails the request before the run, as the stream's
-        # rule 3 does. No relative quantities are added to the batch traces.
+        # variable is renamed ``state|<key>#<variable>``, and one of a device
+        # with no key keeps its own, as in a stream. No relative quantities are added to the batch traces.
         names = _check_names_arg(args)
         if names == "neutral":
             book = wrapper.keys()
-            renamed_traces: list[str] = []
-            unnamed = []
-            for name in dae_names:
-                neutral = state_name_andes(name, book)
-                if neutral is None:
-                    unnamed.append(name)
-                else:
-                    renamed_traces.append(neutral)
-            if unnamed:
-                raise TdsRequestError(
-                    f"no neutral name for variable(s) {short_repr(unnamed, 80)}: "
-                    "the book does not key the device; run with names 'engine' "
-                    "to record them as ANDES names them"
-                )
-            trace_names = renamed_traces
+            trace_names = [state_name_andes(name, book) or name for name in dae_names]
         else:
             trace_names = None
 
