@@ -23,7 +23,7 @@ To give the diagram room, `Ctrl+B` hides the left sidebar, `Ctrl+\` the right si
 
 ## Top bar
 
-**Workspace** holds what concerns the files and the saved state of the case: **Open case**, **Example cases**, **Save**, **Save system as** (writes the system to an `.xlsx`, `.raw`, `.m` or `.json` file), **Export the case** (see [Exporting the case](#exporting-the-case)), **Save snapshot** and **Load snapshot**, **Import bundle** and **Reports**. It also has **Add element**, **Add PMU** and **Import profile**. Its last entry, **Open this case with Sienna**, moves the case to a session of that engine, and in a Sienna session it names ANDES. You need it only for editing and for the routines that engine alone has. Every other analysis is run on another engine from the Analysis tab, with the case left open where it is. A switch starts a new session and clears the run history and the kept power flows, and a dialog asks first.
+**Workspace** holds what concerns the files and the saved state of the case: **Open case**, **Example cases**, **Save**, **Save system as** (writes the system to an `.xlsx`, `.raw`, `.m` or `.json` file), **Export the case** (see [Exporting the case](#exporting-the-case)), **Save snapshot** and **Load snapshot**, **Import bundle** and **Reports**. It also has **Add element**, **Add PMU** and **Import profile**.
 
 **Edit** has **Undo** and **Redo** for the changes of the case and for the arrangement of the diagram, and **Go back to the file**, which reads the case from its file again. That drops what you changed since it was opened, and it asks first when there is something to lose.
 
@@ -144,7 +144,7 @@ A pencil beside a value changes it, and the bin in the header deletes the elemen
 
 The System bar has a table for each kind of element: **Buses**, **Lines**, **Generators**, **Loads**, **Shunts**, the dynamic models **Machines**, **Exciters** and **Governors**, and **Other models** for everything else the case has: stabilizers, converters, motors, measurements, areas and DC devices. The diagram draws no motor, area or DC device, so that table is where you find one. They hold the case's own values, and a double-click on a value changes it. Paste a block copied from a spreadsheet, filter the rows, or copy the table out. After a run the tables also show the results (voltage, angle, P and Q for buses, flows and loading for lines). The values can be changed then too. The results in the table stay those of the last run until the next one, and the Results bar says so. While a run is under way the bar of the table says to wait for it.
 
-A value the case does not give reads **not given**. An engine puts a value of its own in its place, and pointing at the cell shows which: with ANDES open, a bus without voltage limits is judged on 0.9 and 1.1 pu, for one. A double-click on such a cell gives the case a value. A reactive limit that reads **not given** means the case sets no limit.
+A value the case does not give reads **not given**. An engine puts a value of its own in its place, and pointing at the cell shows which: ANDES judges a bus without voltage limits on 0.9 and 1.1 pu, for one. A double-click on such a cell gives the case a value. A reactive limit that reads **not given** means the case sets no limit.
 
 A load whose power depends on its voltage has one row in the **Loads** table. The column **voltage dependence** reads **constant power**, **mixed** or **constant impedance**, and a dash where the case has no record of it. Select the row to open the load in the Inspector, where **Voltage dependence** lists the records that say so and opens each.
 
@@ -162,12 +162,12 @@ Type in **Search analyses** to narrow the list; the arrow keys move through it a
 
 Pick an analysis and its setup opens under the list. If the case lacks something, a box headed **The case still needs** says what and why. You can look at the options of such an analysis, but it does not run until the case has the data.
 
-**Run on** has a box for each engine that has the analysis. Tick one, or several to compare their answers. The engine that holds the open case is marked **open session**. An engine that cannot run it here, mostly because it is not installed, is greyed out and marked **not available**, with the reason and, where one command installs it, a **Copy command** button. An engine starts loading when you tick it, which takes up to a minute the first time.
+**Run on** has a box for each engine that has the analysis. Tick one, or several to compare their answers. An engine that cannot run it here, mostly because it is not installed, is greyed out and marked **not available**, with the reason and, where one command installs it, a **Copy command** button. An engine starts loading when you tick it, which takes up to a minute the first time.
 
 What comes under the engines depends on the choice:
 
-- **The open session's engine alone.** For a power flow, a time-domain simulation, eigenvalues, a continuation power flow or a state estimation, the session itself runs it. The results go on the diagram where they belong there, into the tables and into the matching tab of the Results bar, and the case can be changed as soon as the run has ended. [What the open session runs](#what-the-open-session-runs) goes through these five.
-- **Anything else.** The engines get a translated copy of the case as it is now, with your edits, and the open case is left as it was. The form has the options every ticked engine takes, then a box for each engine with options of its own (**pandapower only**, **VeraGrid only**). An option left alone keeps the value shown in grey, or the engine's own. A time-domain simulation takes the disturbances of the open case here too. With two or more engines, **Tolerances of the comparison** says how far apart two values may be before they count as different.
+- **One engine.** For a power flow, a time-domain simulation, eigenvalues, a continuation power flow or a state estimation, the results go on the diagram where they belong there, into the tables and into the matching tab of the Results bar, and the case can be changed as soon as the run has ended. [Runs shown on the diagram](#runs-shown-on-the-diagram) goes through these five.
+- **Several engines, or another analysis.** The engines get a translated copy of the case as it is now, with your edits, and the open case is left as it was. The form has the options every ticked engine takes, then a box for each engine with options of its own (**pandapower only**, **VeraGrid only**). An option left alone keeps the value shown in grey, or the engine's own. A time-domain simulation takes the disturbances of the open case here too. With two or more engines, **Tolerances of the comparison** says how far apart two values may be before they count as different.
 
 ### Running it
 
@@ -177,7 +177,7 @@ The button at the foot of the tab starts the run, and is named for it (**Run pow
 
 The **Results** bar has a tab for each kind of answer:
 
-- **Plot** has the curves of a time-domain run of the open session.
+- **Plot** has the curves of a time-domain run.
 - **Power flow** has the summary of the last one: generation, load, shunts, losses and the slack output. **Compare with an earlier power flow**, under it, sets two side by side: the change of every bus voltage and angle, of every line's flow, loss and loading, and of the system totals, with the largest change first. The last ten converged power flows are kept.
 - **Eigenvalues**, **CPF** and **State estimation** have the answers of those routines.
 - **Analyses** has the answers of every analysis run on chosen engines, described below.
@@ -209,13 +209,13 @@ Under that there is a tab for each engine, with the time it took. It holds a sum
 
 To compare two runs of the open session, such as one before and one after a change, use **Compare results** in the command palette or in the export menu of the plot. It takes any two finished runs the browser keeps, or two results documents from files, and shows the largest difference of each series and the pairs of modes.
 
-## What the open session runs
+## Runs shown on the diagram
 
-These five have a setup of their own when the engine of the open session is ticked alone. 
+These five have a setup of their own when one engine is ticked. 
 
 **Power flow** sets the tolerance and iteration limit, the solver, a flat start, and whether generators are held at their reactive limits. Press **Run PF**. A power flow that does not converge offers adjusted retries.
 
-**Time domain** starts with the **Disturbances**: the faults, trips and parameter changes the next run applies, plus any the case file itself holds. **Add disturbance** opens a form for a fault on a bus, a trip or reconnection of a line or a device, or a change of a parameter at a set time. A model that the engine of the session does not have is greyed out there, with a line that names it: its runs have no such device to trip or change. Under **TDS configuration** you set the end time (10 s by default), the step, the load model, the groups of variables to stream, the integrator (a fixed-step trapezoidal one, or the adaptive QNDF) and, optionally, any ANDES variable by name. **Frequency control** adds a droop or a fast frequency response on a battery or another distributed generator. **Run TDS** starts it, and **Check initialisation**, in the menu beside that button, tests the start of the run without making one. A run always starts at 0 s from the case as it stands, with the disturbances of the list.
+**Time domain** starts with the **Disturbances**: the faults, trips and parameter changes the next run applies, plus any the case file itself holds. **Add disturbance** opens a form for a fault on a bus, a trip or reconnection of a line or a device, or a change of a parameter at a set time. The list belongs to the case, and every engine you run goes through it. Under **TDS configuration** you set the end time (10 s by default), the step, the load model, the groups of variables to stream, the integrator (a fixed-step trapezoidal one, or the adaptive QNDF) and, optionally, any ANDES variable by name. **Frequency control** adds a droop or a fast frequency response on a battery or another distributed generator. **Run TDS** starts it, and **Check initialisation**, in the menu beside that button, tests the start of the run without making one. A run always starts at 0 s from the case as it stands, with the disturbances of the list.
 
 The results stream into the **Plot** tab while the run goes: bus voltage, bus angle, generator speed and generator angle, with two cursors that read values and differences between two instants, a scrub bar to replay the run, and a table of response metrics (nadir, rate of change, settling time, overshoot, damping). The metrics describe the whole run, or the stretch between the two cursors; **From the first disturbance** puts the cursors on the earliest thing that disturbs the run (a fault, a trip or a parameter change you scheduled, or an event the case file holds) and on its end, and **Whole run** takes them off again. A signal that only rises reads **no dip** where its nadir would be the start value, and **What the columns mean**, under the table, defines each column.
 

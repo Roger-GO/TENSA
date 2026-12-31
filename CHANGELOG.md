@@ -11,6 +11,12 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 - A line or a transformer can be added with a rating of its own (`Sn`, `Vn1`, `Vn2`). Its impedance is then on that base, and the form says what it comes to on the system base.
 
 ### Changed
+- A session belongs to TENSA and has no engine. Opening, editing and saving a case need none, so a system no engine could run opens and can be edited. Every route that calculates takes an optional `engine`, left out the first that has the operation and is installed, and its answer names the one that ran. `POST /sessions` takes no engine; a request, a snapshot or a bundle of an older version that names one still works.
+- Disturbances belong to the case. They are added once and every engine that runs a simulation goes through them.
+- A case with dynamic models an engine lacks opens. A run that needs them is refused in that engine with the list, unless it is sent `leave_out_unsupported: true`. `on_unsupported` of a load is accepted and does nothing.
+- What an earlier run left (the operating point, the participation factors, the state matrix) is refused after a change of the case, with the reason. An eigenvalue analysis, a continuation power flow and a state estimation solve the power flow first when it is not solved.
+- An element of the topology has in `params` what the case states and in `defaults` what is taken for the rest.
+- `GET /engines` has no `home` and no `editing` any more, and `GET /sessions/{id}/fidelity` takes the engine.
 - After a run the topology shows the values of a machine or a controller as the case gives them. It showed them on the system base, so a value read differently from the one typed.
 - An alter that sets or adds takes its amount in the unit the case has the parameter in, for every parameter. For one that ANDES converts, such as `VMAX` of a `TGOV1`, the amount used to be per unit of the system base. A factor (`*`, `/`) is what it was, and so is an alter in an `.xlsx` or `.json` file of ANDES.
 

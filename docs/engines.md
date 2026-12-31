@@ -2,14 +2,16 @@
 
 TENSA has four engines behind one interface:
 
-| Name | Engine | How a case reaches it |
-|---|---|---|
-| `andes` | ANDES 2.x, in Python | A session opens the case in it |
-| `sienna` | PowerSystems.jl, PowerFlows.jl, PowerSimulationsDynamics.jl and PowerSimulations.jl, in Julia | A session opens the case in it, or TENSA translates the open case for it |
-| `pandapower` | pandapower 3.5, in Python | TENSA translates the open case for it |
-| `veragrid` | VeraGridEngine 7, in Python | TENSA translates the open case for it |
+| Name | Engine |
+|---|---|
+| `andes` | ANDES 2.x, in Python |
+| `sienna` | PowerSystems.jl, PowerFlows.jl, PowerSimulationsDynamics.jl and PowerSimulations.jl, in Julia |
+| `pandapower` | pandapower 3.5, in Python |
+| `veragrid` | VeraGridEngine 7, in Python |
 
-You open or build a system once. TENSA then looks at what the case holds and lists the analyses it can run: a case with no dynamic models gets no time-domain simulation, and one with no generator costs gets no optimal power flow. Each entry of the list says what is missing, and choosing it shows a field for every value to fill in. When you run an analysis you choose the engine, or several of them, and with several their answers are compared beside the results.
+You open or build a system once, and TENSA holds it in a form of its own. Opening, editing and saving use no engine, so a system no engine could run opens and can be edited like any other. An engine comes in when you run an analysis: TENSA makes that engine's model of the system as it stands then, and makes it again after a change.
+
+TENSA looks at what the case holds and lists the analyses it can run: a case with no dynamic models gets no time-domain simulation, and one with no generator costs gets no optimal power flow. Each entry of the list says what is missing, and choosing it shows a field for every value to fill in. When you run an analysis you choose the engine, or several of them, and with several their answers are compared beside the results.
 
 [Analyses](reference/analyses.md) lists every analysis with the engines that run it, what a case needs for it and its options.
 
@@ -34,13 +36,13 @@ curl -s -X POST $BASE/sessions/$SID/analyses \
 
 ## How a case is translated
 
-The case that is open is written once in a form no engine owns, the case document: buses, branches, generators, loads and shunts with their units, and the dynamic models. Every engine that did not open the case reads it from there or from a file written from it. Elements keep their [keys](#element-keys), so a bus or a line is the same one in every answer.
+The case that is open is written once in a form no engine owns, the case document: buses, branches, generators, loads and shunts with their units, and the dynamic models. Every engine reads it from there or from a file written from it. Elements keep their [keys](#element-keys), so a bus or a line is the same one in every answer.
 
 Engines differ in what their data can say, and TENSA converts what differs: the base of an impedance, the rated voltage of a transformer, a load that depends on the voltage, bus numbers a file format has no place for. What cannot be converted is named in the notes of the run.
 
 ## Saving and exporting
 
-**Save system** writes the TENSA workbook (`.xlsx`), which holds the whole case and opens in every session. **Export** writes a copy in that or another format: `GET /api/export-formats` lists the formats with what each keeps and leaves out, and `POST /api/sessions/{id}/export` writes one.
+**Save system** writes the TENSA workbook (`.xlsx`), which holds the whole case. **Export** writes a copy in that or another format: `GET /api/export-formats` lists the formats with what each keeps and leaves out, and `POST /api/sessions/{id}/export` writes one.
 
 | Format | Files | Read by |
 |---|---|---|
@@ -74,66 +76,62 @@ Sienna needs `pip install "tensa[sienna]"`, Julia 1.13 (on `PATH` or in `TENSA_J
 
 `GET /api/engines` lists every engine with its versions, what it can do and, for one that cannot start, the reason. It needs no session and loads no engine. An engine that is not installed still shows in the UI, with that reason.
 
-## The engine of a session
+## Which engine runs
 
-A session opens its case in one engine, `andes` or `sienna`, and keeps it. `POST /api/sessions` takes it as `engine`, and `{}` means `andes`:
+A session has no engine. It holds one system, and every request that calculates something takes an optional `engine`:
 
 ```bash
-curl -s -X POST $BASE/sessions \
+curl -s -X POST $BASE/sessions/$SID/pflow \
   -H 'Content-Type: application/json' \
   -d '{"engine": "sienna"}'
 ```
 
-It decides which files the session opens, how the case can be edited and which routes of one engine it answers. It does not limit the analyses: those run in any engine that has them.
+The routes that answer a `GET` take it as a query parameter (`?engine=sienna`). Left out, it is the first of `andes`, `sienna`, `pandapower` and `veragrid` that has the operation and is installed, so it depends on what the server has. The answer names the engine that ran. A script that has to run in the same engine everywhere names it.
 
-| | `andes` | `sienna` |
-|---|---|---|
-| Files opened | every format TENSA reads | every format TENSA reads |
-| Editing | yes | yes |
-| Save system, snapshots, bundles | yes | yes |
+A read of what an earlier run left (the participation factors of a mode, the state matrix, the operating point) takes the engine of the last such run. After a change of the case it is refused with a sentence that says so, since those results are of another system.
 
-A session of either holds the case as TENSA's own document, whatever file it came from or if it was built by hand. A Sienna session builds its PowerSystems `System` from that document and builds it again after an edit. An edit, an undo, a redo or a fill has the same request and the same answer in both.
+Disturbances belong to the system too. You add one once, and every engine that runs a simulation goes through the same list. An event an engine cannot do is named in the notes of its run or refused, never skipped in silence.
 
-A Sienna session keeps every kind of element of the case. A kind that PowerSystems or PowerSimulationsDynamics has no model for is shown and saved, and the notes of the load name it. A load with such dynamic models is refused, or made without them with `"on_unsupported": "drop"`. PowerSimulationsDynamics builds a unit whole: a converter with its electrical and plant control, a controller with its machine. A unit that has only a part of that is refused in the same way, with a sentence that names the kinds Sienna needs beside the ones it has. In a load with `"drop"`, a generator whose models were left out gives the constant power of the power flow in eigenvalues and time runs, and the notes of the run say so.
+An engine may have no equations for a dynamic model of the case. A run that needs the models is then refused with a 422 that lists them, and with `"leave_out_unsupported": true` it goes without them. PowerSimulationsDynamics builds a unit whole: a converter with its electrical and plant control, a controller with its machine. A unit that has only a part of that is refused in Sienna in the same way, with a sentence that names the kinds it needs beside the ones it has. A generator whose models were left out gives the constant power of the power flow in eigenvalues and time runs, and the notes of the run say so.
 
-A generator takes one model that stands for it (a machine, a converter or a distributed source) in every session. A second one is accepted only where the shares of the two (`gammap` and `gammaq`) add up to no more than 1, and a case that comes with more is told of in what its dynamic analyses need.
+A generator takes one model that stands for it (a machine, a converter or a distributed source). A second one is accepted only where the shares of the two (`gammap` and `gammaq`) add up to no more than 1, and a case that comes with more is told of in what its dynamic analyses need.
 
-The routes only a Sienna session has:
+These routes take any system. The engines that have each are in brackets:
 
-- **Network matrices.** `GET /api/sessions/{id}/network-matrix?kind=ptdf|lodf|ybus|incidence` builds the matrix with PowerNetworkMatrices, per unit on `base_mva`, with its axes in TENSA keys. The dense kinds answer `values` row by row; `ybus` answers its nonzero `entries` as `{row, col, re, im}`. Circuits between the same two buses share one row, and `notes` names them. An ANDES session answers 409 and keeps `GET /api/sessions/{id}/ybus`.
-- **AC power flow.** The same route takes the AC solvers of PowerFlows as `method`: `newton` (also `ac`, the default), `trust_region`, `levenberg_marquardt`, `robust_homotopy` and `gradient_descent`. All of them solve the same equations to the same tolerance from the voltages of the case, and one that does not get there answers `converged: false`. Gradient descent needs far more iterations than the others. `enforce_q_limits` holds the generators of a voltage-controlled bus to their reactive limits; the answer's messages name the buses that were held.
-- **DC power flow.** `POST /api/sessions/{id}/pflow` on a Sienna session takes `method`: `dc` or `ptdf-dc`, PowerFlows' `DCPowerFlow` and `PTDFDCPowerFlow`. A DC result has the AC result's shape with every reactive power null and every voltage at 1 pu, which is what the DC equations take it to be, and says its method in `settings`.
-- **Economic dispatch.** `POST /api/sessions/{id}/dispatch` solves the one-period economic dispatch of the case with PowerSimulations and HiGHS, or with Ipopt where HiGHS stops with an error on quadratic costs (a note of the answer says so). The body is `{"network_model": "copper_plate"|"dc"|"ptdf"|"ac", optional "duals": false}`. With `network_model` `ac` the model holds the full AC power flow equations, solved with Ipopt, and the answer also carries the bus voltages and angles, the generator reactive powers, the branch flows at both ends and the losses. Every bus is then held to the voltage limits of the case; optional `v_min_pu` and `v_max_pu` are those of the buses the case gives none, and a bus left without a limit is a 422. The answer carries `objective_check_per_h` (the cost as MATPOWER counts it, recomputed from the dispatch and the file's gencost, every unit's constant term included), `objective_per_h` (the solver's objective, which leaves the constant terms out) and `fixed_per_h` (the sum of the constant terms, the difference between the two), generators keyed by neutral key, and every slack variable past 1e-6 MW. The bus shunts of the case are in every network model, circuits in parallel each keep their own flow and rating, and a phase shifter has its angle in the `dc` and `ac` models (`ptdf` refuses such a case). The `dc` model takes x / (r² + x²) for a branch and no ratio, and a note says so where that differs from a DC power flow; for a case with a phase shifter it takes 1 / (x · ratio).
-- **Unit commitment.** `POST /api/sessions/{id}/uc` commits and dispatches the case over a horizon at a resolution with PowerSimulations and HiGHS. The body is `{"network_model": "copper_plate"|"dc"|"ptdf", "horizon_h": 1..168, "resolution_min": 15|30|60, "series": one positive load factor per period, optional "overrides": {gen:<bus>-<id>: {"startup_cost", "min_up_h", "min_down_h", "must_run"}}}`. Every generator starts off, so one on in the first period pays its start-up, and each is held to the ramp rate its `op` block publishes. The answer gives each period's on/off and MW per generator, the cost split into energy, start-up, shut-down and fixed, the solver's objective beside the recomputed cost, and slacks.
-- **A day in two stages.** `POST /api/sessions/{id}/sim` runs a PowerSimulations simulation of one day: a day-ahead unit commitment at hourly resolution, then a real-time economic dispatch every 15 minutes held to that commitment (a generator the day-ahead stage left off runs at 0 MW in real time). The body is `{"load_profile": 96 factors of each load, one per 15 minutes, "network_model": "copper_plate"|"dc"|"ptdf"}`; the day-ahead stage sees each hour as the mean of its four quarter-hours. The answer gives, per stage, each generator's MW per step, the day-ahead on/off per hour, the cost of each stage recomputed from its dispatch and the file's gencost, and slacks.
-- **Dynamic lines and inverters.** A TDS request of a Sienna session may carry `ext_sienna`: `dynamic_branches` turns branches into PSID `DynamicBranch` and the run reports each one's current at both ends (`i_from|<key>`, `i_to|<key>`); `inverters` gives a generator with no dynamic model one of two PSID inverters, `gfl-omib` (grid following) and `gfm-omib` (grid forming), each a parameter set PSID 0.16.2 itself tests. An ANDES session refuses the block with 422.
+- **Network matrices** (`sienna`, `pandapower`, `veragrid`). `GET /api/sessions/{id}/network-matrix?kind=ptdf|lodf|ybus|incidence` builds the matrix, per unit on `base_mva`, with its axes in TENSA keys. The dense kinds answer `values` row by row; `ybus` answers its nonzero `entries` as `{row, col, re, im}`. Circuits between the same two buses share one row, and `notes` names them. `GET /api/sessions/{id}/ybus` is the admittance matrix ANDES builds.
+- **AC power flow in Sienna.** `POST /api/sessions/{id}/pflow` with `"engine": "sienna"` takes the AC solvers of PowerFlows as `method`: `newton` (also `ac`, the default), `trust_region`, `levenberg_marquardt`, `robust_homotopy` and `gradient_descent`. All of them solve the same equations to the same tolerance from the voltages of the case, and one that does not get there answers `converged: false`. Gradient descent needs far more iterations than the others. `enforce_q_limits` holds the generators of a voltage-controlled bus to their reactive limits; the answer's messages name the buses that were held.
+- **DC power flow in Sienna.** The same request takes `method`: `dc` or `ptdf-dc`, PowerFlows' `DCPowerFlow` and `PTDFDCPowerFlow`. A DC result has the AC result's shape with every reactive power null and every voltage at 1 pu, which is what the DC equations take it to be, and says its method in `settings`.
+- **Economic dispatch** (`sienna`). `POST /api/sessions/{id}/dispatch` solves the one-period economic dispatch of the case with PowerSimulations and HiGHS, or with Ipopt where HiGHS stops with an error on quadratic costs (a note of the answer says so). The body is `{"network_model": "copper_plate"|"dc"|"ptdf"|"ac", optional "duals": false}`. With `network_model` `ac` the model holds the full AC power flow equations, solved with Ipopt, and the answer also carries the bus voltages and angles, the generator reactive powers, the branch flows at both ends and the losses. Every bus is then held to the voltage limits of the case; optional `v_min_pu` and `v_max_pu` are those of the buses the case gives none, and a bus left without a limit is a 422. The answer carries `objective_check_per_h` (the cost as MATPOWER counts it, recomputed from the dispatch and the file's gencost, every unit's constant term included), `objective_per_h` (the solver's objective, which leaves the constant terms out) and `fixed_per_h` (the sum of the constant terms, the difference between the two), generators keyed by neutral key, and every slack variable past 1e-6 MW. The bus shunts of the case are in every network model, circuits in parallel each keep their own flow and rating, and a phase shifter has its angle in the `dc` and `ac` models (`ptdf` refuses such a case). The `dc` model takes x / (r² + x²) for a branch and no ratio, and a note says so where that differs from a DC power flow; for a case with a phase shifter it takes 1 / (x · ratio).
+- **Unit commitment** (`sienna`). `POST /api/sessions/{id}/uc` commits and dispatches the case over a horizon at a resolution with PowerSimulations and HiGHS. The body is `{"network_model": "copper_plate"|"dc"|"ptdf", "horizon_h": 1..168, "resolution_min": 15|30|60, "series": one positive load factor per period, optional "overrides": {gen:<bus>-<id>: {"startup_cost", "min_up_h", "min_down_h", "must_run"}}}`. Every generator starts off, so one on in the first period pays its start-up, and each is held to the ramp rate its `op` block publishes. The answer gives each period's on/off and MW per generator, the cost split into energy, start-up, shut-down and fixed, the solver's objective beside the recomputed cost, and slacks.
+- **A day in two stages** (`sienna`). `POST /api/sessions/{id}/sim` runs a PowerSimulations simulation of one day: a day-ahead unit commitment at hourly resolution, then a real-time economic dispatch every 15 minutes held to that commitment (a generator the day-ahead stage left off runs at 0 MW in real time). The body is `{"load_profile": 96 factors of each load, one per 15 minutes, "network_model": "copper_plate"|"dc"|"ptdf"}`; the day-ahead stage sees each hour as the mean of its four quarter-hours. The answer gives, per stage, each generator's MW per step, the day-ahead on/off per hour, the cost of each stage recomputed from its dispatch and the file's gencost, and slacks.
+- **Dynamic lines and inverters** (`sienna`). A TDS request that names `sienna` may carry `ext_sienna`: `dynamic_branches` turns branches into PSID `DynamicBranch` and the run reports each one's current at both ends (`i_from|<key>`, `i_to|<key>`); `inverters` gives a generator with no dynamic model one of two PSID inverters, `gfl-omib` (grid following) and `gfm-omib` (grid forming), each a parameter set PSID 0.16.2 itself tests. Another engine refuses the block with 422.
 
 ```json
-{"ext_sienna": {"dynamic_branches": [{"target": "branch:7-8-1"}],
-                "inverters": [{"target": "gen:2-1", "parameter_set": "gfl-omib"}]}}
+{"engine": "sienna", "ext_sienna": {"dynamic_branches": [{"target": "branch:7-8-1"}],
+                                    "inverters": [{"target": "gen:2-1", "parameter_set": "gfl-omib"}]}}
 ```
 
-## An op an engine lacks
+## An operation an engine lacks
 
-An op the engine's table lacks is answered by the worker's dispatch, not by the engine, so it costs nothing and cannot fail the way the op itself might: a 409 problem document whose `detail` names the op, the session's engine and the engines that have it (`'run_cpf' is not available with the sienna engine; engines that have it: andes`). A routine an engine lacks is absent from its capabilities and refused the same way.
+A request that names an engine without the operation is refused before anything starts: a 409 problem document (category `engine_unsupported`) whose `detail` names the operation, the engine and the engines that have it, which are also in `engines_with_op`. An engine that is not installed is a 409 as well, with the reason and how to install it. `GET /api/engines` lists the operations of each.
 
 ## Element keys
 
-Every element has a `key` built from the case, unique in it and the same in every engine that loads it: `bus:7`, `branch:7-8-1`, `gen:1-1`, `load:7-1`, `shunt:7-1`, and `gen:1-1/machine` for a dynamic model of a unit. `idx` stays, as the engine's own handle.
+Every element has a `key` built from the case, unique in it and the same in every engine that loads it: `bus:7`, `branch:7-8-1`, `gen:1-1`, `load:7-1`, `shunt:7-1`, and `gen:1-1/machine` for a dynamic model of a unit. `idx` is the id the open case shows for an element, and the results of every engine use it.
 
-Keys are those of the case document, which every engine is handed. ANDES's PSS/E reader discards the circuit id of a branch and the id of a load or shunt, so `engines/identity.py` reads the identity columns of a `.raw` or `.m` file itself (bus numbers, ends, ids, in file order). No engine invents an id.
+Keys are those of the case document, which every engine is handed. ANDES's PSS/E reader discards the circuit id of a branch and the id of a load or shunt, so TENSA reads the identity columns of a `.raw` or `.m` file itself (bus numbers, ends, ids, in file order). No engine invents an id.
 
 `GET /api/sessions/{id}/keys` returns the whole map both ways. Every `TopologyEntry` carries `key`, and a power flow result carries `keys`, per kind, mapping the stringified `idx` of each result entry to its key.
 
 ## Comparing the engines
 
-Three routes hold no session and work on results documents, the engine-neutral form of a result (`tensa_results: 1`).
+Three routes need no session and work on results documents, the engine-neutral form of a result (`tensa_results: 1`).
 
 - `POST /api/results/convert` turns one engine result into a results document. The body is `{"kind": "pflow"|"tds"|"eig"|"dispatch", "engine", "result", optional "versions", "study", "keys", "status"}`; the answer is `{"document", "skipped", "notes"}`.
 - `POST /api/compare` takes two results documents (`{"reference", "comparison", optional "tolerances"}`) and answers the power flow comparison first (a dynamic difference that starts from a different operating point is reported as that, with `operating_point_differs`), then per series the largest and the time-weighted RMS difference over the overlap of the time ranges with the swing of the reference, then the eigenvalues matched as modes. Differences are comparison minus reference, wrapped to [-pi, pi) for radians. Unmatched keys and modes are listed, never ignored. Bus and rotor angles are compared relative to the mean angle of the middle half of their island, because every engine measures angles from a frame of its own; a frequency that differs shows in the rotor speeds. The step in which a fault or a switching falls is left out of the series: a voltage jumps there, and one engine has its samples 0.1 ms around the jump where another has them a whole step apart. The instants come from the `study` of the documents and are listed as `events` in the answer.
-- `POST /api/studies` runs one study on several engines: `{"case": {"primary_path", "addfiles"}, "engines": ["andes", "sienna"], "study": {"tensa_study": 1, "routine", "options", "load_model", "disturbances", "record"}, optional "tolerances"}`. It creates a session per engine from the same case, runs the study on each, closes every session it made, and answers `{"outcomes", "comparisons"}`: each engine's results document, or its refusal for a routine it lacks, and each engine after the first compared against it as `POST /compare` answers. A study past 1800 s over all engines is 504.
+- `POST /api/studies` runs one study on several engines: `{"case": {"primary_path", "addfiles"}, "engines": ["andes", "sienna"], "study": {"tensa_study": 1, "routine", "options", "load_model", "disturbances", "record"}, optional "tolerances"}`. It opens the case once, runs the study on each engine, closes the case, and answers `{"outcomes", "comparisons"}`: each engine's results document, or its refusal for a routine it lacks, and each engine after the first compared against it as `POST /compare` answers. A study past 1800 s over all engines is 504.
 
-A worked example, Kundur with a bus fault on ANDES and Sienna. Sienna refuses the EXDC2 exciters of `kundur_full.dyr`, so the study uses a copy of it that keeps the four GENROU records only (`kundur_genrou.dyr`, made by hand in the workspace):
+A worked example, Kundur with a bus fault on ANDES and Sienna. Sienna has no EXDC2, the exciter of `kundur_full.dyr`, so the study uses a copy of it that keeps the four GENROU records only (`kundur_genrou.dyr`, made by hand in the workspace):
 
 ```bash
 curl -s -X POST $BASE/studies \
@@ -156,14 +154,14 @@ In the UI, an analysis run on several engines has these comparisons in the **Dif
 
 ## Fidelity
 
-Every dynamic model of a loaded case has a state for its engine:
+Every dynamic model of a case has a state in each engine that runs dynamics:
 
 - `exact`: the engine has the model and a like-for-like run agreed with ANDES within the comparison tolerances.
 - `known-difference:<id>`: the engine has the model and a registered entry says how it differs.
 - `unverified`: the engine has the model and nobody has compared it yet. This is where every model starts.
-- `unsupported`: the engine cannot hold it; `handling` says what the adapter did (`refused`, `dropped`, or `substituted:<model>`).
+- `unsupported`: the engine has no such model; `handling` says what a run does about it (`refused`, `dropped`, or `substituted:<model>`).
 
-`GET /api/sessions/{id}/fidelity` lists the elements that are not `exact`, one entry per dynamic model, keyed by unit and role (`gen:1-1/governor`), sorted by key. The audits measure Sienna's models against ANDES's, so an ANDES session whose dynamics are all common models answers an empty list. Loading a case with `unsupported` elements fails unless the request passes `on_unsupported: "drop"`, and then the response carries the list.
+`GET /api/sessions/{id}/fidelity?engine=sienna` lists the elements that are not `exact` in that engine, one entry per dynamic model, keyed by unit and role (`gen:1-1/governor`), sorted by key. The audits run ANDES and Sienna against each other, so a case whose models are all common ones answers an empty list. A run of a case with `unsupported` elements is refused unless it is asked to leave them out.
 
 The models ANDES and Sienna share were audited like for like on PowerSimulationsDynamics' own PSS/E benchmarks (one small case per model, with PSS/E's results), each run in the two with the same disturbance and compared through `POST /compare` (`server/tests/integration/test_model_audits.py`):
 
@@ -195,11 +193,11 @@ The known differences live in `server/src/tensa/engines/known_differences.json`,
  "check": "server/tests/integration/test_known_differences.py::test_tgov1_torque"}
 ```
 
-ANDES 2.0.0 reads the columns of an `ESAC1A` or `ESST1A` record of a `.dyr` file in an order other than PSS/E's. TENSA puts the file's values back when it loads the case and says so in the Messages log, so an ANDES session runs those exciters as PSS/E and Sienna do.
+ANDES 2.0.0 reads the columns of an `ESAC1A` or `ESST1A` record of a `.dyr` file in an order other than PSS/E's. TENSA puts the file's values back when it opens the case and says so in the Messages log, so ANDES runs those exciters as PSS/E and Sienna do.
 
 A stabiliser record can switch its filter off with zeros, as ANDES's IEEE 14 and IEEE 39 cases do. ANDES 2.0.0 then gives the filter a mode of its own near +1 1/s that moves the others, so TENSA reduces such a case exactly instead. PowerSimulationsDynamics has no solution for the block, so Sienna gives it a lag of 0.01 ms for the eigenvalues, and two of 0.1 ms in a time-domain run, whose solver would stop at a switching otherwise. The notes of the result say so. The lags add modes near -100000 1/s and move those of the machines by less than 0.001 1/s.
 
-An eigenvalue analysis in an ANDES session linearises the System as it stands: after a time-domain run, that is the state the run ended in, with its line trips. A Sienna session linearises at the power flow point every time. Compare eigenvalues from ANDES and Sienna on an analysis run before any time-domain run, as `POST /studies` does (each study runs in a session of its own).
+An eigenvalue analysis linearises at the power flow of the case as it stands, in every engine. A time-domain run before it changes nothing in it.
 
 An entry needs a test that reproduces its evidence. A model only Sienna has stays `unverified` until it is checked against a published result.
 
@@ -227,7 +225,7 @@ Dynamic lines and inverters, on Kundur with circuit 7-8-2 tripped at 0.1 s and 7
 
 ## Limits a user meets
 
-- **First-use delay.** Julia is loaded on first use of a Sienna session, never in the server process and never for an ANDES session. On a Windows laptop with Julia 1.13.4: create a session to its first reply, 2 to 5 s; first case load, Julia's start included, 56 to 84 s; first power flow, 40 to 47 s; later loads and power flows under 1 s. The first use of each Julia function compiles it. `tensa warm-cache --engine sienna` installs and precompiles the environment once; `tensa serve` never starts it on its own, and until it has run the engine is reported as not available, with the command to run.
+- **First-use delay.** Julia starts with the first analysis a session runs in Sienna, never in the server process. On a Windows laptop with Julia 1.13.4 its start and the first model of the case took 56 to 84 s and the first power flow 40 to 47 s; later ones take under 1 s. The first use of each Julia function compiles it. `tensa warm-cache --engine sienna` installs and precompiles the environment once; `tensa serve` never starts it on its own, and until it has run the engine is reported as not available, with the command to run.
 - **Dispatch, unit commitment and the two-stage day need the cost and the active power limits of every generator in service.** A PSS/E `.raw` file carries no costs; `POST /api/sessions/{id}/analyses/fill` or an edit puts them in the case. A case without them is refused with 422 before Julia runs. A branch the case gives no rating has no limit in any of them.
 - **A time-domain or eigenvalue run in Sienna needs a dynamic model on every generator in service.** PowerSimulationsDynamics has none for a generator that is only a power and a voltage. The analysis page says which generators lack a machine and offers a classical one. The `ext_sienna` inverter block gives such a generator a PSID inverter instead.
 - **`flat_start: false` is refused** under Sienna, as every power flow option it does not have; the UI sends it only when the user sets it.
@@ -236,6 +234,4 @@ Dynamic lines and inverters, on Kundur with circuit 7-8-2 tripped at 0.1 s and 7
 - **What a Sienna run can go through** is the study document's `branch_trip`, `branch_close`, `bus_fault`, `gen_trip`, `load_step` and `setpoint`, any number of them in one run, and a `set` of what stands for one of these: `in_service` of a branch, a generator or a load, `p_mw` and `q_mvar` of a load, `r_pu` and `x_pu` of a branch, `angle_deg` of an infinite bus. PowerSimulationsDynamics changes no other parameter during a run and brings no generator back, and a request for either is refused.
 - **A load step** gives the new powers in MW and MVAr at the voltage the load starts from. A load modelled as an impedance then draws them with the square of its voltage.
 - **A setpoint** has a `value` and a `method` (`=`, the default, or `+`, `-`, `*`, `/`), applied to the reference the device holds when the run starts. `p_ref` and `q_ref` are per unit of the system base, `v_ref` per unit of the bus voltage, `omega_ref` per unit. An exciter's reference holds its steady error, so its absolute value is the engine's own and a step (`+`) is what engines can be compared on. A reference that no model of the generator reads is refused by name.
-- **Snapshots and bundles record the engine** that wrote them; another engine's session refuses to restore or import one.
-- **The worker-died message** still says "ANDES operation" for a Sienna worker.
 - **PSID's own docs call the validation of its small-signal results work in progress**; every cross-engine `eig` comparison shows that note.

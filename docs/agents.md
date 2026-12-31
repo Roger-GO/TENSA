@@ -114,13 +114,13 @@ The server tells the client the usual order itself:
 3. `export_case` if the case is wanted as a file, TENSA's own workbook or a format other programs read.
 4. `close_session` when done.
 
-The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run in the engine that holds the case instead. Disturbances for them come from `add_fault`, `add_toggle` or `add_alter`. Each of these tools says which engines have it, and one the session's engine lacks is refused with a message that names those that do ([Engines](engines.md)).
+The tools `run_pflow`, `run_tds`, `run_eig` and `run_dispatch` run one routine and answer with the engine's own result. They take an `engine` and otherwise use the first that has the routine and is installed; the answer names it. Disturbances come from `add_fault`, `add_toggle` or `add_alter`, once for every engine. An engine that lacks a routine is refused with a message that names those that have it ([Engines](engines.md#which-engine-runs)).
 
 No answer is longer than about 40,000 characters. A longer one comes shortened: its `cut` names each place that was, with the full length, and `read_result` reads any of them. The last eight answers are kept.
 
 An assistant can think, or wait for you, longer than the few minutes the server keeps an unused session. The MCP server therefore keeps the sessions it created open for an hour after their last use.
 
-The case can be changed after any of those runs, and the next run is of the changed case. A second time-domain run carries on from the end of the first with its disturbances still there, so `reload_case` with `keep_edits=true` comes before one that is to start at 0 s. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
+The case can be changed after any of those runs, and the next run is of the changed case. A second time-domain run in ANDES carries on from the end of the first with its disturbances still there, so `reload_case` with `keep_edits=true` comes before one that is to start at 0 s. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
 
 A prompt only needs to name the case and the question, for example: "Load `ieee14_full.xlsx`, put a three-phase fault on bus 7 from 1 s to 1.1 s, run 5 seconds, and tell me the lowest generator speed and when it happens."
 
