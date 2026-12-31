@@ -1,17 +1,13 @@
-"""Turn the Sienna JSON documents into TENSA's topology and power flow shapes.
+"""Turn the power flow a Sienna session solves in Julia into the ``PflowResult`` every engine
+answers, and read the rows of a JSON answer of Julia.
 
-The Julia module answers three documents (``topology``, ``report``,
-``pflow``); this module is the pure-Python step from them to the
-``TopologySnapshot`` and ``PflowResult`` the ANDES engine returns, so the API
-and the web client work unchanged whichever engine a session uses. Nothing
-here starts Julia or imports an engine: every function takes plain mappings
-(the parsed JSON) and the key book ``assign_sienna_keys`` filled.
+Nothing here starts Julia: every function takes plain mappings (the parsed JSON) and the book
+of the names the elements have in the System.
 """
 
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -19,14 +15,10 @@ from tensa.core.wrapper.results import (
     GeneratorOutput,
     LineFlow,
     LoadConsumption,
-    ParamValue,
     PflowResult,
     PflowSummary,
-    TopologyEntry,
-    TopologySnapshot,
 )
-from tensa.engines.keys import KeyBook, branch_key
-from tensa.engines.roles import role_of_model
+from tensa.engines.keys import KeyBook
 
 Row = dict[str, Any]
 
@@ -81,422 +73,6 @@ def _key(book: KeyBook, kind: str, idx: Any) -> str | None:
     return book.key_of(kind, idx)
 
 
-def file_ratings(
-    document: Mapping[str, Any] | None, book: KeyBook
-) -> tuple[dict[str, float] | None, int]:
-    """The file's branch ratings of a corrections document, keyed by branch key.
-
-    Each ``"ratings"`` row, ``[from, to, ckt, rate_mva]``, is keyed by
-    ``branch_key(from, to, ckt)``, the key the book gives that record's
-    branch. The answer is the mapping and the count of rows whose key the
-    book does not hold (left out of the mapping); a non-zero count is a
-    problem the caller reports. ``(None, 0)`` when the document is ``None``
-    or carries no ``"ratings"`` key (an older document): the caller then
-    keeps what the engine reported.
-    """
-    if document is None or "ratings" not in document:
-        return None, 0
-    rows = document.get("ratings")
-    if not isinstance(rows, list):
-        return None, 0
-    ratings: dict[str, float] = {}
-    unmatched = 0
-    for row in rows:
-        if not isinstance(row, list | tuple) or len(row) < 4:
-            unmatched += 1
-            continue
-        key = branch_key(_int(row[0]), _int(row[1]), _text(row[2]) or "1")
-        if book.entry_of(key) is None:
-            unmatched += 1
-            continue
-        ratings[key] = _float(row[3])
-    return ratings, unmatched
-
-
-def topology_snapshot(
-    topology: Mapping[str, Any],
-    report: Mapping[str, Any],
-    book: KeyBook,
-    ratings: Mapping[str, float] | None = None,
-) -> TopologySnapshot:
-    """The ``TopologySnapshot`` of the Sienna ``topology`` JSON.
-
-    Every entry's ``key`` is ``book.key_of(kind, idx)`` with ``idx`` as the
-    JSON gives it (the branch, generator, load and shunt names, the bus
-    numbers, ``"<generator>/<model>"`` for a dynamic record). ``report`` is
-    unused for now: the snapshot's ``events`` stay empty and the report's
-    messages go to the session log through ``report_messages``.
-
-    With ``ratings`` given (``file_ratings`` of the case's corrections
-    document), a branch's ``rate_a`` is the file's rating for its key (0.0
-    where the file gives none), whatever ``rate_mva`` the JSON holds: where
-    the file gives no rating PowerSystems invents one from the branch's
-    impedance and voltage. A branch whose key is not in ``ratings`` keeps the
-    JSON's value. With ``ratings`` ``None`` the JSON's value is used.
-    """
-    del report  # the snapshot carries no part of the report yet
-    base_mva = _float(topology.get("base_mva"), 100.0)
-    freq_value = topology.get("freq_hz")
-    freq_hz = _float(freq_value) if freq_value is not None else None
-
-    bus_vn: dict[int, float] = {}
-    buses: list[TopologyEntry] = []
-    buses_without_vn: list[int | str] = []
-    for row in _rows(topology, "buses"):
-        number = _int(row["number"])
-        vn_kv = _float(row.get("vn_kv"))
-        bus_vn[number] = vn_kv
-        if vn_kv == 0.0:
-            buses_without_vn.append(number)
-        buses.append(
-            TopologyEntry(
-                idx=number,
-                name=_text(row.get("name")),
-                kind="Bus",
-                params={"Vn": vn_kv},
-                key=_key(book, "Bus", number),
-            )
-        )
-
-    lines: list[TopologyEntry] = []
-    transformers: list[TopologyEntry] = []
-    for row in _rows(topology, "branches"):
-        name = _text(row.get("name"))
-        key = _key(book, "Line", name)
-        if ratings is not None and key is not None and key in ratings:
-            rate_a = ratings[key]
-        else:
-            rate = row.get("rate_mva")
-            rate_a = _float(rate) if rate is not None else 0.0
-        params: dict[str, ParamValue] = {
-            "bus1": _int(row["from"]),
-            "bus2": _int(row["to"]),
-            "r": _float(row.get("r_pu")),
-            "x": _float(row.get("x_pu")),
-            "b": _float(row.get("b_pu")),
-            "tap": _float(row.get("tap"), 1.0),
-            "phi": _float(row.get("shift_rad")),
-            "rate_a": rate_a,
-            "u": 1 if row.get("available", True) else 0,
-        }
-        entry = TopologyEntry(
-            idx=name,
-            name=name,
-            kind="Line",
-            params=params,
-            key=key,
-        )
-        if row.get("kind") == "transformer":
-            transformers.append(entry)
-        else:
-            lines.append(entry)
-
-    generators: list[TopologyEntry] = []
-    for row in _rows(topology, "generators"):
-        name = _text(row.get("name"))
-        bus = _int(row["bus"])
-        kind = _text(row.get("kind")) or "PV"
-        params = {
-            "bus": bus,
-            "Sn": _float(row.get("mbase_mva")),
-            "Vn": bus_vn.get(bus, 0.0),
-            "p0": _float(row.get("p_mw")) / base_mva,
-            "v0": _float(row.get("v_set_pu")),
-            "qmax": _float(row.get("q_max_mvar")) / base_mva,
-            "qmin": _float(row.get("q_min_mvar")) / base_mva,
-            "u": 1 if row.get("available", True) else 0,
-        }
-        generators.append(
-            TopologyEntry(
-                idx=name,
-                name=name,
-                kind=kind,
-                params=params,
-                key=_key(book, kind, name),
-            )
-        )
-
-    dynamics = _rows(topology, "dynamics")
-    machine_idx_of: dict[str, str] = {}
-    # The first exciter of each unit, read before the controllers are listed
-    # so a stabiliser names its exciter whichever comes first in the JSON.
-    exciter_idx_of: dict[str, str] = {}
-    for row in dynamics:
-        model = _text(row.get("model"))
-        generator = _text(row.get("generator"))
-        if role_of_model(model) == "exciter":
-            exciter_idx_of.setdefault(generator, f"{generator}/{model}")
-    for row in dynamics:
-        if role_of_model(_text(row.get("model"))) != "machine":
-            continue
-        generator = _text(row.get("generator"))
-        model = _text(row.get("model"))
-        idx = f"{generator}/{model}"
-        machine_idx_of.setdefault(generator, idx)
-        generators.append(
-            TopologyEntry(
-                idx=idx,
-                name=idx,
-                kind=model,
-                params={"bus": _int(row["bus"]), "gen": generator},
-                key=_key(book, model, idx),
-            )
-        )
-
-    loads: list[TopologyEntry] = []
-    for row in _rows(topology, "loads"):
-        name = _text(row.get("name"))
-        bus = _int(row["bus"])
-        params = {
-            "bus": bus,
-            "Vn": bus_vn.get(bus, 0.0),
-            "p0": _float(row.get("p_mw")) / base_mva,
-            "q0": _float(row.get("q_mvar")) / base_mva,
-            "u": 1 if row.get("available", True) else 0,
-        }
-        loads.append(
-            TopologyEntry(
-                idx=name,
-                name=name,
-                kind="PQ",
-                params=params,
-                key=_key(book, "PQ", name),
-            )
-        )
-
-    shunts: list[TopologyEntry] = []
-    for row in _rows(topology, "shunts"):
-        name = _text(row.get("name"))
-        bus = _int(row["bus"])
-        params = {
-            "bus": bus,
-            "Vn": bus_vn.get(bus, 0.0),
-            "g": _float(row.get("g_mw")) / base_mva,
-            "b": _float(row.get("b_mvar")) / base_mva,
-            "u": 1 if row.get("available", True) else 0,
-        }
-        shunts.append(
-            TopologyEntry(
-                idx=name,
-                name=name,
-                kind="Shunt",
-                params=params,
-                key=_key(book, "Shunt", name),
-            )
-        )
-
-    controllers: list[TopologyEntry] = []
-    for row in dynamics:
-        model = _text(row.get("model"))
-        role = role_of_model(model)
-        if role == "machine":
-            continue
-        generator = _text(row.get("generator"))
-        idx = f"{generator}/{model}"
-        machine_idx = machine_idx_of.get(generator)
-        exciter_idx = exciter_idx_of.get(generator)
-        controller_params: dict[str, ParamValue]
-        if role in ("exciter", "governor") and machine_idx is not None:
-            controller_params = {"syn": machine_idx}
-        elif role == "pss" and exciter_idx is not None:
-            controller_params = {"avr": exciter_idx}
-        else:
-            controller_params = {"gen": generator}
-        controllers.append(
-            TopologyEntry(
-                idx=idx,
-                name=idx,
-                kind=model,
-                params=controller_params,
-                key=_key(book, model, idx),
-            )
-        )
-
-    return TopologySnapshot(
-        state="pre-setup",
-        buses=buses,
-        lines=lines,
-        transformers=transformers,
-        generators=generators,
-        loads=loads,
-        shunts=shunts,
-        controllers=controllers,
-        freq_hz=freq_hz,
-        base_mva=base_mva,
-        buses_without_vn=buses_without_vn,
-        events=[],
-        undo=None,
-        redo=None,
-        has_dynamics=len(dynamics) > 0,
-    )
-
-
-def _g6(value: Any) -> str:
-    """A number with ``:g`` formatting at 6 significant digits."""
-    try:
-        return f"{float(value):.6g}"
-    except (TypeError, ValueError):
-        return _text(value)
-
-
-_DIGITS = re.compile(r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
-
-# Notes PowerSystems logs at warning level (the Julia module keeps no lower
-# level) on every read, whatever the file holds, so they say nothing about the
-# case: the PSS/E parser announces its substation step and says it never reads
-# storage data (the identity reader's block count is where a block the engine
-# skipped is reported, section 13 of the specification), and every reader says
-# when the file has no substation data, from which PowerSystems takes only the
-# buses' map coordinates. Each pattern is matched against the whole text of a
-# note; a note that matches is not passed on to the user.
-_PARSER_CHATTER: tuple[re.Pattern[str], ...] = (
-    re.compile(r"Parsing PSS\(R\)E Substation data into a PowerModels Dict\.\.\."),
-    re.compile(r"This PSS\(R\)E parser currently doesn't support Storage data parsing\.\.\."),
-    re.compile(r"No substation data found"),
-)
-
-# PowerSystems writes the whole PowerModels record of a transformer it cannot
-# classify into its note (``... from the COD1 field for Dict{String, Any}(...)``),
-# hundreds of characters a user cannot read; the note is kept and the record
-# cut off.
-_RECORD_DUMP = re.compile(r" for Dict\{.*$", re.DOTALL)
-
-# The note PowerSystems logs when it moves a ratio onto its tap-step grid. Where
-# the adapter put the file's ratio back (an ``applied`` tap entry with the same
-# two numbers), the note describes a System the user does not have and is not
-# passed on; the ``applied`` line says what happened.
-_TAP_STEP = re.compile(
-    r"winding tap setting is not on a step; (?P<file>\S+) set to (?P<read>\S+)$"
-)
-
-
-def _note_shape(text: str) -> str:
-    """``text`` with every run of digits (sign, point, exponent) as ``#``."""
-    return _DIGITS.sub("#", text)
-
-
-def _is_chatter(text: str) -> bool:
-    """Whether a note is parser chatter (``_PARSER_CHATTER``)."""
-    return any(pattern.fullmatch(text) for pattern in _PARSER_CHATTER)
-
-
-def _undone_by(text: str, taps: list[tuple[float, float]]) -> bool:
-    """Whether a note of a ratio moved onto its tap grid is one that an
-    ``applied`` tap entry, ``(from, to)``, put back."""
-    found = _TAP_STEP.search(text)
-    if found is None:
-        return False
-    try:
-        file_ratio = float(found["file"])
-        read_ratio = float(found["read"])
-    except ValueError:
-        return False
-    return any(
-        math.isclose(file_ratio, to, rel_tol=1e-9, abs_tol=1e-12)
-        and math.isclose(read_ratio, read, rel_tol=1e-9, abs_tol=1e-12)
-        for read, to in taps
-    )
-
-
-def report_messages(report: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """What the Sienna ``report`` JSON sends to the session's message log.
-
-    One warning per ``unsupported`` record, one info line per ``applied``
-    entry, then the notes with runs of the same text (once every number is
-    replaced by ``#``) collapsed to their first, followed by ``" (and N more
-    like it)"`` when there were more. A note of level ``"warning"`` or
-    ``"error"`` is a warning, any other an info line. Three kinds of note are
-    not passed on, because they would tell the user nothing or something
-    untrue: parser chatter (``_PARSER_CHATTER``), a note whose text is the
-    reason of an ``unsupported`` record (the record's own warning says it),
-    and a note of a ratio moved onto its tap grid that an ``applied`` entry
-    put back. A note carrying a dump of a PowerModels record keeps its words
-    and loses the dump.
-    """
-    messages: list[tuple[str, str]] = []
-    for row in _rows(report, "unsupported"):
-        messages.append(
-            (
-                "warning",
-                f"Sienna: {_text(row.get('model'))} at bus {_text(row.get('bus'))}, "
-                f"id {_text(row.get('id'))}, is not in the System: "
-                f"{_text(row.get('reason'))}",
-            )
-        )
-    for row in _rows(report, "applied"):
-        kind = _text(row.get("kind"))
-        to_text = _g6(row.get("to"))
-        from_text = _g6(row.get("from"))
-        if kind == "setpoint":
-            messages.append(
-                (
-                    "info",
-                    f"Sienna: the voltage setpoint at bus {_text(row.get('bus'))} "
-                    f"is the file's {to_text}, where PowerSystems read {from_text}",
-                )
-            )
-        elif kind == "tap":
-            messages.append(
-                (
-                    "info",
-                    f"Sienna: the ratio of {_text(row.get('branch'))} is the "
-                    f"file's {to_text}, where PowerSystems read {from_text}",
-                )
-            )
-        elif kind == "charging":
-            messages.append(
-                (
-                    "info",
-                    f"Sienna: the line charging of {_text(row.get('branch'))} is "
-                    f"the file's {to_text}, where PowerSystems kept {from_text}",
-                )
-            )
-        elif kind == "phase_shift":
-            shift_deg = _g6(math.degrees(_float(row.get("shift_rad"))))
-            messages.append(
-                (
-                    "info",
-                    f"Sienna: the branch {_text(row.get('from_bus'))}-"
-                    f"{_text(row.get('to_bus'))} has a ratio of 0 and a phase shift of "
-                    f"{shift_deg} deg in the file, which MATPOWER reads as a phase "
-                    f"shifter of ratio 1; it is held as one",
-                )
-            )
-        elif kind == "bustype":
-            messages.append(
-                (
-                    "info",
-                    f"Sienna: bus {_text(row.get('bus'))} is type PV in the file with "
-                    f"no generator in service, and is solved as a PQ bus",
-                )
-            )
-    reported = {_text(row.get("reason")) for row in _rows(report, "unsupported")}
-    taps = [
-        (_float(row.get("from"), math.nan), _float(row.get("to"), math.nan))
-        for row in _rows(report, "applied")
-        if _text(row.get("kind")) == "tap"
-    ]
-    collapsed: dict[str, tuple[str, str, int]] = {}
-    order: list[str] = []
-    for row in _rows(report, "notes"):
-        text = _RECORD_DUMP.sub("", _text(row.get("text")))
-        if _is_chatter(text) or text in reported or _undone_by(text, taps):
-            continue
-        level = _text(row.get("level"))
-        shape = _note_shape(text)
-        if shape not in collapsed:
-            order.append(shape)
-            collapsed[shape] = (level, text, 0)
-        stored_level, stored_text, count = collapsed[shape]
-        collapsed[shape] = (stored_level, stored_text, count + 1)
-    for shape in order:
-        level, text, count = collapsed[shape]
-        if count > 1:
-            text = f"{text} (and {count - 1} more like it)"
-        messages.append(("warning" if level in ("warning", "error") else "info", text))
-    return messages
-
-
 def pflow_result(
     pflow: Mapping[str, Any],
     topology: Mapping[str, Any],
@@ -508,10 +84,10 @@ def pflow_result(
     A run that did not converge has every map empty, ``summary`` ``None`` and
     ``keys`` ``{}``. The maps are keyed as the ANDES result keys them: a bus
     by its number, a branch, generator or load by its name (its idx), with
-    ``keys`` going from that idx to the element's key.
+    ``keys`` going from that idx to the element's key. A bus that is off has no
+    voltage and is not among them.
 
-    With ``ratings`` given (``file_ratings`` of the case's corrections
-    document), a branch's ``rate_a`` is the file's rating for its key,
+    With ``ratings`` given, a branch's ``rate_a`` is the rating of the case for its key,
     ``None`` when that is 0, and ``loading_pct`` is computed from it, as the
     ANDES result has them; a branch whose key is not in ``ratings`` keeps the
     JSON's ``rate_mva``. With ``ratings`` ``None`` the JSON's value is used.
@@ -537,8 +113,11 @@ def pflow_result(
     bus_voltages: dict[int | str, float] = {}
     bus_angles: dict[int | str, float] = {}
     bus_keys: dict[str, str] = {}
+    off = {_int(row["number"]) for row in _rows(topology, "buses") if row.get("available") is False}
     for row in _rows(pflow, "buses"):
         number = _int(row["number"])
+        if number in off:
+            continue
         bus_voltages[number] = _float(row.get("v_pu"))
         bus_angles[number] = _float(row.get("angle_rad"))
         key = book.key_of("Bus", number)

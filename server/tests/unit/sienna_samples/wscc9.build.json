@@ -1,0 +1,154 @@
+{
+ "names": [
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 1,
+   "key": "bus:1"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 2,
+   "key": "bus:2"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 3,
+   "key": "bus:3"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 4,
+   "key": "bus:4"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 5,
+   "key": "bus:5"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 6,
+   "key": "bus:6"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 7,
+   "key": "bus:7"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 8,
+   "key": "bus:8"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 9,
+   "key": "bus:9"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 5-Bus 4-i_1",
+   "key": "branch:5-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 6-Bus 4-i_1",
+   "key": "branch:6-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 7-Bus 5-i_1",
+   "key": "branch:7-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 9-Bus 6-i_1",
+   "key": "branch:9-6-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 7-Bus 8-i_1",
+   "key": "branch:7-8-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 8-Bus 9-i_1",
+   "key": "branch:8-9-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "Bus 4-Bus1-i_1",
+   "key": "branch:4-1-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "Bus 2-Bus 7-i_1",
+   "key": "branch:2-7-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "Bus 9-Bus 3-i_1",
+   "key": "branch:9-3-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load51",
+   "key": "load:5-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load61",
+   "key": "load:6-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load81",
+   "key": "load:8-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "Slack",
+   "idx": "generator-1-1",
+   "key": "gen:1-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-2-1",
+   "key": "gen:2-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-3-1",
+   "key": "gen:3-1"
+  }
+ ],
+ "notes": [],
+ "dynamics_notes": [],
+ "left_out": {
+  "area:1": "PowerSystems has no model Area"
+ },
+ "unsupported": []
+}

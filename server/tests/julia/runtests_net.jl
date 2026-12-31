@@ -81,11 +81,7 @@ end
 
 function three_bus_session()
     sys = three_bus_system()
-    return TensaSienna.Session(
-        sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
-        String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-        mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
-    )
+    return TensaSienna.Session(sys, mktempdir())
 end
 
 function read_matrix(file, rows, cols)
@@ -229,11 +225,7 @@ end
             arc = arc, r = 0.0, x = 0.1, primary_shunt = 0.0im, tap = 1.0, α = 0.5,
             rating = 1.0, base_power = 100.0,
         ))
-        shifted = TensaSienna.Session(
-            sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
-            String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-            mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
-        )
+        shifted = TensaSienna.Session(sys, mktempdir())
         for kind in ("ptdf", "lodf")
             file = joinpath(dir, "shifted-$(kind).bin")
             TensaSiennaNet.network_matrix_json(shifted; kind = kind, file = file)
@@ -250,11 +242,7 @@ end
                 reactive_power_flow = 0.0, arc = PSY.get_arc(first_one), beside(r)...,
                 b = (from = 0.0, to = 0.0), rating = 0.0, angle_limits = (min = -1.0, max = 1.0),
             ))
-            two = TensaSienna.Session(
-                twice, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
-                String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-                mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
-            )
+            two = TensaSienna.Session(twice, mktempdir())
             file = joinpath(dir, "twice.bin")
             TensaSiennaNet.network_matrix_json(two; kind = "ptdf", file = file)
             read_matrix(file, 3, 3)

@@ -4,7 +4,6 @@ path refusal, and that the bridge is called on the thread that called
 
 from __future__ import annotations
 
-import json
 import threading
 from pathlib import Path
 from typing import Any
@@ -17,50 +16,19 @@ from tensa.core.wrapper import Wrapper
 from tensa.engines.ops import ENGINE_OPS
 from tensa.engines.sienna.runtime import _HANDLERS, sienna_runtime
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge
 
-_SAMPLES = Path(__file__).parent / "sienna_samples"
 
-
-class FakeBridge:
-    """Answers the recorded JSON for a case name and records the thread each
-    call ran on."""
+class FakeBridge(StandInBridge):
+    """The stand-in, which also records the thread each call ran on."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.threads: list[threading.Thread] = []
-        self._started = False
 
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
-
-    def _note(self) -> None:
+    def _note(self, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
         self.threads.append(threading.current_thread())
-
-    def _sample(self, name: str, kind: str) -> dict[str, Any]:
-        return json.loads((_SAMPLES / f"{name}.{kind}.json").read_text("utf-8"))
-
-    def load_case(self, raw: Path, dyr: Any, scratch: Path, v_setpoints: Any, corrections: Any) -> Any:
-        self._note()
-        name = f"{raw.stem}_dyr" if dyr is not None else raw.stem
-        return {"case": name}
-
-    def report(self, session: Any) -> dict[str, Any]:
-        self._note()
-        return self._sample(session["case"], "report")
-
-    def topology(self, session: Any) -> dict[str, Any]:
-        self._note()
-        return self._sample(session["case"], "topology")
-
-    def pflow(self, session: Any, **options: Any) -> dict[str, Any]:
-        self._note()
-        return self._sample(session["case"], "pflow")
-
-    def versions(self) -> dict[str, Any]:
-        return {}
+        super()._note(name, args, kwargs)
 
 
 def _andes_cases_dir() -> Path:
@@ -116,6 +84,15 @@ def test_the_handler_table_is_exactly_the_literal_set() -> None:
         "run_uc",
         "run_sim",
         "run_routine",
+        "create_blank",
+        "fill_values",
+        "save_case",
+        "save_snapshot",
+        "restore_snapshot",
+        "list_snapshots",
+        "delete_snapshot",
+        "export_bundle",
+        "import_bundle",
     }
     assert set(_HANDLERS) | {"run_tds"} == ENGINE_OPS["sienna"]
 

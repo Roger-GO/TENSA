@@ -24,6 +24,14 @@ from tensa.engines.registry import engine_unavailable_reason
 _ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides")
 
 
+#: The files a session opens and saves, which are those of TENSA's own case and the same on
+#: every engine.
+_HOME_FORMATS = {
+    "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
+    "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
+}
+
+
 def engine_capabilities(name: str) -> dict[str, Any]:
     """The capability block of one engine. An unknown name raises ``ValueError``."""
     reason = engine_unavailable_reason(name)
@@ -85,7 +93,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "unavailable_reason": None,
             "slow_start": True,
             "versions": sienna_versions(),
-            "formats": {"read": ["psse-raw", "psse-dyr", "matpower"], "write": []},
+            "formats": _HOME_FORMATS,
             "routines": ["matrices", "pflow", "eig", "tds", "dispatch", "uc", "sim"],
             "routine_options": {
                 "pflow": {
@@ -134,19 +142,9 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                         },
                     },
                 },
-                "edit": {
-                    "fields": {
-                        "load": ["p_mw", "q_mvar", "in_service"],
-                        "generator": ["p_mw", "v_set_pu", "in_service"],
-                        "branch": ["in_service"],
-                        "shunt": ["g_mw", "b_mvar", "in_service"],
-                    },
-                    "addable": ["load", "shunt"],
-                },
             },
             "ops": sorted(ENGINE_OPS[name]),
             "models": models_map(name),
-            # Edits the fields and adds the kinds ``routine_options.edit`` lists.
             "editing": True,
         }
     return {
@@ -155,10 +153,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         "available": True,
         "unavailable_reason": None,
         "versions": {"andes": importlib.metadata.version("andes")},
-        "formats": {
-            "read": ["tensa", "xlsx", "json", "psse-raw", "psse-dyr", "matpower"],
-            "write": ["tensa", "xlsx", "json", "psse-raw", "matpower"],
-        },
+        "formats": _HOME_FORMATS,
         "routines": ["pflow", "tds", "eig", "cpf", "se"],
         "routine_options": {
             "pflow": {

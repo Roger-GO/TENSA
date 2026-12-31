@@ -131,22 +131,6 @@ class SiennaExtSpec(BaseModel):
     )
 
 
-def _branch_address(key: str) -> tuple[int, int, str]:
-    """The ``(from, to, ckt)`` of a branch key, split from the left as
-    ``_add_handle`` in ``state.py`` splits an add's key."""
-    rest = key.partition(":")[2]
-    first, _, rest2 = rest.partition("-")
-    second, _, ckt = rest2.partition("-")
-    return int(first), int(second), ckt
-
-
-def _generator_address(key: str) -> tuple[int, str]:
-    """The ``(bus, id)`` of a generator key."""
-    rest = key.partition(":")[2]
-    bus, _, ordinal = rest.partition("-")
-    return int(bus), ordinal
-
-
 def _topology_branch(topology: dict[str, Any], name: Any) -> dict[str, Any] | None:
     """The topology's branch row whose Julia name is ``name``, as
     ``convert.py``'s ``_key(book, "Line", name)`` joins them."""
@@ -211,7 +195,9 @@ def validate_ext(spec: SiennaExtSpec, book: KeyBook, topology: dict[str, Any]) -
                 )
 
 
-def ext_to_json(spec: SiennaExtSpec, book: KeyBook) -> dict[str, Any]:
+def ext_to_json(
+    spec: SiennaExtSpec, book: KeyBook, topology: dict[str, Any]
+) -> dict[str, Any]:
     """The JSON document the Julia side reads.
 
     ``{"dynamic_branches": [{"from": 7, "to": 8, "ckt": "1"}, ...],
@@ -219,15 +205,30 @@ def ext_to_json(spec: SiennaExtSpec, book: KeyBook) -> dict[str, Any]:
 
     Addresses, not keys: the Julia module finds components by bus numbers and
     ids, as ``_check_disturbances`` does for ``branch_trip`` (``from``,
-    ``to``, ``ckt``) and ``gen_trip`` (``bus``, ``id``). The key has already
-    been validated; the address is parsed from it.
+    ``to``, ``ckt``) and ``gen_trip`` (``bus``, ``id``). They are those of the
+    row the element has in ``topology``; ``validate_ext`` has found each key in ``book``.
     """
+
+    def row_of(find: Any, key: str) -> dict[str, Any]:
+        entry = book.entry_of(key)
+        row = find(topology, entry.idx) if entry is not None else None
+        if row is None:
+            raise TdsRequestError(f"ext.sienna: {key} is not in the System of the case")
+        found: dict[str, Any] = row
+        return found
+
     branches = []
     for branch in spec.dynamic_branches:
-        from_bus, to_bus, ckt = _branch_address(branch.target)
-        branches.append({"from": from_bus, "to": to_bus, "ckt": ckt})
+        row = row_of(_topology_branch, branch.target)
+        branches.append({"from": int(row["from"]), "to": int(row["to"]), "ckt": str(row["ckt"])})
     inverters = []
     for inverter in spec.inverters:
-        bus, ordinal = _generator_address(inverter.target)
-        inverters.append({"bus": bus, "id": ordinal, "parameter_set": inverter.parameter_set})
+        row = row_of(_topology_generator, inverter.target)
+        inverters.append(
+            {
+                "bus": int(row["bus"]),
+                "id": str(row["id"]),
+                "parameter_set": inverter.parameter_set,
+            }
+        )
     return {"dynamic_branches": branches, "inverters": inverters}

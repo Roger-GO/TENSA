@@ -136,11 +136,7 @@ end
 
 function three_bus_session()
     sys = three_bus_system()
-    return TensaSienna.Session(
-        sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
-        String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-        mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
-    )
+    return TensaSienna.Session(sys, mktempdir())
 end
 
 @testset "TensaSiennaNet dc_pflow_json" begin
@@ -237,11 +233,7 @@ end
         PSY.add_component!(sys, PSY.FixedAdmittance(;
             name = "3-1", available = true, bus = bus3, Y = 0.3 + 0.5im,
         ))
-        shifted = TensaSienna.Session(
-            sys, "built", nothing, Dict{String, Any}[], Dict{String, Any}[],
-            String[], Int[], Dict{String, Any}[], Dict{String, Any}[],
-            mktempdir(), false, Dict{Int, Tuple{Float64, Float64}}(),
-        )
+        shifted = TensaSienna.Session(sys, mktempdir())
         t2, t3 = [20.0 -10.0; -10.0 18.0] \ [0.5, -2.6]
         expected = Dict(
             "1-2-i_1" => -1000.0 * t2, "2-3-i_1" => 1000.0 * (t2 - t3),

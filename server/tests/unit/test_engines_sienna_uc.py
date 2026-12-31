@@ -9,9 +9,8 @@ from typing import Any
 
 import pytest
 
-from tensa.core.errors import SiennaError
+from tensa.core.errors import ElementValidationError, SiennaError
 from tensa.engines.keys import KeyBook, KeyEntry
-from tensa.engines.sienna.dispatch import DispatchRequestError
 from tensa.engines.sienna.state import SiennaState
 from tensa.engines.sienna.uc import (
     UcRequestError,
@@ -20,11 +19,12 @@ from tensa.engines.sienna.uc import (
     check_uc_request,
     uc_result,
 )
+from tests._sienna import StandInBridge, document_of, open_session, with_cost
 
 pytestmark = pytest.mark.unit
 
 # The hand-worked optimum of the Julia test, as the recorded payload:
-# generator A (gen-1) 10 $/MWh, PMIN 50, start-up 500 $; generator B (gen-2)
+# generator A (generator-1-1) 10 $/MWh, PMIN 50, start-up 500 $; generator B (generator-2-1)
 # 30 $/MWh; load 40, 120, 150, 40 MW. A on in hours 2 and 3, one start-up:
 # energy 10*270 + 30*80 = 5100 $, start-up 500 $, fixed 0 $, total 5600 $.
 def _payload() -> dict[str, Any]:
@@ -46,7 +46,7 @@ def _payload() -> dict[str, Any]:
         "total_load_mw": [40.0, 120.0, 150.0, 40.0],
         "generators": [
             {
-                "name": "gen-1",
+                "name": "generator-1-1",
                 "bus": 1,
                 "id": "1",
                 "on": [False, True, True, False],
@@ -57,7 +57,7 @@ def _payload() -> dict[str, Any]:
                 "fixed": 0.0,
             },
             {
-                "name": "gen-2",
+                "name": "generator-2-1",
                 "bus": 2,
                 "id": "1",
                 "on": [True, False, False, True],
@@ -77,8 +77,8 @@ def _payload() -> dict[str, Any]:
 
 def _book() -> KeyBook:
     book = KeyBook()
-    book.assign(KeyEntry("gen:1-1", "generator", "PV", "gen-1", "file"))
-    book.assign(KeyEntry("gen:2-1", "generator", "PV", "gen-2", "file"))
+    book.assign(KeyEntry("gen:1-1", "generator", "PV", "generator-1-1", "file"))
+    book.assign(KeyEntry("gen:2-1", "generator", "PV", "generator-2-1", "file"))
     return book
 
 
@@ -149,7 +149,7 @@ def test_overrides_keyed_to_names() -> None:
     named = check_uc_overrides(
         {"gen:1-1": {"startup_cost": 100.0, "min_up_h": 2.0}}, _book()
     )
-    assert named == {"gen-1": {"startup_cost": 100.0, "min_up_h": 2.0}}
+    assert named == {"generator-1-1": {"startup_cost": 100.0, "min_up_h": 2.0}}
 
 
 def test_overrides_value_shapes() -> None:
@@ -159,57 +159,27 @@ def test_overrides_value_shapes() -> None:
         check_uc_overrides({"gen:1-1": {"startup_cost": -1.0}}, _book())
 
 
-class FakeBridge:
+class FakeBridge(StandInBridge):
     """A bridge with a recorded uc payload; records its calls."""
 
-    def __init__(
-        self,
-        payload: dict[str, Any] | None = None,
-        error: Exception | None = None,
-    ) -> None:
-        self.payload = payload if payload is not None else _payload()
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__()
         self.error = error
-        self.calls: list[tuple[Any, ...]] = []
-        self._started = False
+        self.asked: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
 
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
-
-    def uc(
-        self,
-        session: Any,
-        network_model: str,
-        horizon_h: int,
-        resolution_min: int,
-        series: list[float],
-        overrides: dict[str, dict[str, Any]],
-        ops: list[dict[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        self.calls.append(
-            (session, network_model, horizon_h, resolution_min, series, overrides, ops)
-        )
+    def uc(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        self.asked.append((args, kwargs))
         if self.error is not None:
             raise self.error
-        return self.payload
+        return _payload()
 
 
 def _loaded_state(workspace: Path, bridge: FakeBridge) -> SiennaState:
-    state = SiennaState(str(workspace), "b" * 32, 1234, bridge=bridge)
-    state._session = {"case": "uc_case"}  # noqa: SLF001
-    state._case_path = Path("case.m")  # noqa: SLF001
-    state._topology_json = {"base_mva": 100.0}  # noqa: SLF001
-    state._key_book = _book()  # noqa: SLF001
-    state._document = {  # noqa: SLF001
-        "generator_ops": [
-            {"bus": 1, "gen_id": "1", "startup_usd": 500.0},
-            {"bus": 2, "gen_id": "1", "startup_usd": 0.0},
-        ]
-    }
-    return state
+    case = document_of(
+        "ref pv", [(1, 2)], [(1, with_cost(10.0, startup_usd=500.0)), (2, with_cost(30.0))],
+        [(2, {"p_mw": 150.0})],
+    )
+    return open_session(workspace, case, bridge)
 
 
 def test_run_uc_calls_the_bridge(tmp_path: Path) -> None:
@@ -223,35 +193,20 @@ def test_run_uc_calls_the_bridge(tmp_path: Path) -> None:
         {"gen:1-1": {"startup_cost": 100.0}},
     )
     assert isinstance(result, UcResult)
-    session, network_model, horizon_h, resolution_min, series, overrides, ops = (
-        bridge.calls[0]
-    )
-    assert session is state._session  # noqa: SLF001
-    assert network_model == "copper_plate"
-    assert horizon_h == 4
-    assert resolution_min == 60
-    assert series == [0.5, 0.7, 1.0, 0.6]
-    assert overrides == {"gen-1": {"startup_cost": 100.0}}
-    # The case facts' startup_usd rows go to Julia, which sets them on the
-    # copy because PowerSystems does not read the STARTUP column.
-    assert ops == [
-        {"bus": 1, "gen_id": "1", "startup_usd": 500.0},
-        {"bus": 2, "gen_id": "1", "startup_usd": 0.0},
-    ]
-    assert result.generators["gen-1"].on == [False, True, True, False]
+    named = {"generator-1-1": {"startup_cost": 100.0}}
+    given = (state._system(), "copper_plate", 4, 60, [0.5, 0.7, 1.0, 0.6], named)  # noqa: SLF001
+    assert bridge.asked == [(given, {})]
+    # The answer goes by the ids of the case, and not by the names in the System.
+    assert result.generators["Slack_1"].on == [False, True, True, False]
+    assert result.keys == {"generator": {"Slack_1": "gen:1-1", "PV_1": "gen:2-1"}}
 
 
-def test_run_uc_refuses_a_raw_case(tmp_path: Path) -> None:
+def test_run_uc_refuses_a_case_without_costs(tmp_path: Path) -> None:
     bridge = FakeBridge()
-    state = _loaded_state(tmp_path, bridge)
-    state._case_path = tmp_path / "kundur.raw"  # noqa: SLF001
-    with pytest.raises(DispatchRequestError) as excinfo:
-        state.run_uc("copper_plate", 4, 60, [0.5, 0.7, 1.0, 0.6])
-    assert str(excinfo.value).startswith(
-        "the case has no generator cost data; economic dispatch needs "
-        "gencost records, which a PSS/E .raw case does not carry"
-    )
-    assert bridge.calls == []
+    case = document_of("ref pv", [(1, 2)], [(1, with_cost()), (2, {})], [(2, {"p_mw": 1.0})])
+    with pytest.raises(ElementValidationError, match="gen:2-1"):
+        open_session(tmp_path, case, bridge).run_uc("copper_plate", 4, 60, [0.5, 0.7, 1.0, 0.6])
+    assert bridge.asked == []
 
 
 def test_run_uc_refuses_before_julia(tmp_path: Path) -> None:
@@ -266,7 +221,7 @@ def test_run_uc_refuses_before_julia(tmp_path: Path) -> None:
 
 def test_uc_result_keys() -> None:
     result = uc_result(_payload(), _book())
-    assert result.keys == {"generator": {"gen-1": "gen:1-1", "gen-2": "gen:2-1"}}
+    assert result.keys == {"generator": {"generator-1-1": "gen:1-1", "generator-2-1": "gen:2-1"}}
     assert result.cost.total == pytest.approx(
         result.cost.energy + result.cost.startup + result.cost.shutdown + result.cost.fixed
     )
@@ -277,7 +232,7 @@ def test_uc_result_has_the_shut_down_cost() -> None:
     payload["cost"].update(shutdown=200.0, total=5800.0)
     payload["generators"][0]["shutdown"] = 200.0
     result = uc_result(payload, _book())
-    assert (result.cost.shutdown, result.generators["gen-1"].shutdown) == (200.0, 200.0)
+    assert (result.cost.shutdown, result.generators["generator-1-1"].shutdown) == (200.0, 200.0)
 
 
 def test_uc_result_notes_flattened() -> None:

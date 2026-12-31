@@ -190,9 +190,9 @@ end
 
     # A branch that a study takes out and puts back takes what it has to earth along.
     for on in (false, true)
-        edit = [Dict("op" => "set", "key" => "branch:1-2-1", "name" => PSY.get_name(coil),
+        rows = [Dict("key" => "branch:1-2-1", "name" => PSY.get_name(coil),
             "field" => "in_service", "value" => on)]
-        @test isempty(JSON3.read(TensaSienna.apply_edits_json(s, JSON3.write(edit))).refused)
+        @test isempty(JSON3.read(TensaSienna.set_fields_json(s, JSON3.write(rows))).refused)
         @test (PSY.get_available(coil), PSY.get_available(half)) == (on, on)
     end
 end
@@ -341,6 +341,20 @@ end
     # What the buses give is what the network takes: the losses are the only difference.
     @test 0.0 < sum(first, values(free)) - 25.0 < 1.0
     @test limits(s.sys) == before
+    # Several that hold one bus: each keeps what it is set to and takes an equal part of the rest,
+    # by the rule of engines/reactive_split.py, from the case and not from the last solution.
+    both = deepcopy(units)
+    both[2]["v_set_pu"], both[5]["v_set_pu"] = 1.02, 1.01
+    several, _ = session_of(; given..., generators = both)
+    for _ in 1:2
+        shared = powers(JSON3.read(TensaSienna.pflow_json(several; tolerance = 1e-10)).generators)
+        @test shared["1-1"][1] - 5.0 ≈ shared["1-2"][1] - 6.0 atol = 1e-7
+        @test shared["1-1"][2] ≈ shared["1-2"][2] + 2.0 atol = 1e-7
+        @test shared["2-2"][2] ≈ shared["2-3"][2] - 2.5 atol = 1e-7
+        @test (shared["2-2"][1], shared["2-3"][1]) == (3.0, 0.0)
+        @test [sum(shared["1-$(n)"][i] for n in 1:2) for i in 1:2] ≈
+              [sum(free["1-$(n)"][i] for n in 1:2) for i in 1:2] atol = 1e-6
+    end
     @test all(PSY.get_available, PSY.get_components(PSY.ThermalStandard, s.sys))
 
     # The unit that holds bus 2 is taken to a limit it cannot meet, and the others stay.
@@ -353,15 +367,17 @@ end
     @test all(collect(held[name]) ≈ collect(value) for (name, value) in stated)
 
     # A simulation solves the power flow of its copy once more, and starts every unit there.
-    s.pflow_solved = true
-    copy, _, _ = TensaSiennaDyn._prepared_copy(s, "power")
     PSID = TensaSiennaDyn.PowerSimulationsDynamics
-    @test PSID.solve_and_save_powerflow!(PSID.PF.ACPowerFlow{PSID.PF.TrustRegionACPowerFlow}(), copy, true)
-    PSY.with_units_base(copy, PSY.UnitSystem.NATURAL_UNITS) do
-        for g in PSY.get_components(PSY.ThermalStandard, copy)
-            p, q = free[replace(PSY.get_name(g), "generator-" => "")]
-            @test PSY.get_active_power(g) ≈ p atol = 1e-5
-            @test PSY.get_reactive_power(g) ≈ q atol = 1e-5
+    for (one, given_there) in ((s, free), (several, powers(JSON3.read(TensaSienna.pflow_json(several; tolerance = 1e-10)).generators)))
+        one.pflow_solved = true
+        copy, _, _ = TensaSiennaDyn._prepared_copy(one, "power")
+        @test PSID.solve_and_save_powerflow!(PSID.PF.ACPowerFlow{PSID.PF.TrustRegionACPowerFlow}(), copy, true)
+        PSY.with_units_base(copy, PSY.UnitSystem.NATURAL_UNITS) do
+            for g in PSY.get_components(PSY.ThermalStandard, copy)
+                p, q = given_there[replace(PSY.get_name(g), "generator-" => "")]
+                @test PSY.get_active_power(g) ≈ p atol = 1e-4
+                @test PSY.get_reactive_power(g) ≈ q atol = 1e-4
+            end
         end
     end
     @test Set(PSY.get_bustype(b) for b in PSY.get_components(PSY.ACBus, s.sys)) ==

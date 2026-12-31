@@ -11,7 +11,6 @@ from tensa.engines.costs import dispatch_cost
 from tensa.engines.loading import loading_pct
 from tensa.engines.routines import Answer
 from tensa.engines.sienna.dispatch import DispatchResult
-from tensa.engines.sienna.edit_log import make_set_field, ops_to_json
 from tensa.engines.sienna.operations import (
     attempt,
     case_document,
@@ -23,20 +22,12 @@ from tensa.engines.sienna.operations import (
 
 
 def _scale_loads(state: Any, document: CaseDocument, factor: float) -> None:
-    edits = [
-        make_set_field(state.keys(), load.key, field, (value or 0.0) * factor)
+    state.set_in_system(
+        (load.key, field, (value or 0.0) * factor)
         for load in document.loads
         if load.in_service
         for field, value in (("p_mw", load.p_mw), ("q_mvar", load.q_mvar))
-    ]
-    if not edits:
-        return
-    answer = state._require_bridge().apply_edits(state._require_session(), ops_to_json(edits))
-    if refused := answer.get("refused"):
-        first = refused[0]
-        raise ElementValidationError(
-            f"the load {first.get('key')} cannot follow the profile: {first.get('reason')}"
-        )
+    )
 
 
 def _loadings(document: CaseDocument, result: DispatchResult) -> dict[str, float]:

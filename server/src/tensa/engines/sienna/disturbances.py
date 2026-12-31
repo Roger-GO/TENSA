@@ -13,8 +13,7 @@ It also holds the islanding check of spec section 4: PSID cannot simulate a
 network that splits, so a branch trip that would island the system is refused
 here, before the run, against the network as it is at that time
 (``walk_switchings``): a branch that was closed again before counts as in. The
-checks are pure functions of the topology JSON and import no Julia and no
-engine.
+checks read the network of the case (``network_rows``) and need no System.
 """
 
 from __future__ import annotations
@@ -27,7 +26,9 @@ from pydantic import ValidationError
 
 from tensa.core.disturbance import BOLTED_FAULT_PU, AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import DisturbanceValidationError
+from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.roles import role_of_model
 from tensa.engines.study_doc import Disturbance, StudyDocError
 
 # What a refusal names as the kinds the engine takes.
@@ -55,33 +56,25 @@ class PendingDisturbance:
     neutral: dict[str, Any]
 
 
-def unit_key_of(book: KeyBook, bus: int, id: str) -> str | None:
-    """The unit key (``gen:<bus>-<id>``) of the generator at ``bus`` with
-    ``id``, or ``None`` when the book holds none.
+def network_rows(document: CaseDocument) -> dict[str, Any]:
+    """The buses and branches of a case as the islanding check reads them.
 
-    A machine entry's key is ``<unit key>/<role>``; the unit key is the part
-    before the ``/``. Static generator entries (``PV``, ``Slack``) hold the
-    unit key itself. The first entry found in assignment order wins, and before
-    all of them the unit whose name in the System says this bus and id, since the
-    key of a document need not.
+    A branch connects while it and the buses at its two ends are in service.
     """
-    for model in ("PV", "Slack"):
-        found = book.key_of(model, f"generator-{bus}-{id}")
-        if found is not None:
-            return found
-    wanted = f"gen:{bus}-{id}"
-    for entry in book.entries():
-        if entry.bucket != "generator" and not (
-            entry.bucket == "dynamic" and entry.key.startswith(wanted + "/")
-        ):
-            continue
-        if entry.bucket == "generator" and entry.key == wanted:
-            return entry.key
-        if entry.bucket == "dynamic":
-            head, separator, _role = entry.key.partition("/")
-            if separator and head == wanted:
-                return head
-    return None
+    live = {bus.number for bus in document.buses if bus.in_service and bus.type != "isolated"}
+    branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
+    return {
+        "buses": [{"number": bus.number} for bus in document.buses],
+        "branches": [
+            {
+                "key": branch.key,
+                "from": branch.from_bus,
+                "to": branch.to_bus,
+                "available": branch.in_service and {branch.from_bus, branch.to_bus} <= live,
+            }
+            for branch in branches
+        ],
+    }
 
 
 def to_pending(
@@ -116,34 +109,19 @@ def to_pending(
                 )
             neutral = {"kind": "branch_trip", "target": branch_key_found, "t": spec.t}
             return PendingDisturbance(spec=spec, neutral=neutral)
-        # A machine entry (``GENROU`` with idx ``generator-2-1/GENROU``) or
-        # the static generator the toggle names (``PV`` or ``Slack``). The
-        # first key found that is a generator's or a machine's wins; a key of
-        # another bucket (a load, a shunt) is not a generator trip.
-        key: str | None = None
-        for model in (spec.model, "PV", "Slack"):
-            candidate = book.key_of(model, spec.dev_idx)
-            if candidate is None:
-                continue
-            entry = book.entry_of(candidate)
-            if entry is not None and entry.bucket in ("dynamic", "generator"):
-                key = candidate
-                break
-        if key is not None:
-            unit_key = key.split("/", 1)[0]
-            neutral = {"kind": "gen_trip", "target": unit_key, "t": spec.t}
+        # The static generator, or its machine, which stands for the whole unit.
+        if spec.model in ("PV", "Slack") or role_of_model(spec.model) == "machine":
+            key = book.key_of(spec.model, spec.dev_idx)
+            if key is None and spec.model in ("PV", "Slack"):
+                # A generator is one or the other by its bus, which the client need not know.
+                other = "Slack" if spec.model == "PV" else "PV"
+                key = book.key_of(other, spec.dev_idx)
+            if key is None or not key.startswith("gen:"):
+                raise DisturbanceValidationError(
+                    f"the Sienna engine has no generator {spec.dev_idx!r} for the toggle"
+                )
+            neutral = {"kind": "gen_trip", "target": key.split("/", 1)[0], "t": spec.t}
             return PendingDisturbance(spec=spec, neutral=neutral)
-        # A model that can name a generator (a static generator model, or a
-        # dynamic-machine model the case holds) whose idx the book does not
-        # hold is a toggle on a generator the case lacks. Any other model is
-        # not a generator at all and is refused with what the engine takes.
-        if spec.model in ("PV", "Slack") or any(
-            entry.model == spec.model and entry.bucket == "dynamic"
-            for entry in book.entries()
-        ):
-            raise DisturbanceValidationError(
-                f"the Sienna engine has no generator {spec.dev_idx!r} for the toggle"
-            )
         raise DisturbanceValidationError(
             f"{_TAKES}; it does not take a Toggle on {spec.model}"
         )
@@ -177,9 +155,6 @@ def _bucket_of(book: KeyBook, key: str) -> str | None:
     another bucket of the book; ``None`` for a key the case does not hold."""
     entry = book.entry_of(key)
     if entry is None:
-        address = _parse_device_key(key, "gen:")
-        if address is not None and unit_key_of(book, *address) == key:
-            return "generator"
         return None
     return "branch" if entry.bucket in ("line", "transformer") else entry.bucket
 
@@ -256,26 +231,24 @@ def _from_set(item: Disturbance, bucket: str, base_mva: float) -> dict[str, Any]
 @dataclass(frozen=True)
 class Switching:
     """A branch that goes out (``trip``), comes back (``close``) or changes
-    from what it is (``toggle``) at ``t``. ``branch`` is the branch as the
-    topology JSON has it, ``key`` its key."""
+    from what it is (``toggle``) at ``t``."""
 
     t: float
     action: Literal["trip", "close", "toggle"]
     key: str
-    branch: str
 
 
 def walk_switchings(
-    topology: dict[str, Any], switchings: Sequence[Switching]
+    network: Mapping[str, Any], switchings: Sequence[Switching]
 ) -> tuple[list[Literal["trip", "close"]], str | None]:
     """What each switching does, in the order given, and the refusal of the
     first that islands the network as it is at that time (or ``None``).
 
     At one time the branches that come back do so before any goes out.
     """
-    rows = [dict(row) for row in topology.get("branches", [])]
-    by_id = {f"branch:{int(r['from'])}-{int(r['to'])}-{r.get('ckt', '')}": r for r in rows}
-    now = {**topology, "branches": rows}
+    rows = [dict(row) for row in network["branches"]]
+    by_key = {row["key"]: row for row in rows}
+    now = {**network, "branches": rows}
     done: list[Literal["trip", "close"]] = ["trip"] * len(switchings)
     refusal: str | None = None
     for t in sorted({item.t for item in switchings}):
@@ -283,8 +256,8 @@ def walk_switchings(
         for position, item in enumerate(switchings):
             if item.t != t:
                 continue
-            row = by_id.get(item.branch)
-            out = row is not None and not row.get("available", True)
+            row = by_key.get(item.key)
+            out = row is not None and not row["available"]
             if item.action == "close" or (item.action == "toggle" and out):
                 done[position] = "close"
                 if row is not None:
@@ -293,43 +266,11 @@ def walk_switchings(
                 trips.append(item)
         for item in trips:
             if refusal is None:
-                refusal = islanding_refusal(now, set(), item.branch)
-                if refusal is not None:
-                    # The message names the branch by its key, not by the
-                    # topology's own ends and circuit.
-                    refusal = refusal.replace(item.branch, item.key, 1)
-            row = by_id.get(item.branch)
+                refusal = islanding_refusal(now, item.key)
+            row = by_key.get(item.key)
             if row is not None:
                 row["available"] = False
     return done, refusal
-
-
-def _parse_branch_key(key: str) -> tuple[int, int, str] | None:
-    """``branch:7-8-1`` to ``(7, 8, "1")``, else ``None``."""
-    if not key.startswith("branch:"):
-        return None
-    parts = key[len("branch:") :].split("-", 2)
-    if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
-        return None
-    return (int(parts[0]), int(parts[1]), parts[2])
-
-
-def _parse_device_key(key: str, prefix: str) -> tuple[int, str] | None:
-    """``load:7-1`` with ``load:`` to ``(7, "1")``, else ``None``."""
-    if not key.startswith(prefix):
-        return None
-    parts = key[len(prefix) :].split("-", 1)
-    if len(parts) != 2 or not parts[0].isdigit():
-        return None
-    return (int(parts[0]), parts[1])
-
-
-def _parse_bus_key(key: str) -> int | None:
-    """``bus:7`` to ``7``, else ``None``."""
-    if not key.startswith("bus:"):
-        return None
-    text = key[len("bus:") :]
-    return int(text) if text.isdigit() else None
 
 
 def _components(
@@ -361,57 +302,16 @@ def _components(
     return components
 
 
-def islanded_buses(
-    topology: dict[str, Any], tripped: set[str]
-) -> list[int]:
-    """The buses the branch trips of ``tripped`` cut off from the largest
-    component of the network, sorted, or the empty list.
+def islanding_refusal(network: Mapping[str, Any], new_trip: str) -> str | None:
+    """The refusal message for tripping ``new_trip``, or ``None`` when the trip splits nothing.
 
-    ``topology`` is the topology JSON the state holds: ``buses`` (each with
-    its ``number``) and ``branches`` (each with ``from``, ``to``, ``ckt`` and
-    ``available``). Only ``available`` branches connect buses. ``tripped``
-    holds branch keys (``branch:<from>-<to>-<ckt>``); a key that parses and
-    names a branch of the topology removes that branch, any other is ignored
-    (the run's own checks refuse it). A branch already out of service
-    (``available`` false) connects nothing, so tripping it changes nothing.
+    The comparison is against the network as it is, so a case that is split already is not
+    refused for that. The message names the branch key and the buses of the smallest new
+    component (sorted, at most ten listed, then "and N more").
     """
-    buses = [int(row["number"]) for row in topology.get("buses", [])]
-    edges: list[tuple[int, int]] = []
-    for branch in topology.get("branches", []):
-        if not branch.get("available", True):
-            continue
-        from_bus = int(branch["from"])
-        to_bus = int(branch["to"])
-        ckt = str(branch.get("ckt", ""))
-        if f"branch:{from_bus}-{to_bus}-{ckt}" in tripped:
-            continue
-        edges.append((from_bus, to_bus))
-    components = _components(buses, edges)
-    if len(components) <= 1:
-        return []
-    return [bus for part in components[1:] for bus in part]
-
-
-def islanding_refusal(
-    topology: dict[str, Any], pending_trips: set[str], new_trip: str
-) -> str | None:
-    """The refusal message for tripping ``new_trip`` with ``pending_trips``
-    already held, or ``None`` when the trip splits nothing.
-
-    The comparison is against the network with the pending trips alone, so a
-    case whose file is already split is not refused for that, and two trips
-    that together split the network refuse the second. The message names the
-    branch key and the buses of the smallest new component (sorted, at most
-    ten listed, then "and N more").
-    """
-    before = _components(
-        [int(row["number"]) for row in topology.get("buses", [])],
-        _available_edges(topology, pending_trips),
-    )
-    after = _components(
-        [int(row["number"]) for row in topology.get("buses", [])],
-        _available_edges(topology, pending_trips | {new_trip}),
-    )
+    buses = [int(row["number"]) for row in network["buses"]]
+    before = _components(buses, _ends(network, None))
+    after = _components(buses, _ends(network, new_trip))
     if len(after) <= len(before):
         return None
     # The smallest component the new trip made: the last of the sorted list.
@@ -426,22 +326,13 @@ def islanding_refusal(
     )
 
 
-def _available_edges(
-    topology: dict[str, Any], tripped: set[str]
-) -> list[tuple[int, int]]:
-    """The ends of the available branches with the trips of ``tripped``
-    removed, as ``islanded_buses`` reads them."""
-    edges: list[tuple[int, int]] = []
-    for branch in topology.get("branches", []):
-        if not branch.get("available", True):
-            continue
-        from_bus = int(branch["from"])
-        to_bus = int(branch["to"])
-        ckt = str(branch.get("ckt", ""))
-        if f"branch:{from_bus}-{to_bus}-{ckt}" in tripped:
-            continue
-        edges.append((from_bus, to_bus))
-    return edges
+def _ends(network: Mapping[str, Any], without: str | None) -> list[tuple[int, int]]:
+    """The ends of the branches that connect, but for the one with the key ``without``."""
+    return [
+        (int(row["from"]), int(row["to"]))
+        for row in network["branches"]
+        if row["available"] and row["key"] != without
+    ]
 
 
 def run_json_entries(
@@ -452,14 +343,11 @@ def run_json_entries(
 ) -> list[dict[str, Any]]:
     """The ``disturbances`` list ``tds_run_json`` takes, in pending order.
 
-    Keys become bus numbers and ids through ``book``, with the name the element
-    has in the System beside them: PowerSystems numbers the circuits of a
-    MATPOWER case its own way. ``switched`` says for every branch trip or
-    closing, in order, which of the two it is (``walk_switchings``). A key whose
-    text does not parse is looked up by its name in ``topology``. One that is not
-    there either, or that the book no longer holds (the case was reloaded under
-    it; the run must not guess), raises
-    :class:`DisturbanceValidationError` naming the key.
+    A key becomes the bus numbers and ids the element has in the System, with its name
+    there beside them: ``book`` has the name and ``topology`` the row of it. What a key
+    reads as need not be either. ``switched`` says for every branch trip or closing, in
+    order, which of the two it is (``walk_switchings``). A key that is not in the System
+    raises :class:`DisturbanceValidationError` naming it.
     """
     entries: list[dict[str, Any]] = []
     turns = iter(switched or ())
@@ -467,11 +355,10 @@ def run_json_entries(
         neutral = item.neutral
         kind = str(neutral["kind"])
         key = str(neutral.get("target") or neutral.get("bus"))
-        address = _address(kind, key) or _in_topology(kind, book.entry_of(key), topology or {})
-        if address is None or _bucket_of(book, key) is None:
+        address = _in_system(kind, book.entry_of(key), topology or {})
+        if address is None:
             raise DisturbanceValidationError(
-                f"the disturbance on {key} cannot be run: "
-                "the case no longer holds it"
+                f"the disturbance on {key} cannot be run: it is not in the System of the case"
             )
         if kind in ("branch_trip", "branch_close"):
             kind = f"branch_{next(turns, kind.removeprefix('branch_'))}"
@@ -490,10 +377,10 @@ def _name_of(entry: KeyEntry | None) -> dict[str, str]:
     return {"name": entry.idx}
 
 
-def _in_topology(
+def _in_system(
     kind: str, entry: KeyEntry | None, topology: Mapping[str, Any]
 ) -> dict[str, Any] | None:
-    """The numbers and ids of an element whose key says none, by its name in the System."""
+    """The numbers and ids of an element in the System, by its name there."""
     if entry is None:
         return None
     if kind == "bus_fault":
@@ -505,14 +392,3 @@ def _in_topology(
     row = next((r for r in topology.get(rows, []) if r.get("name") == entry.idx), None)
     return None if row is None else {field: row[field] for field in fields}
 
-
-def _address(kind: str, key: str) -> dict[str, Any] | None:
-    """The numbers and ids in the key of what ``kind`` acts on, else ``None``."""
-    if kind == "bus_fault":
-        bus = _parse_bus_key(key)
-        return None if bus is None else {"bus": bus}
-    if kind.startswith("branch_"):
-        ends = _parse_branch_key(key)
-        return None if ends is None else {"from": ends[0], "to": ends[1], "ckt": ends[2]}
-    device = _parse_device_key(key, "load:" if kind == "load_step" else "gen:")
-    return None if device is None else {"bus": device[0], "id": device[1]}

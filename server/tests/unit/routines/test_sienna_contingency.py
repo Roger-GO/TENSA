@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -76,19 +75,12 @@ class _System:
     def keys(self) -> KeyBook:
         return self.book
 
-    def _require_session(self) -> None:
-        return None
-
-    def _require_bridge(self) -> _System:
-        return self
-
-    def apply_edits(self, _session: None, edits_json: str) -> dict[str, Any]:
-        for edit in json.loads(edits_json):
-            assert edit["field"] == "in_service"
-            if edit["key"] in self.refuse:
-                return {"refused": [{"key": edit["key"], "reason": "not in the System"}]}
-            (self.off.discard if edit["value"] else self.off.add)(edit["key"])
-        return {"applied": [], "refused": []}
+    def set_in_system(self, changes: Any) -> None:
+        for key, field, value in changes:
+            assert field == "in_service"
+            if key in self.refuse:
+                raise ElementValidationError(f"{key}: not in the System")
+            (self.off.discard if value else self.off.add)(key)
 
     def run_pflow(self, **options: Any) -> Any:
         self.asked.append(options)

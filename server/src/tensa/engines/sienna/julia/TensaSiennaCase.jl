@@ -1295,7 +1295,7 @@ with a JSON text that says how it went: `names` (the key of every element with t
 model and the idx the worker knows it by), `notes` (what of the network was changed or assumed or
 has no place, one sentence for each kind), `dynamics_notes` (the same for the dynamic models, with
 those that are left out), `left_out` (the key of every element that is not in the System, and why)
-and `unsupported` (the dynamic models Sienna cannot simulate, as `load_case` lists them).
+and `unsupported` (the dynamic models Sienna cannot simulate).
 
 `rules` is what the rules every engine shares say of the document, as JSON (`rules_json` of
 case_builder.py): `volts`, the voltage of each unit that holds one, by key, and `notes`, what a
@@ -1342,16 +1342,14 @@ function build_case(
         _add_series!(b, document, loads)
         _say_components!(b, document)
         _keep_document!(b, document, b.left_out)
-        applied = Dict{String, Any}[]
-        for n in TS._retype_sourceless_pv!(sys)
-            push!(applied, Dict{String, Any}("kind" => "bustype", "bus" => n, "from" => "PV", "to" => "PQ"))
+        sourceless = TS._retype_sourceless_pv!(sys)
+        for n in sourceless
             key = first(bus["key"] for bus in document["buses"] if bus["number"] == n)
             tensa = PSY.get_ext(PSY.get_bus(sys, n))["tensa"]
             get!(tensa, "held", Record())["type"] = Any["pv", "pq"]
             _say!(said, key, "no generator in service holds the voltage of the bus, so it is a PQ bus")
         end
-        made = TS.Session(sys, "", nothing, Dict{String, Any}[], b.unsupported, String[], Int[],
-            b.dynamics, applied, String(scratch), false, Dict{Int, Tuple{Float64, Float64}}())
+        made = TS.Session(sys, String(scratch); unsupported = b.unsupported, models = b.dynamics, sourceless)
         return made, b
     end
     for (level, text) in logger.records

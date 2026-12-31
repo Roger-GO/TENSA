@@ -69,7 +69,7 @@ _to_json(obj) = TS._to_json(_finite(obj))
 # Answers, notes and paths
 # ---------------------------------------------------------------------------
 
-_paths(s::TS.Session) = (s.raw, s.dyr, joinpath(s.scratch, "sim", "x"), joinpath(s.scratch, "x"))
+_paths(s::TS.Session) = (joinpath(s.scratch, "sim", "x"), joinpath(s.scratch, "x"))
 
 _clean(s::TS.Session, text) = TS._scrub(TS._first_line(string(text)), _paths(s))
 
@@ -585,26 +585,35 @@ function _without_isolated_buses!(sys)
     return nothing
 end
 
-# PSID solves the power flow of the copy again and shares what a held bus gives among all its
-# units, also one that gives its stated power (`TS._gives_its_q`). The powers of the session's
-# power flow stand in the copy, so a PV bus with such a unit is a PQ bus here, which has the same
-# solution and leaves them. A reference bus has to stay one: there the unit is held to its powers.
+# PSID solves the power flow of the copy again and shares what a held bus gives among its units by
+# a rule of PowerFlows. The powers of the session's power flow stand in the copy, and every unit
+# starts from those. So a PV bus with several units is a PQ bus here, which has the same solution
+# and leaves them. A reference bus has to stay one: there all but one are held to their powers,
+# and that one gives the rest, whatever its limits.
 function _keep_set_powers!(sys)
     PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-        for g in collect(PSY.get_available_components(PSY.ThermalStandard, sys))
-            TS._gives_its_q(g) || continue
-            bus = PSY.get_bus(g)
+        for bus in collect(PSY.get_components(PSY.ACBus, sys))
+            units = TS._bus_units(sys, bus)
+            length(units) > 1 || any(TS._gives_its_q, units) || continue
             if PSY.get_bustype(bus) == PSY.ACBusTypes.PV
                 PSY.set_bustype!(bus, PSY.ACBusTypes.PQ)
             elseif PSY.get_bustype(bus) == PSY.ACBusTypes.REF
-                p, q = PSY.get_active_power(g), PSY.get_reactive_power(g)
-                PSY.set_active_power_limits!(g, (min = p, max = p))
-                PSY.set_reactive_power_limits!(g, (min = q, max = q))
+                holding = filter(!TS._gives_its_q, units)
+                free = argmax(PSY.get_active_power, isempty(holding) ? units : holding)
+                for g in units
+                    p, q = PSY.get_active_power(g), PSY.get_reactive_power(g)
+                    low, high = g === free ? (-_ANY_POWER, _ANY_POWER) : (0.0, 0.0)
+                    PSY.set_active_power_limits!(g, (min = p + low, max = p + high))
+                    PSY.set_reactive_power_limits!(g, (min = q + low, max = q + high))
+                end
             end
         end
     end
     return nothing
 end
+
+# More than a unit can give, in per unit on the system base.
+const _ANY_POWER = 1.0e4
 
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.
@@ -1257,8 +1266,9 @@ function _check_disturbances(text, tf::Float64, sys)
             bus, t_on, t_clear = Int(e["bus"]), Float64(e["t_on"]), Float64(e["t_clear"])
             r, x = Float64(r), Float64(x)
             within(t_on) || return nothing, "$(label): t_on = $(t_on) is outside (0, $(tf))"
-            within(t_clear) || return nothing, "$(label): t_clear = $(t_clear) is outside (0, $(tf))"
             t_clear > t_on || return nothing, "$(label): t_clear = $(t_clear) is not after t_on = $(t_on)"
+            # One that clears after the run has ended is on to its end.
+            t_clear >= tf && (t_clear = Inf)
             (r == 0.0 && x == 0.0) && return nothing, "$(label): the fault impedance is zero; give r_pu or x_pu"
             r < 0 && return nothing, "$(label): r_pu is negative"
             any(b -> PSY.get_number(b) == bus, PSY.get_components(PSY.ACBus, sys)) ||
@@ -1295,7 +1305,7 @@ function _network_states(checked, sys)
     times = Float64[]
     for c in checked
         c.kind in branch_kinds && push!(times, c.t)
-        c.kind == :bus_fault && append!(times, (c.t_on, c.t_clear))
+        c.kind == :bus_fault && append!(times, filter(isfinite, (c.t_on, c.t_clear)))
     end
     parts = _network_parts(sys, closed)
     states = _NetworkState[]

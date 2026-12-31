@@ -428,7 +428,7 @@ class JuliaBridge(JuliaHost):
     ) -> tuple[Any, dict[str, Any]]:
         """Build a System from a case document (its JSON text) and the units that hold a voltage.
 
-        The answer is the Julia session object, as :meth:`load_case` gives it, and what the
+        The answer is the Julia session object and what the
         build says: ``names``, ``notes``, ``left_out`` and ``unsupported``. ``unsimulated``
         is what becomes of a unit whose machine Sienna has no model of: ``"leave_out"`` or
         ``"keep"`` it without a dynamic model."""
@@ -460,26 +460,8 @@ class JuliaBridge(JuliaHost):
             )
         )
 
-    def load_case(
-        self,
-        raw: Path,
-        dyr: Path | None,
-        scratch: Path,
-        v_setpoints: Mapping[str, float] | None,
-        corrections: Mapping[str, Any] | None,
-    ) -> Any:
-        """Load a case and return the Julia session object."""
-        return self._call(
-            "load_case",
-            str(raw),
-            None if dyr is None else str(dyr),
-            scratch=str(scratch),
-            v_setpoints=None if v_setpoints is None else json.dumps(v_setpoints),
-            corrections=None if corrections is None else json.dumps(corrections),
-        )
-
     def report(self, session: Any) -> dict[str, Any]:
-        """What the load found and did."""
+        """What the build says of the case."""
         return self._json(self._call("report_json", session))
 
     def topology(self, session: Any) -> dict[str, Any]:
@@ -507,11 +489,10 @@ class JuliaBridge(JuliaHost):
             keywords["max_iterations"] = max_iterations
         return self._json(self._call("pflow_json", session, **keywords))
 
-    def apply_edits(self, session: Any, edits_json: str) -> dict[str, Any]:
-        """Apply the session's whole edit log to the System and answer what
-        was done and what was refused (the ``applied`` and ``refused`` lists
-        of the Julia module's answer)."""
-        return self._json(self._call("apply_edits_json", session, edits_json))
+    def set_fields(self, session: Any, rows: str) -> dict[str, Any]:
+        """Set fields of elements in the System of a study's copy; what was refused
+        comes back in the answer (``set_fields_json``)."""
+        return self._json(self._call("set_fields_json", session, rows))
 
     def dc_pflow(self, session: Any, method: str) -> dict[str, Any]:
         """Solve the DC power flow by ``method`` (``"dc"`` or ``"ptdf-dc"``)."""
@@ -572,7 +553,6 @@ class JuliaBridge(JuliaHost):
         resolution_min: int,
         series: Sequence[float],
         overrides: Mapping[str, Mapping[str, Any]],
-        ops: Sequence[Mapping[str, Any]] | None = None,
         curves: Sequence[Mapping[str, Any]] = (),
         before: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
@@ -591,7 +571,6 @@ class JuliaBridge(JuliaHost):
                 resolution_min=resolution_min,
                 series_json=json.dumps(list(series)),
                 overrides_json=json.dumps(dict(overrides)),
-                ops_json=json.dumps(list(ops) if ops is not None else None),
                 curves_json=json.dumps(list(curves) or None),
                 before_json=json.dumps(list(before) or None),
             )
@@ -602,7 +581,6 @@ class JuliaBridge(JuliaHost):
         session: Any,
         load_profile: Sequence[float],
         network_model: str,
-        ops: Sequence[Mapping[str, Any]] | None = None,
         curves: Sequence[Mapping[str, Any]] = (),
         before: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
@@ -615,7 +593,6 @@ class JuliaBridge(JuliaHost):
                 _module=self._ts_ops,
                 load_profile=[float(v) for v in load_profile],
                 network_model=network_model,
-                ops_json=json.dumps(list(ops) if ops is not None else None),
                 curves_json=json.dumps(list(curves) or None),
                 before_json=json.dumps(list(before) or None),
             )

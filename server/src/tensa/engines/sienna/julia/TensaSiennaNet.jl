@@ -318,7 +318,7 @@ function dc_pflow_json(s::TS.Session; method::AbstractString)::String
         PF.solve_power_flow(solver, sys, PF.FlowReporting.BRANCH_FLOWS)
     end
     notes = [
-        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (s.raw, s.dyr))) for
+        Dict{String, Any}("level" => TS._level_name(l), "text" => TS._scrub(t, (joinpath(s.scratch, "x"),))) for
         (l, t) in logger.records
     ]
 

@@ -1005,8 +1005,13 @@ def _listed_groups() -> dict[str, str]:
         (_LOAD_MODEL_NAMES, "loads"),
         (_CONTROLLER_MODEL_NAMES, "controllers"),
     )
-    groups = {str(kinds()[name]["group"]): listed for names, listed in named for name in names}
-    return {**groups, "Motor": "loads"}
+    groups = {"Motor": "loads"}
+    for names, listed in named:
+        for name in names:
+            # The first list that has a kind of the group: a voltage played back is listed among
+            # the controllers and is in the group of the machines.
+            groups.setdefault(str(kinds()[name]["group"]), listed)
+    return groups
 
 
 def listed_among(kind: str) -> str:

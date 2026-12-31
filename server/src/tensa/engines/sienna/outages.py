@@ -9,10 +9,9 @@ from typing import Any
 
 import numpy as np
 
-from tensa.core.errors import ElementValidationError, SiennaError
+from tensa.core.errors import SiennaError
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.outage_series import DcNetwork
-from tensa.engines.sienna.edit_log import make_set_field, ops_to_json
 
 #: What the study does with a part an outage cuts off.
 CUT_OFF = (
@@ -141,17 +140,7 @@ class Outages:
 
     @staticmethod
     def _switch(copy: Any, keys: list[str], *, on: bool) -> None:
-        if not keys:
-            return
-        book = copy.keys()
-        edits = [make_set_field(book, key, "in_service", on) for key in keys]
-        answer = copy._require_bridge().apply_edits(  # noqa: SLF001 - no edit of the session
-            copy._require_session(), ops_to_json(edits)  # noqa: SLF001
-        )
-        refused = answer.get("refused") or []
-        if refused:
-            reasons = "; ".join(f"{row.get('key')}: {row.get('reason')}" for row in refused)
-            raise ElementValidationError(f"Sienna cannot take these out of service: {reasons}")
+        copy.set_in_system((key, "in_service", on) for key in keys)
 
     def _by_branch(self, found: Any, supplied: Any, out: str | None, name: str) -> Any:
         """One figure of the flow of each branch, not a number where it carries none."""

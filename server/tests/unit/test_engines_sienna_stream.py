@@ -1,20 +1,24 @@
 """The Sienna streaming run with a fake bridge: no Julia.
 
-The fake ``SiennaState`` answers the dyn plan and runs the recorded steps
-through the ``on_step`` the handler hands it, honouring the polarity the
-bridge's contract sets (``False`` stops the run).
+The bridge answers the dyn plan and runs the recorded steps through the
+``on_step`` the session hands it, honouring the polarity its contract sets
+(``False`` stops the run).
 """
 
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tensa.core.errors import AndesAppError, SetupFailedError
 from tensa.core.stream import decode_batch
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.sienna.runtime import _handle_run_tds, _sienna_tds_stream_plan
+from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge, document_of, open_session
 
 pytestmark = pytest.mark.unit
 
@@ -41,7 +45,13 @@ _ROWS = [
 ]
 
 
-class _FakeBridge:
+@pytest.fixture(autouse=True)
+def _in_a_folder_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The workspace of the sessions here is the current folder."""
+    monkeypatch.chdir(tmp_path)
+
+
+class _FakeBridge(StandInBridge):
     """Answers the dyn plan and runs the recorded steps through ``on_step``."""
 
     def __init__(
@@ -50,6 +60,7 @@ class _FakeBridge:
         rows: list[tuple[float, list[float]]] | None = None,
         answer: dict[str, Any] | None = None,
     ) -> None:
+        super().__init__()
         self._plan = plan or {"ok": True, "ready": True, "columns": _COLUMNS}
         self._rows = _ROWS if rows is None else rows
         self._answer = answer or {
@@ -78,34 +89,15 @@ class _FakeBridge:
         return self._answer
 
 
-class _FakeState:
-    """The surface of ``SiennaState`` the streaming handler uses."""
+class _FakeState(SiennaState):
+    """A session on two buses and a machine, after a power flow."""
 
     def __init__(self, bridge: _FakeBridge) -> None:
-        self._bridge = bridge
-        self._session = object()
-
-    def _require_session(self) -> Any:
-        return self._session
-
-    def _require_bridge(self) -> _FakeBridge:
-        return self._bridge
-
-    def run_tds(self, tf: float, h: Any = None, load_model: str = "impedance",
-                abort_event: Any = None, on_step: Any = None, **other: Any) -> dict[str, Any]:
-        answer = self._bridge.tds_run(self._session, tf, on_step=on_step)
-        status = str(answer.get("status", "failed"))
-        t_values = [float(v) for v in answer.get("t", [])]
-        # The shape ``SiennaState.run_tds`` answers in, traces included.
-        return {
-            "converged": status == "completed",
-            "final_t": t_values[-1] if t_values else 0.0,
-            "callpert_count": int(answer.get("steps", 0)),
-            "integrator": "ida",
-            "status": status,
-            "traces": {"t": t_values, "variables": [], "truncated": False},
-            "post": None,
-        }
+        super().__init__(".", "s1", None, bridge=bridge)  # type: ignore[arg-type]
+        machine = {"key": "gen:1-1/machine", "kind": "GENROU", "params": {}}
+        case = document_of("ref pq", [(1, 2)], [(1, {})], devices=[machine])
+        self.load_document(validate_case_document(case))
+        self.run_pflow()
 
 
 class _Pipe:
@@ -338,12 +330,12 @@ def test_a_batch_request_with_an_option_the_engine_lacks_is_refused(
     """The batch path hands every option to ``SiennaState.run_tds``, which
     refuses by name what the engine does not have, before the bridge runs."""
     from tensa.core.errors import TdsRequestError
-    from tensa.engines.sienna.state import SiennaState
 
-    bridge = _FakeBridge()
-    state = SiennaState(None, None, None, bridge=bridge)  # type: ignore[arg-type]
-    state._session = object()  # noqa: SLF001
-    state._pflow_json = {"converged": True}  # noqa: SLF001
-    with pytest.raises(TdsRequestError, match=field if field != "integrator" else "integrator"):
+    class Bridge(StandInBridge):
+        def tds_run(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            raise AssertionError("the run was started")
+
+    state = open_session(Path(), document_of("ref pq", [(1, 2)], [(1, {})]), Bridge())
+    state.run_pflow()
+    with pytest.raises(TdsRequestError, match=field):
         _handle_run_tds(state, {"tf": 1.0, field: value}, threading.Event())
-    assert bridge.runs == 0

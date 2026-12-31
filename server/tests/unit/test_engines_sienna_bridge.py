@@ -83,7 +83,6 @@ class _Main:
         if stand_in.include_failure is not None:
             return (stand_in.include_printed, stand_in.include_failure)
         self.TensaSienna = types.SimpleNamespace(
-            load_case=stand_in.fn("load_case", lambda: object()),
             report_json=stand_in.fn("report_json"),
             topology_json=stand_in.fn("topology_json"),
             pflow_json=stand_in.fn("pflow_json"),
@@ -372,35 +371,6 @@ def test_a_call_before_start_is_refused(stand_in: _StandIn) -> None:
         JuliaBridge().versions()
 
 
-def test_load_case_passes_paths_keywords_and_json(stand_in: _StandIn, tmp_path: Path) -> None:
-    bridge = _started_bridge()
-    scratch = tmp_path / "scratch"
-    bridge.load_case(
-        Path("cases/kundur.raw"),
-        Path("cases/kundur.dyr"),
-        scratch,
-        {"1": 1.05},
-        {"transformers": [[1, 2, "1", 1.0, 0.0]]},
-    )
-    args, kwargs = stand_in.calls["load_case"][-1]
-    assert args == (str(Path("cases/kundur.raw")), str(Path("cases/kundur.dyr")))
-    assert set(kwargs) == {"scratch", "v_setpoints", "corrections"}
-    assert kwargs["scratch"] == str(scratch)
-    assert isinstance(kwargs["v_setpoints"], str)
-    assert json.loads(kwargs["v_setpoints"]) == {"1": 1.05}
-    assert isinstance(kwargs["corrections"], str)
-    assert json.loads(kwargs["corrections"]) == {"transformers": [[1, 2, "1", 1.0, 0.0]]}
-
-
-def test_load_case_without_dyr_or_mappings_passes_none(stand_in: _StandIn, tmp_path: Path) -> None:
-    bridge = _started_bridge()
-    bridge.load_case(Path("kundur.raw"), None, tmp_path, None, None)
-    args, kwargs = stand_in.calls["load_case"][-1]
-    assert args == ("kundur.raw", None)
-    assert kwargs["v_setpoints"] is None
-    assert kwargs["corrections"] is None
-
-
 def test_pflow_passes_only_the_keywords_given(stand_in: _StandIn) -> None:
     bridge = _started_bridge()
     session = object()
@@ -434,7 +404,7 @@ def test_json_methods_parse_an_object_whose_str_is_json(stand_in: _StandIn) -> N
     ("julia_text", "message"),
     [
         (
-            "ArgumentError: case file not found: nope.raw\nStacktrace:\n [1] load_case",
+            "ArgumentError: case file not found: nope.raw\nStacktrace:\n [1] build_case",
             "case file not found: nope.raw",
         ),
         (
@@ -445,7 +415,7 @@ def test_json_methods_parse_an_object_whose_str_is_json(stand_in: _StandIn) -> N
     ],
     ids=["argument", "errorexception", "other-keeps-prefix"],
 )
-@pytest.mark.parametrize("call", ["load_case", "report", "topology", "pflow", "versions"])
+@pytest.mark.parametrize("call", ["report", "topology", "pflow", "versions"])
 def test_julia_error_becomes_sienna_error(
     stand_in: _StandIn,
     caplog: pytest.LogCaptureFixture,
@@ -453,18 +423,13 @@ def test_julia_error_becomes_sienna_error(
     message: str,
     call: str,
 ) -> None:
-    function = call if call == "load_case" else f"{call}_json"
-    stand_in.raising[function] = stand_in.julia_error(julia_text)
+    stand_in.raising[f"{call}_json"] = stand_in.julia_error(julia_text)
     bridge = _started_bridge()
-    args: dict[str, tuple[Any, ...]] = {
-        "load_case": (Path("nope.raw"), None, Path("s"), None, None),
-        "versions": (),
-    }
     with (
         caplog.at_level(logging.DEBUG, logger="tensa.sienna"),
         pytest.raises(SiennaError) as caught,
     ):
-        getattr(bridge, call)(*args.get(call, (object(),)))
+        getattr(bridge, call)(*(() if call == "versions" else (object(),)))
     assert str(caught.value) == message
     assert isinstance(caught.value.__cause__, stand_in.julia_error)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -477,7 +442,7 @@ def test_scrub_is_applied_to_the_message_and_the_log(
 ) -> None:
     stand_in.raising["report_json"] = stand_in.julia_error(
         "ArgumentError: case file not found: /secret/folder/nope.raw\n"
-        "Stacktrace:\n [1] load_case at /secret/folder/TensaSienna.jl:404"
+        "Stacktrace:\n [1] build_case at /secret/folder/TensaSienna.jl:404"
     )
     bridge = _started_bridge(scrub=lambda text: text.replace("/secret/folder/", ""))
     with (

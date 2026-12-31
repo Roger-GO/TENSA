@@ -1,21 +1,21 @@
-"""The dynamic models of a PSS/E ``.dyr`` file that Sienna can simulate, by their PSS/E names.
+"""The dynamic models Sienna can simulate, by their PSS/E names.
 
-PowerSystems skips a record of a model it does not have, and PowerSimulationsDynamics has no
-equations for some of those PowerSystems reads (``UNSIMULATED`` in ``TensaSienna.jl``). Julia
+PowerSystems does not have every model, and PowerSimulationsDynamics has no
+equations for some of those PowerSystems has (``UNSIMULATED`` in ``TensaSienna.jl``). Julia
 says which when a case is loaded, and that takes the minute or more Julia needs to start, so
 what a case holds that Sienna does not have is looked up here first. The list is that of the
-releases of the shipped Manifest, and a test that starts Julia holds it to them. A record can
-still be refused by Julia for another reason, such as naming no generator.
+releases of the shipped Manifest, and a test that starts Julia holds it to them. A device can
+still be refused by Julia for another reason, such as working for no generator.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from pathlib import Path
 from typing import Any, Final
 
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.language import kinds
+from tensa.engines.language.held import NETWORK_KINDS, SPLIT
 from tensa.engines.language.plain import SWITCHED_SHUNTS, unit_of
 
 DYR_MODELS: Final = frozenset(
@@ -69,28 +69,11 @@ def lacking_devices(document: CaseDocument) -> list[dict[str, str]]:
     return found
 
 
-def lacking_records(dyr: Path) -> list[dict[str, str]]:
-    """The device records of ``dyr`` Sienna has no model for: ``model``, ``bus`` and ``id``.
-
-    A record is split as PowerSystems splits it. A file that cannot be read has none: the
-    load then says what is wrong with it.
-    """
-    try:
-        text = dyr.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    found = []
-    # What follows the last slash is no record.
-    for piece in text.split("/")[:-1]:
-        tokens = piece.replace("'", "").replace(",", " ").split()
-        if len(tokens) < 3 or tokens[1] in DYR_MODELS:
-            continue
-        try:
-            bus = int(tokens[0])
-        except ValueError:
-            continue  # an event of ANDES's, or a comment
-        found.append({"model": tokens[1], "bus": str(bus), "id": tokens[2]})
-    return found
+def has_no_model(kind: str) -> bool:
+    """Whether an element of ``kind`` that is added to a case is in no run of Sienna."""
+    if kind in NETWORK_KINDS or kind == SPLIT or kind in SWITCHED_SHUNTS or _simulated(kind):
+        return False
+    return kinds()[kind]["group"] not in _BYSTANDERS
 
 
 def lacking_models(models: Iterable[str]) -> list[str]:

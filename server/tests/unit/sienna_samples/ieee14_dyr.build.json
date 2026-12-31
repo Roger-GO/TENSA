@@ -1,0 +1,464 @@
+{
+ "names": [
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 1,
+   "key": "bus:1"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 2,
+   "key": "bus:2"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 3,
+   "key": "bus:3"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 4,
+   "key": "bus:4"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 5,
+   "key": "bus:5"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 6,
+   "key": "bus:6"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 7,
+   "key": "bus:7"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 8,
+   "key": "bus:8"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 9,
+   "key": "bus:9"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 10,
+   "key": "bus:10"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 11,
+   "key": "bus:11"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 12,
+   "key": "bus:12"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 13,
+   "key": "bus:13"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 14,
+   "key": "bus:14"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS1-BUS2-i_1",
+   "key": "branch:1-2-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS1-BUS5-i_1",
+   "key": "branch:1-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS2-BUS3-i_1",
+   "key": "branch:2-3-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS2-BUS4-i_1",
+   "key": "branch:2-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS2-BUS5-i_1",
+   "key": "branch:2-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS3-BUS4-i_1",
+   "key": "branch:3-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS4-BUS5-i_1",
+   "key": "branch:4-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS6-BUS11-i_1",
+   "key": "branch:6-11-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS6-BUS12-i_1",
+   "key": "branch:6-12-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS6-BUS13-i_1",
+   "key": "branch:6-13-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS7-BUS9-i_1",
+   "key": "branch:7-9-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS9-BUS10-i_1",
+   "key": "branch:9-10-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS9-BUS14-i_1",
+   "key": "branch:9-14-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS10-BUS11-i_1",
+   "key": "branch:10-11-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS12-BUS13-i_1",
+   "key": "branch:12-13-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "BUS13-BUS14-i_1",
+   "key": "branch:13-14-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BUS4-BUS7-i_1",
+   "key": "branch:4-7-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BUS4-BUS9-i_1",
+   "key": "branch:4-9-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BUS6-BUS5-i_1",
+   "key": "branch:6-5-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "BUS8-BUS7-i_1",
+   "key": "branch:8-7-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load21",
+   "key": "load:2-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load31",
+   "key": "load:3-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load41",
+   "key": "load:4-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load51",
+   "key": "load:5-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load61",
+   "key": "load:6-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load91",
+   "key": "load:9-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load101",
+   "key": "load:10-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load111",
+   "key": "load:11-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load121",
+   "key": "load:12-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load131",
+   "key": "load:13-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load141",
+   "key": "load:14-1"
+  },
+  {
+   "bucket": "shunt",
+   "model": "Shunt",
+   "idx": "9-1",
+   "key": "shunt:9-1"
+  },
+  {
+   "bucket": "shunt",
+   "model": "Shunt",
+   "idx": "14-1",
+   "key": "shunt:14-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "Slack",
+   "idx": "generator-1-1",
+   "key": "gen:1-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-2-1",
+   "key": "gen:2-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-3-1",
+   "key": "gen:3-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-6-1",
+   "key": "gen:6-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-8-1",
+   "key": "gen:8-1"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-1-1/GENROU",
+   "key": "gen:1-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-1-1/TGOV1",
+   "key": "gen:1-1/governor"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-2-1/GENROU",
+   "key": "gen:2-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "EXST1",
+   "idx": "generator-2-1/EXST1",
+   "key": "gen:2-1/exciter"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-3-1/GENROU",
+   "key": "gen:3-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-6-1/GENROU",
+   "key": "gen:6-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-6-1/TGOV1",
+   "key": "gen:6-1/governor"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-8-1/GENROU",
+   "key": "gen:8-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-8-1/TGOV1",
+   "key": "gen:8-1/governor"
+  }
+ ],
+ "notes": [],
+ "dynamics_notes": [
+  "gen:1-1/exciter, gen:3-1/exciter, gen:6-1/exciter, gen:8-1/exciter: left out, because PowerSystems has no model ESST3A",
+  "gen:1-1/pss, gen:2-1/pss: left out, because PowerSystems has no model ST2CUT",
+  "gen:2-1/governor, gen:3-1/governor: left out, because PowerSimulationsDynamics has no equations for IEEEG1",
+  "gen:3-1/pss: left out, because it acts on gen:3-1/exciter, which is left out"
+ ],
+ "left_out": {
+  "gen:8-1/exciter": "PowerSystems has no model ESST3A",
+  "gen:1-1/pss": "PowerSystems has no model ST2CUT",
+  "area:2": "PowerSystems has no model Area",
+  "area:1": "PowerSystems has no model Area",
+  "gen:2-1/pss": "PowerSystems has no model ST2CUT",
+  "gen:6-1/exciter": "PowerSystems has no model ESST3A",
+  "gen:1-1/exciter": "PowerSystems has no model ESST3A",
+  "gen:3-1/pss": "it acts on gen:3-1/exciter, which is left out",
+  "gen:3-1/governor": "PowerSimulationsDynamics has no equations for IEEEG1",
+  "gen:3-1/exciter": "PowerSystems has no model ESST3A",
+  "gen:2-1/governor": "PowerSimulationsDynamics has no equations for IEEEG1"
+ },
+ "unsupported": [
+  {
+   "model": "ST2CUT",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:1-1/pss",
+   "reason": "PowerSystems has no model ST2CUT",
+   "bus": 1
+  },
+  {
+   "model": "ESST3A",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:1-1/exciter",
+   "reason": "PowerSystems has no model ESST3A",
+   "bus": 1
+  },
+  {
+   "model": "ST2CUT",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:2-1/pss",
+   "reason": "PowerSystems has no model ST2CUT",
+   "bus": 2
+  },
+  {
+   "model": "ESST3A",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:3-1/exciter",
+   "reason": "PowerSystems has no model ESST3A",
+   "bus": 3
+  },
+  {
+   "model": "ESST3A",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:6-1/exciter",
+   "reason": "PowerSystems has no model ESST3A",
+   "bus": 6
+  },
+  {
+   "model": "ESST3A",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:8-1/exciter",
+   "reason": "PowerSystems has no model ESST3A",
+   "bus": 8
+  },
+  {
+   "model": "IEEEG1",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:2-1/governor",
+   "reason": "PowerSimulationsDynamics has no equations for IEEEG1",
+   "bus": 2
+  },
+  {
+   "model": "IEEEG1",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:3-1/governor",
+   "reason": "PowerSimulationsDynamics has no equations for IEEEG1",
+   "bus": 3
+  },
+  {
+   "model": "IEEEST",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:3-1/pss",
+   "reason": "it acts on gen:3-1/exciter, which is left out",
+   "bus": 3
+  }
+ ]
+}
