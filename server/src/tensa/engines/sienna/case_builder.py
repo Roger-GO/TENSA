@@ -20,10 +20,18 @@ from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 from tensa.engines.language.holding import holding
 from tensa.engines.language.plain import NO_RECORD_GROUPS, SWITCHED_SHUNTS
 from tensa.engines.one_reference import with_one_reference
-from tensa.engines.to_earth import branch_to_earth, line_scale, switched_blocks
+from tensa.engines.starting import starting_voltages
+from tensa.engines.to_earth import branch_scale, branch_to_earth, switched_blocks
 
 if TYPE_CHECKING:
     from tensa.engines.sienna.bridge import JuliaBridge
+
+
+#: Said of a file of a case with models PowerSystems lacks, which ``_keep_document!`` keeps in it.
+_KEPT_BESIDE = (
+    "What is left out of the System is kept beside it in the file. TENSA reads it back, and "
+    "another program that opens the file does not see it."
+)
 
 
 def build_session(
@@ -45,7 +53,8 @@ def document_json(document: CaseDocument) -> str:
 def rules_json(document: CaseDocument) -> str:
     """What the rules every engine shares say of the document, as Julia reads it.
 
-    ``volts`` has the voltage of each unit that holds one, ``balance`` the units that meet the
+    ``volts`` has the voltage of each unit that holds one, ``starts`` the magnitude and the angle
+    in degrees each bus starts at (``starting.py``), ``balance`` the units that meet the
     balance of a reference bus, ``notes`` what is said of that, and
     ``earth`` what each branch has to earth at its two ends behind its ratio: the conductance
     and the susceptance, per unit of the system base. ``switched`` is the fixed part of each
@@ -61,11 +70,16 @@ def rules_json(document: CaseDocument) -> str:
     # Julia refuses a document without a base, with the reason.
     branches: list[LineRecord | TransformerRecord] = [*document.lines, *document.transformers]
     for branch in branches if base else []:
-        ends = branch_to_earth(branch, _scale(branch, vn, base), base)
+        ends = branch_to_earth(branch, branch_scale(branch, vn, base), base)
         earth[branch.key] = [[end.real / base, end.imag / base] for end in ends]
     return json.dumps(
         {
             "volts": held.volts,
+            "starts": {
+                str(number): start for number, start in starting_voltages(document).items()
+            }
+            if base
+            else {},
             "balance": sorted(held.balance),
             "notes": held.notes,
             "earth": earth,
@@ -95,15 +109,6 @@ def _switched(document: CaseDocument, base: float, vn: Mapping[int, float | None
             fixed, _ = switched_blocks(device, base, vn[bus])
             found[device.key] = {"bus": bus, "y": [fixed.real / base, fixed.imag / base]}
     return found
-
-
-def _scale(branch: LineRecord | TransformerRecord, vn: Mapping[int, float | None], base: float) -> float:
-    """What takes an impedance of the branch on its own base to the system base."""
-    rated = vn[branch.from_bus]
-    if isinstance(branch, LineRecord):
-        return line_scale(branch, rated, base)
-    step = branch.vn_from_kv / rated if branch.vn_from_kv and rated else 1.0
-    return base / (branch.rate_mva or base) * step**2
 
 
 def write_sienna_file(
@@ -152,6 +157,8 @@ def write_sienna_file(
         for key, why in (answer.get("left_out") or {}).items()
         if key not in said
     ]
+    if answer.get("left_out"):
+        left_out.append(_KEPT_BESIDE)
     return [*map(str, answer["notes"]), *map(str, answer["dynamics_notes"]), *left_out]
 
 

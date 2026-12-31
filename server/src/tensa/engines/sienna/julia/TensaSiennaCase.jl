@@ -205,8 +205,9 @@ function _add_buses!(b::_Build, document, volts)
             type = "isolated"
         end
         v_set, a_set = _held_voltage(bus, document["generators"], volts)
-        v = _given!(b, rest, bus, "v_pu", _or(v_set, 1.0), nothing)
-        a = _given!(b, rest, bus, "angle_deg", _or(a_set, 0.0), nothing)
+        start = get(get(b.rules, "starts", Record()), string(number), (1.0, 0.0))
+        v = _given!(b, rest, bus, "v_pu", _or(v_set, Float64(start[1])), nothing)
+        a = _given!(b, rest, bus, "angle_deg", _or(a_set, Float64(start[2])), nothing)
         if v_set !== nothing && !_same(v_set, v)
             v = _hold!(rest, "v_pu", v, v_set)
         end

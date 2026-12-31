@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from tensa.core import worker
-from tensa.core.errors import AndesAppError, SetupFailedError, TdsRequestError
+from tensa.core.errors import AndesAppError, TdsRequestError
 from tensa.core.wrapper import Wrapper
 
 
@@ -135,26 +135,12 @@ def test_fixt_override_decides_the_label_for_a_trapezoidal_stream(
 
 
 @pytest.mark.integration
-def test_qndf_after_a_trapezoidal_run_is_refused_before_stream_start(
-    wrapper: Wrapper,
-) -> None:
-    first = _stream(wrapper, h=0.01)
-    assert first.stream_start()["fixed_step"] is True
-    before = _config_snapshot(wrapper)
-    bridges_before = _bridge_threads()
-
-    pipe = _RecordingPipe()
-    with pytest.raises(SetupFailedError, match="cannot replace the trapezoidal integrator"):
-        worker._handle_run_tds(
-            wrapper,
-            {"tf": 0.6, "stream": True, "integrator": "qndf"},
-            threading.Event(),
-            pipe,  # type: ignore[arg-type]
-            seq=2,
-        )
-    assert pipe.sent == [], "a refused run must not send stream_start or frames"
-    assert _config_snapshot(wrapper) == before
-    assert _bridge_threads() <= bridges_before
+def test_qndf_after_a_trapezoidal_run_begins_like_the_first(wrapper: Wrapper) -> None:
+    """ANDES cannot change to QNDF on a System that has stepped; every run has its own."""
+    assert _stream(wrapper, h=0.01).stream_start()["fixed_step"] is True
+    again = _stream(wrapper, integrator="qndf")
+    assert again.stream_start()["fixed_step"] is False
+    assert _config_snapshot(wrapper)[0] == "qndf"
 
 
 @pytest.mark.integration

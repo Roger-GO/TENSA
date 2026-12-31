@@ -477,10 +477,14 @@ class JuliaBridge(JuliaHost):
         max_iterations: int | None = None,
         method: str = "newton",
         enforce_q_limits: bool = False,
+        start: Mapping[int, tuple[float, float]] | None = None,
     ) -> dict[str, Any]:
         """Solve the AC power flow; only the keywords that differ from the
-        Julia function's own defaults are passed."""
+        Julia function's own defaults are passed. ``start`` has the magnitude and
+        the angle in degrees each bus starts at, in place of the case's."""
         keywords: dict[str, Any] = {}
+        if start is not None:
+            keywords["start"] = json.dumps({str(number): at for number, at in start.items()})
         if method != "newton":
             keywords["method"] = method
         if enforce_q_limits:
