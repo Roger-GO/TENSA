@@ -171,12 +171,14 @@ describe('<LinesGrid /> rating', () => {
     expect(cells('line-L2', ...RATING)).toEqual(['—', '—', '—']);
   });
 
-  it('keeps the rating of the run once a power flow has solved the case', () => {
+  it('shows the rating of the case as it is now, whatever the last run was judged on', () => {
     mockTopology = RATED;
     usePflowStore.setState({ lastRun: solved(), isRunning: false, error: null });
     render(<LinesGrid />);
-    // The run's own rating (100) wins over the case's, so it matches the loading beside it.
-    expect(cells('line-L1', ...RATING)).toEqual(['100', '112.400', 'Over rating']);
+    // The run had 100 and none for the second. Showing those would look as if a rating
+    // typed after the run had not been taken.
+    expect(cells('line-L1', ...RATING)).toEqual(['10', '112.400', 'Over rating']);
+    expect(cells('line-L2', 'rate_a')).toEqual(['—']);
   });
 });
 

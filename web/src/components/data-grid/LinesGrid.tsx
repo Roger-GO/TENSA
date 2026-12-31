@@ -187,7 +187,10 @@ export function LinesGrid({ className }: LinesGridProps) {
         p_to: finiteOrNull(flow?.p_to),
         q_to: finiteOrNull(flow?.q_to),
         loss: finiteOrNull(flow?.loss),
-        rate_a: finiteOrNull(flow?.rate_a) ?? ratingParam(line),
+        // The case's own first: it can have been changed since the run the loading is of.
+        rate_a: isFiniteNumber(line.params?.rate_a)
+          ? ratingParam(line)
+          : finiteOrNull(flow?.rate_a),
         loading,
         loading_check: loadingCheckText(loading),
       };
