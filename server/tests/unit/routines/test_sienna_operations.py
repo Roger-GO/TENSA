@@ -232,6 +232,12 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
             {"name": "gen-2", "bus": 2, "id": "2", "on": [False, True], "p_mw": [0.0, 40.0]},
         ],
         "cost": {"energy": 1.0, "startup": 2.0, "shutdown": 0.0, "fixed": 3.0, "total": 6.0}, "notes": [],
+        "slacks": [
+            {"variable": "SystemBalanceSlackUp__ACBus", "element": "2", "bus": 2,
+             "time": "2026-01-01T00:00:00", "value": 30.0},
+            {"variable": "SystemBalanceSlackDown__ACBus", "element": "1", "bus": 1,
+             "time": "2026-01-01T00:30:00", "value": 8.0},
+        ],
     }
     answer = _study(monkeypatch, "uc", [payload], load_profile=[1.0, 1.0], step_min=30.0)
     assert answer["summary"] == {"cost_usd": 6.0, "unserved_mwh": 15.0}
@@ -242,6 +248,10 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
     assert answer["notes"] == [
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "
         "time on and no minimum time off, so none holds there.",
+        "15 MWh of load are not served at bus:2 at hour 0: the units, or the branches that lead "
+        "there, cannot give more. The cost does not have them in it.",
+        "4 MWh are generated beyond the load at bus:1 at hour 0.5: the units that must run cannot "
+        "go down further.",
     ]
     failed = _study(monkeypatch, "uc", ["unit commitment did not solve: RunStatus.FAILED = 2"], load_profile=[9.0])
     assert failed["converged"] is False
