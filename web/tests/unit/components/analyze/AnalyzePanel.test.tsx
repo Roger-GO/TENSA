@@ -495,13 +495,20 @@ describe('<AnalyzePanel />', () => {
           ([url, init]) => String(url).endsWith(path) && (init as RequestInit)?.method === 'POST',
         );
 
+      // A run that was started stays under way: what is checked is that it
+      // was sent, not what the tab draws of its answer. It ends with its test,
+      // since the reads of the session wait for it.
+      let ends: (() => void)[] = [];
+      afterEach(() => {
+        ends.forEach((end) => end());
+        ends = [];
+      });
+
       beforeEach(() => {
         useRunModeStore.setState({ runRequest: null });
-        // A run that was started stays under way: what is checked is that it
-        // was sent, not what the tab draws of its answer.
         fetchSpy.mockImplementation((...args: unknown[]) =>
           (args[1] as RequestInit | undefined)?.method === 'POST'
-            ? new Promise<Response>(() => {})
+            ? new Promise<Response>((_, reject) => ends.push(() => reject(new TypeError('ended'))))
             : Promise.resolve(
                 json({ state: 'committed', buses: [], lines: [], generators: [], loads: [] }),
               ),
