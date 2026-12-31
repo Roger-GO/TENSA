@@ -125,7 +125,8 @@ class Tolerances(BaseModel):
         allow_inf_nan=False,
         description=(
             "The largest distance in the complex plane, in 1/s, at which two "
-            "eigenvalues still count as one mode."
+            "eigenvalues still count as one mode; a tenth of the size of the reference's "
+            "where that is more."
         ),
     )
 
@@ -394,5 +395,13 @@ class CompareResponse(BaseModel):
             "When something is switched in the runs, in seconds, as the ``study`` of the documents "
             "says. The series are compared without the step each falls in, because what an engine "
             "has between two samples around a jump is not known."
+        ),
+    )
+    tripped: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "When each unit that trips in the runs goes, in seconds, by its key. Its series are "
+            "compared until then: what a machine does off the network is not a result of the "
+            "case, and each engine gives something else for it."
         ),
     )

@@ -45,6 +45,9 @@ quantity and key:
   whole step apart, and the line drawn between two samples says nothing of when it jumped.
   A series that has the instant twice, before and after the event, has no such step. The
   instants are those of the disturbances in the two documents' ``study``.
+- The series of a unit are compared until it trips. What a machine does off the network is
+  not a result of the case: one engine holds its speed, another lets it run up on the power
+  of its turbine and a third gives zero.
 - ``swing_ref`` is the reference series' max minus min over the compared stretch,
   so a difference can be read against how far the quantity actually moved.
 - The tolerance is an absolute number in the series' unit. Relative tolerances
@@ -70,10 +73,13 @@ greedy pass can pair the two members of a close cluster the wrong way round and
 leave a third mode unmatched, and the modes of two engines on one case are
 exactly such clusters (the spike's three oscillatory modes sit at 0.64, 1.10 and
 1.13 Hz). Each conjugate pair is counted once, by its member with the
-non-negative imaginary part, because a conjugate pair is one mode. Before the
-assignment every cost past ``max_mode_distance`` is replaced by a value larger
-than it, so the assignment prefers every pair within the cap over one past it;
-pairs still past the cap afterwards are left unmatched on both sides. Zero
+non-negative imaginary part, because a conjugate pair is one mode. Two modes can
+be a pair up to ``max_mode_distance`` apart, or up to a tenth of the size of the
+reference's (``MODE_SHARE``) where that is more: two engines that model a machine
+or a governor a little differently move its swing mode by a few per cent, and such
+a mode is one that differs, not one that each engine has alone. The assignment
+weighs a distance by what its pair is allowed and prefers every pair within that
+over one past it; pairs still past it afterwards are left unmatched on both sides. Zero
 eigenvalues (both parts exactly zero, the angle-reference mode) are matched
 among themselves. Unmatched modes are listed, never ignored.
 
@@ -94,7 +100,7 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -140,6 +146,8 @@ DEFAULT_DAMPING_TOLERANCE = 1e-3  # damping ratio; like-for-like modes agree to 
 # accounted, and the closest distinct modes are 0.033 Hz apart in frequency
 # alone (0.2 1/s); 0.05 sits between.
 DEFAULT_MAX_MODE_DISTANCE = 0.05
+#: How far apart two modes may be and still be one, as a share of the size of the reference's.
+MODE_SHARE = 0.1
 
 _ANGLES = ("angle", "rotor_angle")
 
@@ -548,6 +556,11 @@ def _is_zero(z: complex) -> bool:
     return z.real == 0.0 and z.imag == 0.0
 
 
+def _allowed_distance(reference: complex, max_distance: float) -> float:
+    """How far from ``reference`` a mode of another engine may be and still be the same one."""
+    return max(max_distance, MODE_SHARE * abs(reference), 1e-300)
+
+
 def _hungarian(cost: _Array) -> list[tuple[int, int]]:
     """The minimum-cost one-to-one assignment of rows to columns, sorted.
 
@@ -611,19 +624,20 @@ def match_eigenvalues(
             [[abs(ref[i] - new[j]) for j in osc_new] for i in osc_ref],
             dtype=np.float64,
         )
-        # Cap every cost at a value past max_distance: two pairs farther than
-        # the cap then cost the same, so the assignment prefers every pair
-        # within it, and the drop below still leaves the rest unmatched.
-        capped = np.minimum(cost, max_distance + 1.0)
-        for r, c in _hungarian(capped):
+        allowed = np.array([[_allowed_distance(ref[i], max_distance)] for i in osc_ref])
+        # A pair farther apart than it may be costs as much as any other such pair and
+        # more than all that are not, so none of those is given up for it; the drop below
+        # leaves it unmatched.
+        too_far = float(min(len(osc_ref), len(osc_new)) + 1)
+        for r, c in _hungarian(np.where(cost <= allowed, cost / allowed, too_far)):
             matched.append((osc_ref[r], osc_new[c]))
     pairs: list[EigenvaluePair] = []
     used_ref: set[int] = set()
     used_new: set[int] = set()
     for i, j in matched:
         distance = abs(ref[i] - new[j])
-        if distance > max_distance:
-            continue  # farther apart than the cap: unmatched on both sides
+        if distance > _allowed_distance(ref[i], max_distance):
+            continue  # unmatched on both sides
         used_ref.add(i)
         used_new.add(j)
         fr = freq(ref[i], frequency_hz_ref, i)
@@ -667,6 +681,26 @@ def _events_of(study: Mapping[str, object] | None) -> tuple[float, ...]:
     return tuple(sorted(found))
 
 
+def _trips_of(study: Mapping[str, object] | None) -> dict[str, float]:
+    """When each unit a study trips goes, the first time."""
+    acting = (study or {}).get("disturbances")
+    found: dict[str, float] = {}
+    for item in acting if isinstance(acting, list) else []:
+        if isinstance(item, Mapping) and item.get("kind") == "gen_trip":
+            unit, at = str(item.get("target") or "").split("/", 1)[0], item.get("t")
+            if unit and isinstance(at, int | float) and math.isfinite(at):
+                found[unit] = min(float(at), found.get(unit, math.inf))
+    return found
+
+
+def _until(at: float | None, t: Sequence[float], y: Sequence[Any]) -> tuple[Sequence[float], Sequence[Any]]:
+    """A series before the instant ``at``, whole where there is none."""
+    if at is None:
+        return t, y
+    kept = [(a, b) for a, b in zip(t, y, strict=True) if a < at]
+    return [a for a, _ in kept], [b for _, b in kept]
+
+
 @dataclass(frozen=True)
 class ComparisonInput:
     """The part of a results document comparison reads."""
@@ -680,6 +714,8 @@ class ComparisonInput:
     matrix: MatrixTable | None = None
     #: When something is switched in the run, in seconds.
     events: tuple[float, ...] = ()
+    #: When each unit that trips in the run goes, in seconds, by its key.
+    trips: Mapping[str, float] = field(default_factory=dict)
 
     @classmethod
     def from_document(cls, doc: ResultsDocument) -> ComparisonInput:
@@ -697,6 +733,7 @@ class ComparisonInput:
             short_circuit=doc.tables.short_circuit,
             matrix=doc.tables.matrix,
             events=_events_of(doc.study),
+            trips=_trips_of(doc.study),
         )
 
 
@@ -800,6 +837,8 @@ class ComparisonResult:
     matrix: MatrixComparison | None = None
     #: The switching instants whose step the series were compared without.
     events: list[float] = field(default_factory=list)
+    #: When each unit that tripped went. Its series were compared until then.
+    tripped: dict[str, float] = field(default_factory=dict)
 
 
 def _pflow_mappings(
@@ -1219,6 +1258,7 @@ def compare_documents(
     ref_series = {(s.quantity, s.of): s for s in reference.series}
     new_series = {(s.quantity, s.of): s for s in comparison.series}
     events = sorted({*reference.events, *comparison.events})
+    trips = {**comparison.trips, **reference.trips}
     series_rows: list[SeriesDifference] = []
     not_comparable: list[NotComparable] = []
     shared = ref_series.keys() & new_series.keys()
@@ -1247,16 +1287,19 @@ def compare_documents(
                 f"and {new_s.unit} in the comparison; they must match"
             )
         tolerance = tolerances.get(quantity, DEFAULT_TOLERANCES.get(quantity))
+        gone = trips.get(of.split("/", 1)[0])
+        t_ref, y_ref = _until(gone, ref_s.t, ref_angles.get(pair_key, ref_s.y))
+        t_new, y_new = _until(gone, new_s.t, new_angles.get(pair_key, new_s.y))
         try:
             series_rows.append(
                 compare_series(
                     quantity,
                     of,
                     ref_s.unit,
-                    ref_s.t,
-                    ref_angles.get(pair_key, ref_s.y),
-                    new_s.t,
-                    new_angles.get(pair_key, new_s.y),
+                    t_ref,
+                    y_ref,
+                    t_new,
+                    y_new,
                     tolerance=tolerance,
                     events=events,
                 )
@@ -1320,4 +1363,5 @@ def compare_documents(
         short_circuit=short_circuit,
         matrix=matrix,
         events=events if series_rows else [],
+        tripped=trips if series_rows else {},
     )

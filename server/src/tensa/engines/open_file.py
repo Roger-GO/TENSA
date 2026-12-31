@@ -24,14 +24,16 @@ from tensa.core.errors import CaseLoadError
 from tensa.engines.andes.read import ReadCase, read_with_andes
 from tensa.engines.angle_limits import branches_of
 from tensa.engines.case_doc import (
+    BusRecord,
     CaseDocument,
     GeneratorRecord,
     LineRecord,
+    TransformerRecord,
     ZipFractions,
     system_base,
     validate_case_document,
 )
-from tensa.engines.case_facts import CaseFactsError, read_case_facts
+from tensa.engines.case_facts import CaseFactsError, TransformerFact, read_case_facts
 from tensa.engines.doc_raw import on_system_base
 from tensa.engines.keys import branch_key, load_key, named
 from tensa.engines.language.held import HELD_MARK, book_of, follow_keys, from_dict, open_case
@@ -51,6 +53,8 @@ _SYSTEM_MARK = b'"data_format_version"'
 #: which a number is one too.
 _FILLERS = frozenset({9999.0, 99999.0})
 _NO_LIMIT = 1e6
+#: How near two ratios are the same one, written with the digits of a file.
+_SAME_RATIO = 1e-9
 
 
 def _pandapower(path: Path) -> CaseDocument:
@@ -106,6 +110,40 @@ def program_of(path: Path) -> str:
     return "TENSA" if ours else "pandapower" if b"pandapower" in head else "ANDES"
 
 
+def _with_both_windings(
+    transformer: TransformerRecord,
+    fact: TransformerFact,
+    buses: dict[int, BusRecord],
+    base_mva: float,
+) -> TransformerRecord:
+    """``transformer`` with the ratio of its second winding, which ANDES's reader leaves out of
+    the tap for two of the three ways a RAW file gives it, and of the impedance for all."""
+    held = on_system_base(transformer, buses, base_mva)[1]
+    changed: dict[str, Any] = {}
+    if held and abs(fact.tap / held - 1.0) > _SAME_RATIO:
+        changed["tap"] = (1.0 if transformer.tap is None else transformer.tap) * fact.tap / held
+    if abs(fact.z_factor - 1.0) > _SAME_RATIO:
+        changed |= {
+            name: value * fact.z_factor
+            for name in ("r_pu", "x_pu")
+            if (value := getattr(transformer, name)) is not None
+        }
+    return transformer.model_copy(update=changed) if changed else transformer
+
+
+def _as_phase_shifter(line: LineRecord, shift_deg: float) -> TransformerRecord:
+    """The branch of a MATPOWER file with a ratio of 0 and a phase shift, which MATPOWER takes as
+    a transformer at its nominal ratio. ANDES's reader makes a line of it, without the shift."""
+    return TransformerRecord.model_validate(
+        {
+            **line.model_dump(by_alias=True),
+            "tap": 1.0,
+            "shift_deg": shift_deg,
+            "more": {name: v for name, v in line.more.items() if name not in ("Sn", "Vn1", "Vn2")},
+        }
+    )
+
+
 def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
     """``read`` with what the file says of its buses, branches and loads and ANDES does not.
 
@@ -142,6 +180,13 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             changed["v_min_pu"], changed["v_max_pu"] = limits[bus.number]
         if changed:
             found[bus.key] = bus.model_copy(update=changed)
+    if path.suffix.lower() == ".raw":
+        for fact in facts.transformers:
+            branch = record_of(branch_key(fact.from_bus, fact.to_bus, fact.ckt))
+            if isinstance(branch, TransformerRecord):
+                told = _with_both_windings(branch, fact, buses, base)
+                if told is not branch:
+                    found[branch.key] = records[branch.key] = told
     for ends in facts.end_admittances:
         branch = record_of(branch_key(ends.from_bus, ends.to_bus, ends.ckt))
         if branch is None:
@@ -163,17 +208,6 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             if value
         }
         found[branch.key] = branch.model_copy(update={"more": branch.more | beside})
-    shifted = [
-        entry.key
-        for branch in facts.shifts_of_no_ratio
-        if (entry := read.book.entry_of(branch_key(*branch))) is not None
-    ]
-    if shifted:
-        logging.getLogger("tensa.notice").warning(
-            "The branches %s have a phase shift in the file and a ratio of 0. They are lines without "
-            "the shift in the case, where MATPOWER takes the ratio as 1 and applies the shift.",
-            named(shifted),
-        )
     cancelled: list[str] = []
     for parts in facts.load_parts:
         load = record_of(load_key(parts.bus, parts.load_id))
@@ -200,6 +234,12 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             }
         )
 
+    shifters = {
+        line.key: _as_phase_shifter(line, shift)
+        for branch, shift in facts.shifts_of_no_ratio.items()
+        if isinstance(line := record_of(branch_key(*branch)), LineRecord)
+    }
+
     def put_back(held: Sequence[Any]) -> list[Any]:
         return [found.get(record.key, record) for record in held]
 
@@ -212,8 +252,8 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
     document = document.model_copy(
         update={
             "buses": put_back(document.buses),
-            "lines": put_back(document.lines),
-            "transformers": put_back(document.transformers),
+            "lines": [line for line in put_back(document.lines) if line.key not in shifters],
+            "transformers": [*put_back(document.transformers), *shifters.values()],
             "loads": put_back(document.loads),
         }
     )

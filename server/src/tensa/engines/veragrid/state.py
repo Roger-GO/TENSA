@@ -73,8 +73,11 @@ class VeraGridState:
         """Linearise a fresh grid, leaving the steady-state grid untouched."""
         rms = import_module("tensa.engines.veragrid.rms")
 
+        _exchange, document, _grid, _keys = self.require()
         grid, keys = self.fresh_grid()
-        return cast(dict[str, Any], rms.run_eig(grid, keys, load_model=load_model))
+        return cast(dict[str, Any], rms.run_eig(
+            grid, keys, document=document, load_model=load_model
+        ))
 
     def run_tds(
         self,

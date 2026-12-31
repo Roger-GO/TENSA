@@ -12,6 +12,7 @@ import numpy as np
 
 from tensa.core.errors import SetupFailedError, TdsRequestError, short_repr
 from tensa.core.fault_clearing import start_from_before_the_fault
+from tensa.core.in_step import fell_out, judge_machines_in_step
 from tensa.core.open_lines import give_open_lines_their_admittance
 from tensa.core.sound_steps import keep_voltages_sound
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
@@ -487,6 +488,7 @@ class TdsMixin(WrapperBase):
         start_from_before_the_fault(ss)
         keep_voltages_sound(ss)
         self._andes_ran_last = True
+        judge_machines_in_step(ss)
         try:
             ss.TDS.run()
         except Exception as exc:  # noqa: BLE001
@@ -507,6 +509,7 @@ class TdsMixin(WrapperBase):
             callpert_count=callpert_count,
             integrator=integrator,
             aborted=stopped,
+            message=fell_out(ss),
         )
 
 

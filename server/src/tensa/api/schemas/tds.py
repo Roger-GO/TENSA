@@ -331,6 +331,13 @@ class TdsBatchResult(RanInAnEngine):
     final_t: float = Field(
         ..., description="Last simulation time reached, in seconds."
     )
+    message: str | None = Field(
+        default=None,
+        description=(
+            "Why the run ended before its end time, where that is known: the machines of one "
+            "network fell out of step, for one."
+        ),
+    )
     callpert_count: int = Field(
         ...,
         description=(

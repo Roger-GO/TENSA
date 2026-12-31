@@ -69,7 +69,10 @@ class StudyTolerances(BaseModel):
     max_mode_distance: float = Field(
         default_factory=lambda: _engine_defaults()[2],
         gt=0.0,
-        description="The largest distance in 1/s at which two eigenvalues count as one mode.",
+        description=(
+            "The largest distance in 1/s at which two eigenvalues count as one mode; a tenth of "
+            "the size of the reference's where that is more."
+        ),
     )
 
 

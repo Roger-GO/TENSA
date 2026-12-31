@@ -26,7 +26,11 @@ from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.sequence import set_branches, set_machines, weak_earth, weak_earth_note
-from tensa.engines.veragrid.static import case_angles, newton_options
+from tensa.engines.veragrid.static import (
+    case_angles,
+    give_units_their_share,
+    newton_options,
+)
 from tensa.engines.zero_sequence import without_reactance
 
 PEAK = math.sqrt(2.0)
@@ -442,6 +446,7 @@ def build_emt_case(state: Any, options: dict[str, Any], fault_bus: str | None = 
         raise NoPowerFlowError(
             "VeraGrid's power flow did not converge, so the waveforms have nothing to start from"
         )
+    give_units_their_share(grid, keys, document, solved)
     # Where on the wave a fault falls depends on the angle the case gives its reference bus.
     solved.voltage = np.abs(solved.voltage) * np.exp(
         1j * np.asarray(case_angles(grid, document, solved.voltage))

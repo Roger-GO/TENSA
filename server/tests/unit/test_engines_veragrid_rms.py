@@ -21,6 +21,7 @@ from tensa.engines.registry import load_runtime
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms import run_eig, run_tds
+from tensa.engines.veragrid.static import run_pflow
 from tests._exchange import andes_system, loaded_state, make_exchange
 from tests._whole import whole_system
 
@@ -45,14 +46,14 @@ def ieee14_exchange(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def kundur_eig(kundur_exchange: dict[str, Any]) -> dict[str, Any]:
-    grid, keys, _document = _grid_and_keys(kundur_exchange)
-    return run_eig(grid, keys, load_model="impedance")
+    grid, keys, document = _grid_and_keys(kundur_exchange)
+    return run_eig(grid, keys, document=document, load_model="impedance")
 
 
 @pytest.fixture(scope="module")
 def ieee14_eig(ieee14_exchange: dict[str, Any]) -> dict[str, Any]:
-    grid, keys, _document = _grid_and_keys(ieee14_exchange)
-    return run_eig(grid, keys, load_model="impedance")
+    grid, keys, document = _grid_and_keys(ieee14_exchange)
+    return run_eig(grid, keys, document=document, load_model="impedance")
 
 
 def _andes_modes(exchange: dict[str, Any]) -> np.ndarray:
@@ -473,6 +474,28 @@ def test_the_units_of_one_bus_trip_as_one(
     assert one["rotor_speed|gen:2-1"][-1] == pytest.approx(both["rotor_speed|gen:2-1"][-1], abs=1e-6)
 
 
+def test_an_uneven_pair_stands_still_until_one_of_it_trips(kundur_exchange: dict[str, Any]) -> None:
+    """The unit that trips stands behind a breaker, and starts from its share of the bus."""
+    document = copy.deepcopy(kundur_exchange["document"])
+    unit = next(g for g in document["generators"] if g["key"] == "gen:2-1")
+    small = unit | {"id": "2", "key": "gen:2-2", "p_mw": 100.0, "q_mvar": 0.0, "mbase_mva": 150.0}
+    unit["p_mw"] -= 100.0
+    document["generators"].insert(2, small)
+    machine = next(one for one in document["devices"] if one["refs"].get("gen") == "gen:2-1")
+    other = copy.deepcopy(machine)
+    other["key"] = machine["key"].replace("gen:2-1", "gen:2-2")
+    other["refs"]["gen"] = "gen:2-2"
+    other["params"]["Sn"] = 150.0
+    document["devices"].append(other)
+    exchange = _rewritten(document)
+    whole = _tds(exchange, [])
+    run = _tds(exchange, [{"kind": "gen_trip", "target": "gen:2-2", "t": _T_EVENT}])
+    before = run["t"] < _T_EVENT
+    for name in ("rotor_angle|gen:2-1", "rotor_angle|gen:2-2", "voltage|bus:2"):
+        assert np.ptp(run[name][before]) <= 1e-7, name
+        assert run[name][0] == pytest.approx(whole[name][0], abs=1e-7), name
+
+
 def _alter(model: str, bus: int, source: str, method: str, amount: float) -> Callable[[Any], None]:
     """ANDES's Alter of a control of the machine on a bus."""
 
@@ -644,7 +667,8 @@ def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
     exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
     grid, keys, notes = build_grid(exchange)
     assert not keys.left_out, notes
-    answer = run_eig(grid, keys, load_model="impedance")
+    document = CaseDocument.model_validate(exchange["document"])
+    answer = run_eig(grid, keys, document=document, load_model="impedance")
     ours = [complex(z["real"], z["imag"]) for z in answer["eigenvalues"]]
     for mode in _positive_modes(_andes_modes(exchange)):
         if mode.imag > 3.0:
@@ -666,7 +690,8 @@ def test_machines_rated_apart_from_their_generators_have_andes_modes(
 ) -> None:
     exchange = make_exchange(tmp_path, name)
     grid, keys, _notes = build_grid(exchange)
-    answer = run_eig(grid, keys, load_model="impedance")
+    document = CaseDocument.model_validate(exchange["document"])
+    answer = run_eig(grid, keys, document=document, load_model="impedance")
     ours = [complex(z["real"], z["imag"]) for z in answer["eigenvalues"]]
     import andes
 
@@ -691,8 +716,9 @@ def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) 
     grid, keys, notes = build_grid(exchange)
     assert list(keys.left_out) == ["gen:3-1"]
     assert not any(str(tmp_path) in note for note in notes)
+    document = CaseDocument.model_validate(exchange["document"])
     with pytest.raises(AndesAppError) as refused:
-        run_eig(grid, keys, load_model="impedance")
+        run_eig(grid, keys, document=document, load_model="impedance")
     said = str(refused.value)
     assert "gen:3-1 (GENROU, TGOV1, EXDC2: " in said
     assert "saturation" in said
@@ -863,3 +889,48 @@ def test_angles_stand_from_the_reference_of_the_case() -> None:
     assert {key: found[f"angle|{key}"] for key in solved} == pytest.approx(solved, abs=1e-5)
     # A machine that gives power runs ahead of its bus.
     assert found["rotor_angle|gen:10-1"] > solved["bus:10"]
+
+
+def test_each_machine_of_a_shared_bus_starts_from_the_power_the_power_flow_shows(
+    kundur_exchange: dict[str, Any],
+) -> None:
+    """Only the total of a bus follows from the network, and VeraGrid's own split of it gave
+    a small unit the reactive power of the machine beside it: that machine then started a
+    radian away from where its share of the power flow puts it."""
+    exchange = copy.deepcopy(kundur_exchange)
+    data = exchange["document"]
+    for bus, planned in ((1, 40.0), (2, -60.0)):
+        first = next(one for one in data["generators"] if one["bus"] == bus)
+        data["generators"].append(
+            {**copy.deepcopy(first), "key": f"gen:{bus}-9", "id": "9", "p_mw": 30.0,
+             "q_mvar": planned}
+        )
+        machine = next(one for one in data["devices"] if one["key"] == f"gen:{bus}-1/machine")
+        assert machine["kind"] == "GENCLS"
+        twin = copy.deepcopy(machine)
+        twin["key"] = f"gen:{bus}-9/machine"
+        twin["refs"]["gen"] = f"gen:{bus}-9"
+        data["devices"].append(twin)
+    # A unit out of service that is alone at its bus has no part in it.
+    data["generators"].append(
+        {**copy.deepcopy(data["generators"][0]), "key": "gen:7-9", "id": "9", "bus": 7,
+         "in_service": False}
+    )
+    grid, keys, document = _grid_and_keys(exchange)
+    solved = run_pflow(grid, keys, document)
+    run = _tds(exchange, [], t_end=0.05)
+    shared = {}
+    for key, output in solved["generator_outputs"].items():
+        if key == "gen:7-9":
+            continue
+        params = next(one for one in data["devices"] if one["key"] == f"{key}/machine")["params"]
+        bus = f"bus:{output['bus']}"
+        at = output["v"] * np.exp(1j * run[f"angle|{bus}"][0])
+        base = params.get("Sn", 100.0)
+        current = np.conj(complex(output["p"], output["q"]) / base / at)
+        behind = at + complex(params.get("ra", 0.0), params["xd1"]) * current
+        started = run[f"rotor_angle|{key}"][0]
+        assert started == pytest.approx(float(np.angle(behind)), abs=1e-5), key
+        shared[key] = started
+    # The two units of a bus do not stand at one angle, so the split is what is tested.
+    assert abs(shared["gen:1-1"] - shared["gen:1-9"]) > 0.05

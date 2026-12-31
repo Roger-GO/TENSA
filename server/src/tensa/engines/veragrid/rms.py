@@ -29,7 +29,7 @@ from tensa.engines.series_names import build_name
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms_solver import prepared, shared_parts
 from tensa.engines.veragrid.rotor import rotor_of
-from tensa.engines.veragrid.static import case_angles, newton_options
+from tensa.engines.veragrid.static import case_angles, give_units_their_share, newton_options
 from tensa.engines.zero_sequence import named
 
 _CLEARING_STEPS = 12
@@ -188,8 +188,8 @@ def _drop_apart(grid: Any, keys: KeyMap) -> list[str]:
     ]
 
 
-def _solved_power_flow(grid: Any) -> Any:
-    """The operating point the dynamics start from."""
+def _solved_power_flow(grid: Any, keys: KeyMap, document: CaseDocument) -> Any:
+    """The operating point the dynamics start from, the one a power flow of the case shows."""
     import VeraGridEngine as vg
 
     solved = vg.power_flow(grid, newton_options())
@@ -197,10 +197,13 @@ def _solved_power_flow(grid: Any) -> Any:
         raise AndesAppError(
             "VeraGrid's power flow did not converge, so there is no operating point to start from"
         )
+    give_units_their_share(grid, keys, document, solved)
     return solved
 
 
-def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
+def run_eig(
+    grid: Any, keys: KeyMap, *, document: CaseDocument, load_model: str
+) -> dict[str, Any]:
     """Linearise the attached RMS system and serialise TENSA's ``EigResult``.
 
     Eigenvalues and participation factors come from one decomposition of the
@@ -218,7 +221,7 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
     notes = _drop_apart(grid, keys)
     _check_machines(keys)
     notes += attach_rms(grid, load_model)
-    pf_results = _solved_power_flow(grid)
+    pf_results = _solved_power_flow(grid, keys, document)
     driver: Any = None
     try:
         with shared_parts():
@@ -535,7 +538,9 @@ def _move_behind_breaker(grid: Any, generator: Any, key: str) -> Any:
     return breaker
 
 
-def _starting_values(grid: Any, parameters: list[Any]) -> dict[int, float]:
+def _starting_values(
+    grid: Any, keys: KeyMap, document: CaseDocument, parameters: list[Any]
+) -> dict[int, float]:
     """What the named event parameters stand at when the run starts.
 
     A reference is worked out by the model's own initialisation, so the problem is
@@ -545,7 +550,9 @@ def _starting_values(grid: Any, parameters: list[Any]) -> dict[int, float]:
     from VeraGridEngine.Simulations.Rms.problems.rms_problem_dae import RmsProblemDae
     from VeraGridEngine.Simulations.Rms.rms_options import RmsOptions
 
-    problem = RmsProblemDae(grid=grid, options=RmsOptions(), pf_results=_solved_power_flow(grid))
+    problem = RmsProblemDae(
+        grid=grid, options=RmsOptions(), pf_results=_solved_power_flow(grid, keys, document)
+    )
     problem.set_events_group(None)
     values = problem._variable_parameters_values
     return {
@@ -631,7 +638,11 @@ def _without_what_changes_nothing(
 
 
 def _add_disturbances(
-    grid: Any, keys: KeyMap, disturbances: list[dict[str, Any]], load_model: str
+    grid: Any,
+    keys: KeyMap,
+    document: CaseDocument,
+    disturbances: list[dict[str, Any]],
+    load_model: str,
 ) -> list[str]:
     """Translate study disturbances into VeraGrid's RMS events, and return notes.
 
@@ -703,7 +714,7 @@ def _add_disturbances(
             )
 
     relative = [change.parameter for change in changes if change.method != "="]
-    values = _starting_values(grid, relative) if relative else {}
+    values = _starting_values(grid, keys, document, relative) if relative else {}
     for change in sorted(changes, key=lambda one: one.t):
         parameter = change.parameter
         value = values[parameter.uid] = change.after(values.get(parameter.uid, 0.0))
@@ -879,7 +890,7 @@ def run_tds(
     notes = _drop_apart(grid, keys)
     _check_machines(keys)
     notes += attach_rms(grid, load_model)
-    notes += _add_disturbances(grid, keys, disturbances, load_model)
+    notes += _add_disturbances(grid, keys, document, disturbances, load_model)
     rotors = {key: rotor_of(unit) for key, unit in keys.generators.items() if unit.active}
     still = [key for key, pair in rotors.items() if pair is None]
     if still:
@@ -887,7 +898,7 @@ def run_tds(
             f"No rotor speed or angle for {_listed(still)}: the model has no rotor whose angle "
             "turns with one speed."
         )
-    pf_results = _solved_power_flow(grid)
+    pf_results = _solved_power_flow(grid, keys, document)
     turn = {
         id(bus): angle - float(np.angle(own))
         for bus, angle, own in zip(

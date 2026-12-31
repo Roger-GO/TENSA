@@ -200,6 +200,7 @@ async def run_tds(
         job_id=run_id,
         converged=bool(payload["converged"]),
         final_t=float(payload["final_t"]),
+        message=payload.get("message"),
         callpert_count=int(payload.get("callpert_count", 0)),
         integrator=payload.get("integrator", "trapezoidal"),
         notes=[str(note) for note in payload.get("notes") or []],

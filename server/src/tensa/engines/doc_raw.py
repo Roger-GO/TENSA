@@ -160,19 +160,17 @@ def _transformer_lines(
 
     The impedance is on the transformer's own MVA and, with NOMV1 left at 0, on the
     voltage of its first bus: readers differ in what they make of another rated voltage.
-    The winding voltages carry the off-nominal ratio.
+    The first winding carries the whole off-nominal ratio and the second stands at the
+    voltage of its bus. A ratio of the second one scales the impedance in some programs
+    (PSS/E, PowerSystems) and not in others.
     """
     if transformer.x_pu is None:
         raise CaseDocumentError(f"transformer {transformer.key} has no reactance")
     from_bus = buses[transformer.from_bus]
     to_bus = buses[transformer.to_bus]
     rate = transformer.rate_mva if transformer.rate_mva is not None else base_mva
-    # A bus without a base voltage is written at 1 kV, where a winding's own kV would be read
-    # as a ratio of it: there the winding is at the bus's voltage, as `on_system_base` has it.
-    vn_from = (transformer.vn_from_kv or from_bus.vn_kv) if from_bus.vn_kv else 1.0
-    vn_to = (transformer.vn_to_kv or to_bus.vn_kv) if to_bus.vn_kv else 1.0
-    tap = 1.0 if transformer.tap is None else transformer.tap
-    on_bus_voltage = (vn_from / (from_bus.vn_kv or vn_from)) ** 2
+    scale, ratio = on_system_base(transformer, buses, base_mva)
+    on_bus_voltage = scale * rate / base_mva
     return [
         ", ".join(
             [
@@ -201,13 +199,13 @@ def _transformer_lines(
         ),
         ", ".join(
             [
-                repr(tap * vn_from),
+                repr(ratio * (from_bus.vn_kv or 1.0)),
                 "0.0",
                 _number(transformer.shift_deg),
                 *_ratings(transformer),
             ]
         ),
-        ", ".join([repr(vn_to), "0.0"]),
+        ", ".join([repr(to_bus.vn_kv or 1.0), "0.0"]),
     ]
 
 

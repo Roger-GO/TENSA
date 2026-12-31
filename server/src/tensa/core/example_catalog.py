@@ -297,6 +297,13 @@ class Example(_Model):
             "entry of kind ``external``."
         ),
     )
+    not_ready_for: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Analyses (by routine) that wait although the case has that data, because the only "
+            "engine that has them does not take the values of one of its models."
+        ),
+    )
     default: bool = Field(
         False, description="Whether the case is put in an empty workspace when the server starts."
     )

@@ -426,9 +426,21 @@ def test_match_eigenvalues_recovers_a_shuffled_spectrum_of_a_large_case_quickly(
     assert elapsed < 2.0
 
 
+def test_a_swing_mode_that_two_engines_place_a_little_apart_is_one_that_differs() -> None:
+    # A machine with a governor and a wind plant beside it, in ANDES and in Sienna, whose TGOV1
+    # gives a torque where that of ANDES gives a power.
+    andes = [-1.665203 + 11.583799j, -1.665203 - 11.583799j, -0.423842 + 0.249647j, -0.070111]
+    sienna = [-1.727417 + 11.581431j, -1.727417 - 11.581431j, -0.423751 + 0.249714j, -0.073436]
+    pairs, only_andes, only_sienna = match_eigenvalues(andes, sienna)
+    assert (only_andes, only_sienna) == ([], [])
+    swing = max(pairs, key=lambda pair: pair.frequency_hz_ref)
+    assert (swing.index_ref, swing.index_new, swing.within_tolerance) == (0, 0, False)
+
+
+@pytest.mark.unit
 def test_match_eigenvalues_distance_cap_leaves_both_sides_unmatched() -> None:
     pairs, unmatched_ref, unmatched_new = match_eigenvalues(
-        [4.0j], [4.2j], max_distance=0.05
+        [4.0j], [4.5j], max_distance=0.05
     )
 
     assert pairs == []
@@ -857,6 +869,32 @@ def test_a_series_with_the_instant_twice_is_compared_right_up_to_it() -> None:
         tolerance=0.1, events=[1.0],
     )
     assert (told.max_diff, told.max_diff_t) == (pytest.approx(0.2), 1.0)
+
+
+def test_a_unit_is_compared_until_it_trips() -> None:
+    """One engine holds the speed of a machine off the network and another lets it run up."""
+    t = [0.0, 0.5, 0.9, 1.1, 1.5, 2.0]
+    acting = [{"kind": "gen_trip", "target": "gen:8-1", "t": 1.0}]
+
+    def doc(after: list[float]) -> ComparisonInput:
+        both = [
+            Series(quantity="rotor_speed", of=key, unit="pu", t=t, y=[1.0, 1.0, 1.0, *after])
+            for key in ("gen:8-1", "gen:8-10")
+        ]
+        return ComparisonInput.from_document(ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name="andes", versions={"andes": "2.0.0"}),
+            study={"routine": "tds", "disturbances": acting},
+            status="completed",
+            series=both,
+            tables=ResultsTables(),
+        ))
+
+    result = compare_documents(doc([1.0, 1.0, 1.0]), doc([1.02, 1.1, 1.2]), tolerances={})
+    found = {row.key: row.max_diff for row in result.series}
+    assert found["gen:8-1"] == pytest.approx(0.0, abs=1e-12)
+    assert found["gen:8-10"] == pytest.approx(0.2)
+    assert result.tripped == {"gen:8-1": 1.0}
 
 
 def test_the_events_are_those_of_the_study() -> None:

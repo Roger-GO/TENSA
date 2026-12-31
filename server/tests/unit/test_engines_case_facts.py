@@ -121,7 +121,8 @@ def test_winding_2_off_its_bus_base_gets_a_note() -> None:
     assert "transformer 1-2 circuit '1'" in note
     assert "winding 1 ratio 1.1" in note
     assert "winding 2 ratio 1.05" in note
-    assert "ANDES ignores it" in note
+    # What becomes of it: the tap is the quotient, and the impedance moves to winding 1.
+    assert "quotient" in note and "square of the second" in note
 
 
 @pytest.mark.unit

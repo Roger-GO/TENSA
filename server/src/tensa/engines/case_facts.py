@@ -42,6 +42,11 @@ class TransformerFact:
     ``b_total`` is the line charging of a MATPOWER transformer row (its ``b``,
     per unit on the system base), half at each end inside the ratio; a PSS/E
     transformer record has none, and 0.0 is given.
+
+    ``z_factor`` is what the impedance of a PSS/E record is multiplied by when the two
+    ratios are brought together into ``tap``: the square of the ratio of winding 2. PSS/E
+    has the impedance between two ideal transformers, one at each winding, and moving the
+    second one across it scales it so (equation 4.21b of its Program Application Guide).
     """
 
     from_bus: int
@@ -50,6 +55,7 @@ class TransformerFact:
     tap: float
     shift_rad: float
     b_total: float = 0.0
+    z_factor: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -403,14 +409,14 @@ def read_psse_raw_facts(text: str, *, one_of_two: bool = False) -> CaseFacts:
             notes.append(
                 f"transformer {i_bus}-{j_bus} circuit {ckt!r}: winding 1 ratio "
                 f"{ratio1!r}, winding 2 ratio {ratio2!r} (per unit of the bus "
-                f"base). The tap is their quotient, but engines differ in how "
-                f"they treat a winding-2 ratio (ANDES ignores it), and the "
-                f"transformer's impedance is defined on winding 1's side, which "
-                f"a single ratio does not carry."
+                f"base). The tap is their quotient and the impedance is multiplied "
+                f"by the square of the second."
             )
         ang1 = _number(winding1, 2, 0.0)
         transformer_facts.append(
-            TransformerFact(i_bus, j_bus, ckt, ratio1 / ratio2, math.radians(ang1))
+            TransformerFact(
+                i_bus, j_bus, ckt, ratio1 / ratio2, math.radians(ang1), z_factor=ratio2**2
+            )
         )
         # RATA1 (RATE1 of winding 1 at revision 34): the fourth field of the
         # record's third line, after WINDV1, NOMV1, ANG1.
