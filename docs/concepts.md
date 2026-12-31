@@ -41,6 +41,8 @@ TENSA holds the case itself, so it makes an engine's model of it again when some
 
 `POST /api/sessions/{id}/reload` goes back to the case as its file has it and drops the edits and the disturbances. With `?keep_edits=true` the edits stay. It is not needed before another run, which starts at 0 s.
 
+A run does not carry on from the one before it. For what comes after the end of a run, ask for a longer one: its first part is the run you had.
+
 ## Disturbances
 
 A time-domain run applies disturbances. There are three kinds:

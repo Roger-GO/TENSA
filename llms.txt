@@ -244,7 +244,8 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, 
                  mismatch (null for NaN), equation}], both listed whether or not the test ran, each capped at 500 rows
                  with diagnostics_truncated. A failed test is 200 with test_ok false, and ANDES's tables are in the
                  messages. Runs setup and the power flow first ("pflow" in the body: its settings). The next POST /tds initialises
-                 for itself.
+                 for itself. A run never carries on from the one before it: for what comes after its end ask
+                 for a longer tf, whose first part is the same.
                  422 on a case with no dynamic models or a power flow that does not converge)
                  POST /sessions/{id}/abort  (cooperative abort of a running TDS)
 Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"|"eig", "engine", "result", optional
