@@ -8,23 +8,15 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import type { DisturbanceSpec } from '@/api/types';
-import { blankFaultSpec } from '@/store/disturbance';
+import { blankFault } from '@/lib/disturbances';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { DisturbanceForm } from './DisturbanceForm';
 
 /**
- * AddEventDialog — Radix Dialog wrapping ``DisturbanceForm`` for the
- * primary "Add disturbance" entry point AND the "edit existing" entry
- * (clicking a marker).
- *
- * Modes:
- * - ``add``: opens with a fresh blank Fault spec; Save → onSave(spec)
- *   creates a new disturbance.
- * - ``edit``: opens pre-filled from ``initialSpec``; Save → onSave(spec)
- *   replaces the existing disturbance's spec.
- *
- * Save is gated on validity — if any sub-form reports errors, the Save
- * button is disabled. Cancel and Esc close without applying the draft.
+ * The dialog a disturbance is added or edited in (`DisturbanceForm`). `initialSpec` edits one
+ * and keeps its kind; without it the form starts on a fault, or on `seedSpec` where the dialog
+ * was opened from an element. Save is held while a field is not filled in right, and Cancel
+ * and Esc change nothing.
  */
 
 export interface AddEventDialogProps {
@@ -32,11 +24,11 @@ export interface AddEventDialogProps {
   onOpenChange: (next: boolean) => void;
   /**
    * If provided, the dialog opens in edit mode pre-filled with this spec.
-   * If null, opens in add mode with a blank Fault spec.
+   * If null, opens in add mode with an empty fault.
    */
   initialSpec?: DisturbanceSpec | null;
   /**
-   * Add-mode prefill (e.g., the currently-selected element's idx). Unlike
+   * What an added one starts on. Unlike
    * ``initialSpec`` this does NOT switch the dialog to edit mode — the
    * kind picker stays visible and the title remains "Add disturbance".
    * Callers must keep the reference stable (memoize) while the dialog is
@@ -58,12 +50,12 @@ export function AddEventDialog({
   // Local draft owned by the dialog; reset each time the dialog opens so
   // closing+reopening doesn't carry the previous draft over.
   const [draft, setDraft] = useState<DisturbanceSpec>(
-    () => initialSpec ?? seedSpec ?? blankFaultSpec(),
+    () => initialSpec ?? seedSpec ?? blankFault(),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Reset while rendering, so the first frame of an opening holds its own draft.
   if (useDepsChanged([open, initialSpec, seedSpec]) && open) {
-    setDraft(initialSpec ?? seedSpec ?? blankFaultSpec());
+    setDraft(initialSpec ?? seedSpec ?? blankFault());
     setErrors({});
   }
 
@@ -80,8 +72,8 @@ export function AddEventDialog({
       <DialogContent data-testid="add-event-dialog">
         <DialogTitle>{isEdit ? 'Edit disturbance' : 'Add disturbance'}</DialogTitle>
         <DialogDescription className="mt-1">
-          A fault, a trip or reconnection, or a change of a parameter at a set time. It acts in the
-          runs of every engine.
+          Something that happens to the system at a set time. It acts in the time-domain runs of
+          every engine.
         </DialogDescription>
         {/* A form, so that Enter in a field adds what is filled in. */}
         <form

@@ -6,6 +6,7 @@ import { RunReadinessNote } from '@/components/analyze/RunReadinessNote';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { useRunReadiness } from '@/lib/useRunReadiness';
 import { usePflowRunAction } from '@/lib/usePflowRunAction';
 import { useRunEngine } from '@/lib/chosenEngines';
@@ -203,9 +204,8 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
       </header>
 
       <p className="text-muted-foreground text-xs leading-snug">
-        Used by <strong>Run PF</strong>, and kept until you open another case. A time-domain run
-        starts from the last converged power flow, so run PF first; one that has to solve it itself
-        uses the case&apos;s own settings.
+        Used by every power flow, also the one another analysis starts from, and kept until you open
+        another case. What the engine of a run does not take is left out.
       </p>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] items-start gap-x-4 gap-y-3">
@@ -376,7 +376,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
               data-testid="pflow-options-run"
               aria-describedby={readiness.disabledReason ? 'pflow-options-run-hint' : undefined}
             >
-              {isRunning ? 'Running PF…' : 'Run PF'}
+              {isRunning ? RUNNING : RUN_WORDS.pflow}
             </Button>
           </div>
           <RunReadinessNote routine="pflow" testId="pflow-options-run" />

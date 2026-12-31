@@ -8,6 +8,7 @@ import { runEngineNow } from '@/lib/chosenEngines';
 import { engineTakesTdsField, takenLoadModel, type TdsField } from '@/lib/engines';
 import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
 import { runDaeVars } from '@/lib/runDaeVars';
+import { startingPowerFlow } from '@/lib/startingPowerFlow';
 import { useSessionStore } from '@/store/session';
 import { MAX_TDS_DAE_VARS, useUiStore, type TdsIntegrator } from '@/store/ui';
 import type { TdsArgs, TdsIntegratorWire, VarGroup } from '@/streaming/RunStream';
@@ -67,5 +68,6 @@ export function tdsArgsNow(
       ? { tdsConfigOverrides: overrides }
       : {}),
     ...(loadModel === null ? {} : { loadModel }),
+    ...startingPowerFlow('tds', engine),
   };
 }

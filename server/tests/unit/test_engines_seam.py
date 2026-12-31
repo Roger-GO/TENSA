@@ -203,6 +203,24 @@ def test_a_shared_slack_is_refused_where_there_is_none(engine: str) -> None:
     assert arguments_for(engine, "run_pflow", {"distributed_slack": False})
 
 
+@pytest.mark.parametrize("engine", ENGINE_NAMES)
+def test_an_engine_lists_whether_its_start_takes_settings(engine: str) -> None:
+    """``pflow`` is a field of a routine where a request may give it, and only there."""
+    if engine_unavailable_reason(engine) is not None:
+        pytest.skip("not here")
+    options = engine_capabilities(engine)["routine_options"]
+    ops = {"eig": "run_eig", "tds": "run_tds", "cpf": "run_cpf", "se": "generate_measurements_from_pflow"}
+    given = {"pflow": {"enforce_q_limits": True}}
+    for routine, op in ops.items():
+        if op not in ENGINE_OPS[engine]:
+            continue
+        if "pflow" in options[routine].get("fields", []):
+            assert arguments_for(engine, op, given)["pflow"] == given["pflow"]
+        else:
+            with pytest.raises(PflowRequestError):
+                arguments_for(engine, op, given)
+
+
 def test_engine_capabilities_sienna_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

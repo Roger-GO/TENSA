@@ -2,8 +2,8 @@
 
 The UI validates and writes layouts with a schema of its own
 (``web/src/components/sld/sidecar.ts``, and ``sidecarCore.ts`` beside it for the
-part the first screen loads), since it must read a curated layout and
-build a document before any request is made. Two things hold the copies
+part the first screen loads), since it builds a document before any
+request is made. Two things hold the copies
 together. The constants a write depends on are checked here against
 ``tensa.core.layout``. And one fixture, ``web/tests/fixtures/layout-v2.json``, is
 read by the tests of both sides: a version 2 document with something in every

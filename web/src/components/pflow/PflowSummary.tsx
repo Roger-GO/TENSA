@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { ExportMenu } from '@/components/export/ExportMenu';
 import { recordsToCsv } from '@/components/export/exportToCsv';
 import { useExportCaseName } from '@/components/export/useExportCaseName';
-import { engineLabel } from '@/lib/engines';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { openPflowComparePanel } from '@/lib/openPflowPanel';
@@ -118,9 +117,7 @@ export function PflowSummary({ className }: PflowSummaryProps) {
         {status}
         {summary !== null && lastRun !== null ? (
           <span data-testid="pflow-summary-settings">
-            {' '}
-            Ran in {engineLabel(lastRun.engine)}
-            {settings === null ? '' : ` with ${describeSettings(settings)}`}.
+            {settings === null ? '' : ` Solved with ${describeSettings(settings)}.`}
           </span>
         ) : null}
       </p>

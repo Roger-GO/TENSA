@@ -19,7 +19,7 @@ A script usually goes through these steps.
 
 1. `POST /api/sessions` creates a session and answers with its `session_id`.
 2. `POST /api/sessions/{id}/case` loads a case: `{"primary_path": "ieee14_full.xlsx"}`, with an optional `"addfiles": ["ieee14.dyr"]` for the dynamic data of a `.raw` case. The answer is the topology: buses, lines, transformers, generators, loads, shunts and controllers, with every other device of the case (a motor, an area, a DC node) under `others`.
-3. Change it, now or after any run: `POST /api/sessions/{id}/disturbances` adds faults, toggles and alters, `POST /api/sessions/{id}/elements` adds an element (`GET /api/topology/schema` lists every model a case can hold and the parameters of each), `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
+3. Change it, now or after any run: `POST /api/sessions/{id}/disturbances` adds faults, trips, load changes and changes of a reference or a parameter, `POST /api/sessions/{id}/elements` adds an element (`GET /api/topology/schema` lists every model a case can hold and the parameters of each), `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
 4. `POST /api/sessions/{id}/pflow` solves the power flow and `POST /api/sessions/{id}/tds` runs a time-domain simulation. Each is of the case as it stands, with the disturbances added so far.
 5. `GET /api/sessions/{id}/operating-point` reads the result: bus voltages and angles, line flows, generator outputs and load consumption. After a time-domain run it is the final state of the run.
 6. `POST /api/sessions/{id}/reload` goes back to the case as its file has it, without the edits and the disturbances. With `?keep_edits=true` the edits stay. Neither a change nor another run needs one: every run starts from the case at 0 s. For what comes after the end of a run, ask for a longer one, whose first part is the same.
@@ -103,7 +103,7 @@ A request that cannot run is refused with a 422 before any engine starts. The an
 
 ### Filling in what an analysis needs
 
-`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
+`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`; `settled_by` names the option of the engine that lets it run all the same, as `leave_out_unsupported` does for a dynamic model it has no equations for), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
 
 The values go back in one request, for as many elements as needed:
 

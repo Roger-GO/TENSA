@@ -27,7 +27,9 @@ GET /api/version and tensa --version say which version is running.
 GET /engines                               → {"engines": [...]}  (every engine the server knows, available or not, each with
                                              available, unavailable_reason, versions, formats it writes, routines, ops; no session needed)
 2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]
-3. POST /sessions/{id}/disturbances        faults, toggles and alters for the next run; DELETE takes them all off
+3. POST /sessions/{id}/disturbances        what happens in the next run: fault, toggle and alter by model and idx, or the kinds of a
+                                             study by key (bus_fault, branch_trip, branch_close, gen_trip, load_step in MW and MVAr,
+                                             setpoint, set); DELETE takes them all off
 4. POST /sessions/{id}/pflow               → converged flag + bus voltages; or POST /sessions/{id}/tds {"tf": 5.0} for time-domain (batch, synchronous)
                                              pflow also returns, per line, P/Q at both ends, the loss and the loading in % of rate_a (null when unrated),
                                              per generator, its Q limits in MVAr, and a "summary" (generation, load, shunts, losses, slack output)
@@ -67,7 +69,8 @@ runs on any engine that has it: TENSA translates the case, so there is nothing t
 1b. GET  /sessions/{id}/analyses?routine=opf → that one analysis with every value it waits for. "missing" stops it on every
                                              engine; "conditional" stops only its "engines", or only what "when" says; "assumed" is what
                                              is taken where the case says nothing. Each is {need, id, detail, enough: one|all, values (the
-                                             least number that meets it), engines, when, count, places}, and a place is {key, field, name,
+                                             least number that meets it), engines, when, settled_by (the option of those engines that lets
+                                             them run all the same, sent as true), count, places}, and a place is {key, field, name,
                                              label, unit, sheet, column (of the workbook), why, suggestion: {value, source}|null, now,
                                              choice}. The list without "routine" has "count" and leaves "places" empty. "can_fill" says
                                              whether the next route works on this session. A suggestion is a choice for the user: never
@@ -236,6 +239,9 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, 
                  GET /sessions/{id}/tds/controllers  (the devices of the loaded case a controller can command, each with
                  "p_limit" in MW and "variables": dae_vars names for its command "Pext", frequency "fHz", current and
                  state of charge; "coi_available" false means only "frequency":"bus" works; needs no run)
+                 POST /sessions/{id}/tds/in-step  (did the machines stay in step: {"engine", "traces": the rotor angles
+                 of a run on that engine, in the shape of the "traces" of a batch run}. Returns {"out_of_step": null or
+                 {t, ahead, behind}}, the rule and the shape of an outcome of /analyses)
                  POST /sessions/{id}/tds/init  (initialise the dynamic models and stop before the first step, to find
                  what does not start from a steady state; body optional {"test_init": true}, false skips ANDES's check
                  for this call only. Returns initialized, test_ok (null when not checked, which does not mean clean;
@@ -421,7 +427,7 @@ Examples:        GET /examples  → {"examples": [...]}: the catalog of example 
                  all the same, for a value their only engine does not take), "holds" (the data in the file:
                  network, dynamics, every-machine, costs, limits, machine-impedance, every-impedance, ratings, areas), "ready_for" (the analyses that is enough
                  for, by name), "default", "provenance" (kind
-                 andes | bundled | external, file path, sha256, source URL), "extra_files", "citations" ({role, text, bibtex,
+                 andes | bundled | external, file path, sha256, source URL), "extra_files", "layout" (its diagram, written beside the case), "citations" ({role, text, bibtex,
                  doi, url}; role is system, data, software or model: the publication of the system, where the data comes
                  from, the program, or a dynamic model), "licence", "modifications", "caveats", "verification", "links" (for
                  an external entry, which has no file), and for this server "in_workspace", "differs" (the file in the

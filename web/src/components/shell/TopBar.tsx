@@ -129,7 +129,7 @@ export const TopBar = forwardRef<HTMLElement, TopBarProps>(function TopBar(
           content-sized, no slot's content can overflow its own box and
           spill onto a neighbour: the previous ``flex-1 justify-end`` right
           slot squeezed below its content width and overflowed LEFT, laying
-          the Export trigger on top of the run controls (clicks on Run PF
+          the Export trigger on top of the run controls (clicks on Run power flow
           hit Export). When the viewport is too narrow even for collapsed
           spacers, the header (``overflow-x-auto``) scrolls instead. */}
       {/* Brand block — structural (not slot-injected) so the mark + wordmark

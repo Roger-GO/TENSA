@@ -204,7 +204,7 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
         max_sessions=2,
         idle_timeout_seconds=180.0,
     )
-    mgr = SessionManager(max_sessions=2, idle_timeout=180.0)
+    mgr = SessionManager(max_sessions=2, idle_timeout=180.0, workspace=workspace)
     await mgr.start()
     app.state.session_manager = mgr
     app.state.workspace = workspace
@@ -278,6 +278,46 @@ async def test_post_then_get_returns_added_disturbances(
     assert payload["disturbances"][0]["kind"] == "fault"
     assert payload["disturbances"][0]["bus_idx"] == 4
     assert payload["disturbances"][1]["bus_idx"] == 5
+
+
+@pytest.mark.integration
+async def test_a_disturbance_of_a_study_is_taken_and_told_as_it_was_sent(
+    client: httpx.AsyncClient,
+) -> None:
+    sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
+    keys = (await client.get(f"/api/sessions/{sid}/keys")).json()["keys"]
+    load = next(row["key"] for row in keys if row["key"].startswith("load:"))
+    unit = next(row["key"] for row in keys if row["key"].startswith("gen:"))
+    url = f"/api/sessions/{sid}/disturbances"
+    sent = [
+        {"kind": "load_step", "target": load, "t": 1.0, "p_mw": 90.0, "q_mvar": 12.0},
+        {"kind": "toggle", "model": "Line", "dev_idx": "Line_1", "t": 0.5},
+        {"kind": "setpoint", "target": unit, "t": 2.0, "signal": "p_ref", "value": 0.1, "method": "+"},
+    ]
+    posted = await client.post(url, json={"disturbances": sent})
+    assert posted.status_code == 200, posted.text
+    assert [row["kind"] for row in posted.json()["accepted"]] == ["load_step", "toggle", "setpoint"]
+    held = (await client.get(url)).json()
+    told = [{name: value for name, value in one.items() if value is not None} for one in held["disturbances"]]
+    assert told == sent
+    assert [one["kind"] for one in held["neutral"]] == ["branch_trip", "load_step", "setpoint"]
+
+    # A snapshot of the session has them, and brings them back as they were sent.
+    saved = await client.post(f"/api/sessions/{sid}/snapshot", json={"name": "stepped"})
+    assert saved.status_code == 200, saved.text
+    assert (await client.delete(url)).status_code == 204
+    restored = await client.post(f"/api/sessions/{sid}/snapshot/restore", json={"name": "stepped"})
+    assert restored.status_code == 200, restored.text
+    assert (await client.get(url)).json() == held
+
+    for wrong in (
+        {"kind": "load_step", "target": load, "t": 1.0},
+        {"kind": "load_step", "target": unit, "t": 1.0, "p_mw": 1.0, "q_mvar": 0.0},
+        {"kind": "blackout", "t": 1.0},
+    ):
+        refused = await client.post(url, json={"disturbances": [wrong]})
+        assert refused.status_code == 422, refused.text
+    assert (await client.get(url)).json() == held
 
 
 @pytest.mark.integration

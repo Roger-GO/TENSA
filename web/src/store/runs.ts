@@ -80,6 +80,13 @@ export type RunConnectionStatus = 'connected' | 'reconnecting' | 'disconnected' 
  * growth) so callers MUST slice/use ``seq_count`` rather than reading
  * ``.length``.
  */
+/** When, and the two units by name, which is kept because the run outlives the case. */
+export interface RunOutOfStep {
+  t: number;
+  ahead: string;
+  behind: string;
+}
+
 export interface RunRecord {
   runId: string;
   startedAt: number;
@@ -150,6 +157,11 @@ export interface RunRecord {
   /** What the engine says of a run that ended before its end time, where it knows. */
   endMessage?: string;
   /**
+   * Where the machines fell out of step, or null where they did not (`lib/outOfStep.ts`).
+   * Absent while the run goes on and where it recorded no rotor angles.
+   */
+  outOfStep?: RunOutOfStep | 'asked' | null;
+  /**
    * Whether the run's ``done`` envelope reported ``converged: true``.
    * ``null``/``undefined`` until the run completes (or for legacy
    * records seeded without the field). ``false`` means the solver
@@ -180,7 +192,7 @@ export interface RunRecord {
   engine?: string;
   /**
    * The session's key listing as ``GET /sessions/{id}/keys`` answered it,
-   * recorded when the run started, so a later comparison can send it back
+   * recorded when the run ended, so a later comparison can send it back
    * with the run's traces. Absent on a run kept before keys were recorded.
    */
   keys?: KeyEntrySchema[];
@@ -234,6 +246,47 @@ export interface StartRunPayload {
   disturbedAt?: number;
   /** The case the run is computed on; see ``RunRecord.caseName``. */
   caseName?: string;
+  /** The engine that computes it. */
+  engine?: string;
+}
+
+/** A run that is told whole once it has ended, by an engine that streams none or in a study. */
+export interface EndedRunPayload extends Omit<StartRunPayload, 'columnNames'> {
+  samples: AppendFramePayload;
+  state: Extract<RunState, 'done' | 'aborted'>;
+  converged: boolean;
+  /** Why it ended before its end time, where the engine says. */
+  message?: string;
+  outOfStep?: RunOutOfStep | null;
+  /** Whether it becomes the run on the plot and the diagram; one that does not is overlaid. */
+  shown: boolean;
+}
+
+function newRun(payload: StartRunPayload, ordinal: number): RunRecord {
+  const { runId, tf, columnNames, bases, scenario, disturbedAt, caseName, engine } = payload;
+  const columns: Record<string, Float64Array> = {};
+  for (const name of columnNames) columns[name] = new Float64Array(0);
+  return {
+    runId,
+    startedAt: Date.now(),
+    tf,
+    tCurrent: 0,
+    seqCount: 0,
+    t: new Float64Array(0),
+    columns,
+    columnNames: [...columnNames],
+    ...(bases === undefined ? {} : { bases }),
+    ordinal,
+    ...(scenario === undefined ? {} : { scenario }),
+    ...(disturbedAt === undefined ? {} : { disturbedAt }),
+    ...(caseName === undefined ? {} : { caseName }),
+    ...(engine === undefined ? {} : { engine }),
+    state: 'starting',
+    connection: 'connected',
+    abortedLocally: false,
+    errorReason: null,
+    converged: null,
+  };
 }
 
 /** Runs kept from before a reload, and what went with them; see ``restoreRuns``. */
@@ -292,6 +345,10 @@ export interface RunsState {
    * eviction.
    */
   startRun: (payload: StartRunPayload) => void;
+  /** Keep a run that is told whole, once it has ended. */
+  addEndedRun: (payload: EndedRunPayload) => void;
+  /** Give a run that was started its samples, all of them at once. */
+  fillRun: (runId: string, samples: AppendFramePayload) => void;
 
   /** Append rows from one decoded Arrow batch. Triggers cap-eviction if needed. */
   appendFrame: (runId: string, payload: AppendFramePayload) => void;
@@ -409,11 +466,11 @@ export interface RunsState {
   setRunColorOverride: (runId: string, color: string | null) => void;
 
   /**
-   * Record the engine and the session's key listing on a run that just
-   * started, so a later comparison can build its results document. No-op
-   * when the run id is unknown.
+   * Record the key listing of the case on a run that just started, so a later
+   * comparison can build its results document. No-op when the run id is unknown.
    */
-  setRunIdentity: (runId: string, engine: string, keys: KeyEntrySchema[]) => void;
+  setRunKeys: (runId: string, keys: KeyEntrySchema[]) => void;
+  setOutOfStep: (runId: string, outOfStep: RunOutOfStep | 'asked' | null) => void;
 }
 
 // ---- internal helpers -----------------------------------------------------
@@ -604,30 +661,10 @@ export const useRunsStore = create<RunsState>((set, get) => ({
   runCount: 0,
   retentionLimit: DEFAULT_RETENTION_LIMIT,
 
-  startRun: ({ runId, tf, columnNames, bases, scenario, disturbedAt, caseName }) => {
-    const columns: Record<string, Float64Array> = {};
-    for (const name of columnNames) columns[name] = new Float64Array(0);
+  startRun: (payload) => {
+    const { runId } = payload;
     const runCount = get().runCount + 1;
-    const record: RunRecord = {
-      runId,
-      startedAt: Date.now(),
-      tf,
-      tCurrent: 0,
-      seqCount: 0,
-      t: new Float64Array(0),
-      columns,
-      columnNames: [...columnNames],
-      ...(bases === undefined ? {} : { bases }),
-      ordinal: runCount,
-      ...(scenario === undefined ? {} : { scenario }),
-      ...(disturbedAt === undefined ? {} : { disturbedAt }),
-      ...(caseName === undefined ? {} : { caseName }),
-      state: 'starting',
-      connection: 'connected',
-      abortedLocally: false,
-      errorReason: null,
-      converged: null,
-    };
+    const record = newRun(payload, runCount);
     // Apply retention AFTER inserting the new run + flipping the active
     // id so the previously-active run (which has just settled into the
     // "completed-non-active" pool) is correctly counted toward the
@@ -647,6 +684,55 @@ export const useRunsStore = create<RunsState>((set, get) => ({
       runCount,
       overlayRunIds: reconcileOverlay(get().overlayRunIds, nextRuns),
     });
+  },
+
+  addEndedRun: ({ samples, state, converged, message, outOfStep, shown, ...payload }) => {
+    const { runId } = payload;
+    const runCount = get().runCount + 1;
+    const columnNames = Object.keys(samples.columns);
+    const record: RunRecord = {
+      ...newRun({ ...payload, columnNames }, runCount),
+      t: samples.t,
+      columns: samples.columns,
+      seqCount: samples.t.length,
+      tCurrent: samples.t.at(-1) ?? 0,
+      state,
+      converged,
+      ...(message === undefined ? {} : { endMessage: message }),
+      ...(outOfStep === undefined ? {} : { outOfStep }),
+    };
+    const activeRunId = shown ? runId : get().activeRunId;
+    const overlay = shown ? get().overlayRunIds : new Set([...get().overlayRunIds, runId]);
+    const kept = applyCapEviction(
+      applyRetentionPolicy(
+        { ...get().runs, [runId]: record },
+        get().retentionLimit,
+        activeRunId,
+        overlay,
+      ),
+      get().memoryBudgetBytes,
+      activeRunId,
+    );
+    set({ runs: kept, activeRunId, runCount, overlayRunIds: reconcileOverlay(overlay, kept) });
+  },
+
+  fillRun: (runId, { t, columns }) => {
+    const cur = get().runs[runId];
+    if (!cur) return;
+    const filled: RunRecord = {
+      ...cur,
+      t,
+      columns,
+      columnNames: Object.keys(columns),
+      seqCount: t.length,
+      tCurrent: t.at(-1) ?? cur.tCurrent,
+    };
+    const kept = applyCapEviction(
+      { ...get().runs, [runId]: filled },
+      get().memoryBudgetBytes,
+      runId,
+    );
+    set({ runs: kept, overlayRunIds: reconcileOverlay(get().overlayRunIds, kept) });
   },
 
   appendFrame: (runId, { t, columns }) => {
@@ -938,15 +1024,20 @@ export const useRunsStore = create<RunsState>((set, get) => ({
     });
   },
 
-  setRunIdentity: (runId, engine, keys) => {
+  setRunKeys: (runId, keys) => {
     const cur = get().runs[runId];
     if (!cur) return;
     set({
       runs: {
         ...get().runs,
-        [runId]: { ...cur, engine, keys },
+        [runId]: { ...cur, keys },
       },
     });
+  },
+
+  setOutOfStep: (runId, outOfStep) => {
+    const cur = get().runs[runId];
+    if (cur) set({ runs: { ...get().runs, [runId]: { ...cur, outOfStep } } });
   },
 }));
 

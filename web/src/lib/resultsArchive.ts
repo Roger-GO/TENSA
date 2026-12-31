@@ -177,7 +177,19 @@ export function runFromArchive(meta: unknown, data: unknown): RunRecord | null {
   if (run.keys !== undefined && !isKeyListing(run.keys)) {
     delete run.keys;
   }
+  if (!isOutOfStep(run.outOfStep)) delete run.outOfStep;
   return run;
+}
+
+/** Null, or when and which units; a page that closed while it was asked keeps no answer. */
+function isOutOfStep(value: unknown): boolean {
+  return (
+    value === null ||
+    (isRecord(value) &&
+      isFiniteNumber(value.t) &&
+      typeof value.ahead === 'string' &&
+      typeof value.behind === 'string')
+  );
 }
 
 /** The key listing as the session's ``GET /sessions/{id}/keys`` answered it. */

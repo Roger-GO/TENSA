@@ -166,6 +166,10 @@ class AnalysisMissing(BaseModel):
         description="The engines that wait for it; empty when every engine of the analysis does."
     )
     when: str = Field(description="What has to be asked for it to matter; empty when it always does.")
+    settled_by: str = Field(
+        description="The option of its engines that lets them run all the same once it is turned on; "
+        "empty when there is none."
+    )
     count: int = Field(description="How many places there are to fill in.")
     places: list[FillPlace] = Field(
         description="The places, in the listing of one analysis (?routine=) and in a refused run; "

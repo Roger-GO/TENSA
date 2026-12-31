@@ -1,8 +1,7 @@
 /**
- * What a run left in the session is taken back before the next one, and before the
- * system is saved: the disturbances posted for it, which a second post would double, and
- * the state it ended in. Every edit stays. What a snapshot restore brought along goes on
- * the page's list first, so nothing is lost with it.
+ * What the session holds of the list of disturbances is taken off before the next run, which
+ * posts the list again, and before the system is saved. What a snapshot restore brought goes
+ * on the page's list first, so nothing is lost with it.
  *
  * And the topology is read again where the session was busy, or the page would go on
  * with the values from before a change that was taken.
@@ -16,7 +15,7 @@ import {
   makeQueryClient,
   useRestoreSnapshot,
   useSaveCase,
-  useStartAfresh,
+  useTakeOffDisturbances,
   useTopology,
 } from '@/api/queries';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
@@ -24,15 +23,22 @@ import type { DisturbanceSpec, TopologySummary } from '@/api/types';
 import { __resetCascadeForTests } from '@/store';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
-import { blankFaultSpec, useDisturbanceStore } from '@/store/disturbance';
+import { blankFault } from '@/lib/disturbances';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useSessionStore } from '@/store/session';
 import { useStaleResultsStore } from '@/store/staleResults';
 
 const SESSION = parseSessionId('sess-1');
 const BASE = '/api/sessions/sess-1';
-const FAULT: DisturbanceSpec = { ...blankFaultSpec(), bus_idx: 7 };
-const OTHER: DisturbanceSpec = { ...blankFaultSpec(), bus_idx: 9, tf: 2, tc: 2.1 };
+const FAULT: DisturbanceSpec = blankFault('bus:7');
+const OTHER: DisturbanceSpec = {
+  kind: 'setpoint',
+  target: 'gen:9-1',
+  t: 2,
+  signal: 'p_ref',
+  value: 0.1,
+};
 
 function topology(more: Partial<TopologySummary> = {}): TopologySummary {
   return {
@@ -65,7 +71,7 @@ const busy = () =>
     409,
   );
 
-describe('taking back what a run left', () => {
+describe('taking off what the session holds', () => {
   let fetchSpy: MockInstance<typeof fetch>;
   let calls: string[];
   let held: DisturbanceSpec[];
@@ -101,10 +107,10 @@ describe('taking back what a run left', () => {
           refusals -= 1;
           return busy();
         }
-        if (key === 'GET /disturbances') return json({ disturbances: held });
-        if (key.startsWith('POST /reload')) {
+        if (key === 'GET /disturbances') return json({ disturbances: [], neutral: held });
+        if (key === 'DELETE /disturbances') {
           held = [];
-          return json(topology());
+          return new Response(null, { status: 204 });
         }
         if (key === 'GET /topology') return json(topology({ state: 'committed' }));
         if (key.startsWith('POST /snapshot/restore')) {
@@ -129,19 +135,13 @@ describe('taking back what a run left', () => {
   });
 
   it('asks for nothing before the first run', async () => {
-    const { result } = hook(() => useStartAfresh());
+    const { result } = hook(() => useTakeOffDisturbances());
     await act(() => result.current.mutateAsync(SESSION));
     expect(calls).toEqual([]);
   });
 
-  it.each<[string, () => void]>([
-    ['disturbances were posted before', () => useDisturbanceStore.getState().setLeftovers(true)],
-    [
-      'the case holds the state of a run',
-      () => useCaseStore.setState({ topology: topology({ state: 'committed' }) }),
-    ],
-  ])('reads the case again with its edits kept where %s', async (_when, seed) => {
-    seed();
+  it('leaves the case, its edits and the results alone', async () => {
+    useDisturbanceStore.getState().setHeld(true);
     useEditJournalStore
       .getState()
       .record({ op: 'edit', model: 'PQ', idx: 'PQ_1', params: { p0: 1 } });
@@ -149,38 +149,49 @@ describe('taking back what a run left', () => {
     useStaleResultsStore.setState({ stale: new Set() });
     const entries = useEditJournalStore.getState().entries;
 
-    const { result } = hook(() => useStartAfresh());
+    const { result } = hook(() => useTakeOffDisturbances());
     await act(() => result.current.mutateAsync(SESSION));
 
-    expect(calls).toEqual(['POST /reload?keep_edits=true']);
-    expect(useDisturbanceStore.getState().leftovers).toBe(false);
-    // It is the same case: no edit is lost, and no result became one of another case.
+    expect(calls).toEqual(['DELETE /disturbances']);
+    expect(useDisturbanceStore.getState().held).toBe(false);
     expect(useEditJournalStore.getState().entries).toEqual(entries);
     expect(useStaleResultsStore.getState().stale.size).toBe(0);
-    // The measurements were of the system before.
+    // The engine has its system made again without them.
     expect(useAnalyzeStore.getState().seMeasurementsCount).toBeNull();
     expect(useAnalyzeStore.getState().seMeasurementsDropped).toBe('run');
   });
 
-  it('asks again while a read holds the session', async () => {
-    useDisturbanceStore.getState().setLeftovers(true);
-    refusals = 2;
-    const { result } = hook(() => useStartAfresh());
+  it('asks for nothing where a run without disturbances was the last', async () => {
+    useCaseStore.setState({ topology: topology({ state: 'committed' }) });
+    const { result } = hook(() => useTakeOffDisturbances());
     await act(() => result.current.mutateAsync(SESSION));
-    expect(calls).toEqual(Array(3).fill('POST /reload?keep_edits=true'));
+    expect(calls).toEqual([]);
+  });
+
+  it('asks again while a read holds the session', async () => {
+    useDisturbanceStore.getState().setHeld(true);
+    refusals = 2;
+    const { result } = hook(() => useTakeOffDisturbances());
+    await act(() => result.current.mutateAsync(SESSION));
+    expect(calls).toEqual(Array(3).fill('DELETE /disturbances'));
   });
 
   it('puts the disturbances a snapshot brought on the list, each once, and keeps them through the next run', async () => {
     useDisturbanceStore.getState().addDisturbance(FAULT);
-    held = [{ ...FAULT, bus_idx: '7' } as DisturbanceSpec, OTHER];
-    const { result } = hook(() => ({ restore: useRestoreSnapshot(), afresh: useStartAfresh() }));
+    // The server writes the method out where the page left it.
+    held = [FAULT, { ...OTHER, method: '=' } as DisturbanceSpec];
+    useDisturbanceStore.getState().addDisturbance(OTHER);
+    const { result } = hook(() => ({
+      restore: useRestoreSnapshot(),
+      takeOff: useTakeOffDisturbances(),
+    }));
     await act(() => result.current.restore.mutateAsync({ sessionId: SESSION, name: 'a' }));
     await waitFor(() => expect(listed()).toEqual([FAULT, OTHER]));
 
     // The session holds them already: the next run takes them off and posts the list.
     calls = [];
-    await act(() => result.current.afresh.mutateAsync(SESSION));
-    expect(calls).toEqual(['POST /reload?keep_edits=true']);
+    await act(() => result.current.takeOff.mutateAsync(SESSION));
+    expect(calls).toEqual(['DELETE /disturbances']);
     expect(held).toEqual([]);
     expect(listed()).toEqual([FAULT, OTHER]);
   });
@@ -190,11 +201,13 @@ describe('taking back what a run left', () => {
     useCaseStore.setState({
       topology: topology({ events: [{ source: 'restored' }] as unknown as never }),
     });
-    useDisturbanceStore.setState({ leftovers: true, adopted: false });
-    const { result } = hook(() => useStartAfresh());
+    useDisturbanceStore.setState({ held: true, adopted: false });
+    const { result } = hook(() => useTakeOffDisturbances());
     await act(() => result.current.mutateAsync(SESSION));
-    expect(calls).toEqual(['GET /disturbances', 'POST /reload?keep_edits=true']);
+    expect(calls).toEqual(['GET /disturbances', 'DELETE /disturbances']);
     expect(listed()).toEqual([OTHER]);
+    // They are the list's now, and no longer among the events of the case.
+    expect(useCaseStore.getState().topology?.events).toEqual([]);
   });
 
   describe('a save', () => {
@@ -210,24 +223,14 @@ describe('taking back what a run left', () => {
 
     it('takes the disturbances of a run off the system first, and keeps them on the list', async () => {
       useDisturbanceStore.getState().addDisturbance(FAULT);
-      useDisturbanceStore.getState().setLeftovers(true);
+      useDisturbanceStore.getState().setHeld(true);
       held = [FAULT];
       await save();
-      expect(calls.slice(0, 3)).toEqual([
-        'GET /disturbances',
-        'POST /reload?keep_edits=true',
-        'POST /save',
-      ]);
+      expect(calls.slice(0, 2)).toEqual(['DELETE /disturbances', 'POST /save']);
       expect(listed()).toEqual([FAULT]);
     });
 
-    it('leaves the state of a run that had no disturbance alone', async () => {
-      useDisturbanceStore.getState().setLeftovers(true);
-      await save();
-      expect(calls.slice(0, 2)).toEqual(['GET /disturbances', 'POST /save']);
-    });
-
-    it('asks for nothing else where nothing was run', async () => {
+    it('asks for nothing else where the session holds none', async () => {
       await save();
       expect(calls[0]).toBe('POST /save');
     });

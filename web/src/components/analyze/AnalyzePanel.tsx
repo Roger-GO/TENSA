@@ -47,6 +47,7 @@ import { useRunEngine } from '@/lib/chosenEngines';
 import { enginesWithOp, takenLoadModel } from '@/lib/engines';
 import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
 import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { runReadinessNow, useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import { ProblemDetailsError } from '@/api/client';
@@ -203,7 +204,7 @@ export function AnalyzeRoutineError({
   if (isPrerequisite) {
     const recovery: RecoveryDescriptor = error.recovery ?? {
       kind: 'run-pflow',
-      label: 'Run power flow',
+      label: RUN_WORDS.pflow,
     };
     return (
       <ProblemDetailsErrorSurface
@@ -242,7 +243,7 @@ function AnalyzePflowSubMode() {
     >
       <p>
         Power flow results show in the Results bar, and for the selected element in the Properties
-        tab. Run PF in the Analysis tab solves the power flow again.
+        tab.
       </p>
       {lastRun !== null ? (
         <div className="border-border bg-muted/20 rounded border p-2 font-mono">
@@ -286,8 +287,8 @@ export function EigSetup({ className }: { className?: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <AnalyzeRunButton
             routine="eig"
-            label="Run EIG"
-            pendingLabel="Running EIG…"
+            label={RUN_WORDS.eig}
+            pendingLabel={RUNNING}
             isPending={eigRun.isPending}
             onClick={onRun}
             testId="analyze-run-eig"
@@ -462,14 +463,14 @@ export function CpfSetup({
       <CpfConfigPanel
         key={casePath ?? 'no-case'}
         handle={form}
-        runLabel={cpfRun.isPending ? 'Running CPF…' : 'Run CPF'}
+        runLabel={cpfRun.isPending ? RUNNING : RUN_WORDS.cpf}
         runButtonTestId="analyze-run-cpf"
         runNote={<RunReadinessNote routine="cpf" testId="analyze-run-cpf" />}
         renderRunButton={({ onClick, disabled }) => (
           <AnalyzeRunButton
             routine="cpf"
-            label="Run CPF"
-            pendingLabel="Running CPF…"
+            label={RUN_WORDS.cpf}
+            pendingLabel={RUNNING}
             isPending={cpfRun.isPending}
             onClick={onClick}
             testId="analyze-run-cpf"
@@ -486,15 +487,7 @@ export function CpfSetup({
         )}
         loads={devices.loads}
         generators={devices.generators}
-        limitsSwitch={
-          <CpfQLimitsSwitch
-            idPrefix="cpf-config"
-            thenRun={{
-              label: 'Run CPF (runs the power flow with Q limits first)',
-              run: () => form.current?.run(),
-            }}
-          />
-        }
+        limitsSwitch={<CpfQLimitsSwitch idPrefix="cpf-config" />}
         onRun={(overrides) => {
           if (!sessionId) return;
           setPfAtRun(lastPf);
@@ -672,8 +665,8 @@ export function SeSetup({ className }: { className?: string }) {
           />
           <AnalyzeRunButton
             routine="se"
-            label="Run SE"
-            pendingLabel="Running SE…"
+            label={RUN_WORDS.se}
+            pendingLabel={RUNNING}
             isPending={seRun.isPending}
             onClick={onRun}
             testId="analyze-se-run"
@@ -698,7 +691,7 @@ export function SeSetup({ className }: { className?: string }) {
           testId="analyze-se-run"
           extra={
             needsMeasurements
-              ? 'Generate Measurements solves the power flow and builds the set from it, so no measurement file is required. Then click Run SE.'
+              ? 'Generate Measurements solves the power flow and builds the set from it, so no measurement file is required. Then click Run state estimation.'
               : null
           }
         />

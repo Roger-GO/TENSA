@@ -14,8 +14,9 @@ checks are the ones a release must not skip:
   assets), so the package serves a page instead of a 404, and beside it
   ``THIRD-PARTY-LICENSES.txt``, the licences and notices of the libraries the UI
   bundles, which those licences ask to go with every copy;
-* both carry the example catalog and its ``NOTICE.md``, and every case file the
-  catalog bundles (kind ``bundled``), so a case it offers is never missing, and
+* both carry the example catalog and its ``NOTICE.md``, every diagram layout the
+  catalog names and every case file it
+  bundles (kind ``bundled``), so a case it offers is never missing, and
   beside the file of an entry whose licence carries a notice (the NREL agreement
   of RTS-GMLC) the file that holds the notice, ``<file>-NOTICE.md``, which the
   licence asks to travel with every copy of the data;
@@ -149,8 +150,14 @@ def _example_problems(
             for entry in entries
             if entry["provenance"]["kind"] == "bundled" and entry.get("licence", {}).get("notice")
         ]
+        layouts = [entry["layout"] for entry in entries if entry.get("layout")]
     except (ValueError, KeyError, TypeError):
         return [*problems, f"{kind} has an unreadable {examples_dir}/catalog.json"]
+    problems += [
+        f"{kind} has no {examples_dir}/layouts/{name}, the diagram layout of an example case"
+        for name in layouts
+        if f"{examples_dir}/layouts/{name}" not in names
+    ]
     problems += [
         f"{kind} has no {examples_dir}/cases/{path}, which the example catalog bundles"
         for path in bundled

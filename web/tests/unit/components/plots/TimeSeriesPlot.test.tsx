@@ -1355,7 +1355,7 @@ describe('TimeSeriesPlot chart titles and toolbar', () => {
   });
 });
 
-describe('TimeSeriesPlot: ANDES variables', () => {
+describe('TimeSeriesPlot: model variables', () => {
   beforeEach(() => {
     constructSpy.mockClear();
     useRunsStore.setState({ runs: {}, activeRunId: null, overlayRunIds: new Set() });
@@ -1386,7 +1386,7 @@ describe('TimeSeriesPlot: ANDES variables', () => {
     });
   }
 
-  it('draws one chart per ANDES variable, the devices of a variable together', () => {
+  it('draws one chart per model variable, the devices of a variable together', () => {
     seedAndes();
     usePlotStore
       .getState()
@@ -1398,10 +1398,10 @@ describe('TimeSeriesPlot: ANDES variables', () => {
     render(<TimeSeriesPlot />);
 
     expect(screen.getByTestId('time-series-plot-group-dae:omega')).toHaveTextContent(
-      'omega · ANDES variable',
+      'omega · model variable',
     );
     expect(screen.getByTestId('time-series-plot-group-dae:vf')).toHaveTextContent(
-      'vf · ANDES variable',
+      'vf · model variable',
     );
     expect(constructSpy).toHaveBeenCalledTimes(2);
     const labels = constructSpy.mock.calls.map((c) =>

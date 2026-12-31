@@ -96,8 +96,10 @@ export function AnalysisNeeds({
   // An analysis with nothing to show is not asked about again, and the last answer is of before.
   const entry = enabled ? query.data?.analyses[0] : undefined;
   const canFill = query.data?.can_fill ?? false;
+  // What an option settles is said with that option (`SettledNeeds`).
   const mine = (need: AnalysisMissing) =>
-    need.engines.length === 0 || need.engines.some((engine) => engines.includes(engine));
+    need.settled_by === '' &&
+    (need.engines.length === 0 || need.engines.some((engine) => engines.includes(engine)));
   const waits = (entry?.conditional ?? []).filter(mine);
   const always = [...(entry?.missing ?? []), ...waits.filter((need) => need.when === '')];
   const sometimes = waits.filter((need) => need.when !== '');

@@ -103,15 +103,6 @@ describe('<PflowSummary />', () => {
     expect(names.indexOf('of which slack')).toBe(names.indexOf('Generation') + 1);
   });
 
-  it.each([
-    ['with what it ran with', SETTINGS, 'Ran in VeraGrid with tolerance'],
-    ['of an engine that reports no settings', null, 'Ran in VeraGrid.'],
-  ])('names the engine the values are of, %s', (_what, settings, text) => {
-    usePflowStore.setState({ lastRun: result({ engine: 'veragrid', settings }) });
-    render(<PflowSummary />);
-    expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(text);
-  });
-
   it('says how the run went and what it ran with', () => {
     usePflowStore.setState({
       lastRun: result({
@@ -123,7 +114,7 @@ describe('<PflowSummary />', () => {
     const status = screen.getByTestId('pflow-summary-status');
     expect(status).toHaveTextContent('Converged in 5 iterations, final mismatch 6.96e-12.');
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      'Ran in ANDES with tolerance 1e-6, up to 25 iterations, flat start, Q limits enforced.',
+      'Solved with tolerance 1e-6, up to 25 iterations, flat start, Q limits enforced.',
     );
   });
 
@@ -139,7 +130,7 @@ describe('<PflowSummary />', () => {
     expect(status).toHaveTextContent('Converged by Newton-Krylov, final mismatch 6.96e-12.');
     expect(status).not.toHaveTextContent(/0 iterations|tolerance/);
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      "Ran in ANDES with Newton-Krylov (SciPy's own stopping rule).",
+      "Solved with Newton-Krylov (SciPy's own stopping rule).",
     );
   });
 
@@ -191,7 +182,7 @@ describe('<PflowSummary />', () => {
       'Converged by direct solve,',
     );
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      'Ran in ANDES with DC power flow (direct solve).',
+      'Solved with DC power flow (direct solve).',
     );
     expect(screen.getByTestId('pflow-summary')).toHaveTextContent(
       /Reactive power is not computed by a DC power flow\./,

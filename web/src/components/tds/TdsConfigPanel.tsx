@@ -46,7 +46,7 @@ import type { TdsLoadModel } from '@/lib/engines';
  *   frequency (``gen_state`` ω) are always plottable without re-running;
  *   the remaining groups stay opt-in to keep default memory + plot
  *   clutter low. The set is fixed at run-start — pick groups BEFORE
- *   clicking Run TDS.
+ *   clicking Run time domain.
  * - ``daeVars`` (ANDES variables to record by name): picked in
  *   ``DaeVariablePicker``, any state or algebraic variable of the loaded models,
  *   fixed at run-start like the groups. Empty by default.
@@ -342,9 +342,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </Button>
       </header>
 
-      <p className="text-muted-foreground text-xs leading-snug">
-        Settings sent with the run when you click <strong>Run TDS</strong>.
-      </p>
+      <p className="text-muted-foreground text-xs leading-snug">Settings of the next run.</p>
 
       <NumberField
         id="tds-config-tf"
@@ -551,8 +549,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
             data-testid="tds-config-vars-fixed-hint"
             className="text-muted-foreground text-[10px] leading-snug"
           >
-            Pick the groups you want plotted before you click Run TDS: a run that has started keeps
-            the groups it was given. Voltage and frequency are on by default.
+            Pick the groups you want plotted before you run: a run that has started keeps the groups
+            it was given. Voltage and frequency are on by default.
           </p>
           {TDS_VAR_GROUPS.map((group) => {
             const id = `tds-config-var-${group}`;

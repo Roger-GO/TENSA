@@ -7,7 +7,8 @@ What the cases are, and where each one comes from, is in the catalog
   case file yet, so the file list is not empty on the first start.
 - :func:`add_example` copies one entry's files into a workspace, whenever the user asks.
   It never replaces a file unless it is told to, warns when an ANDES file is not the one
-  the catalog was written against, and writes ``EXAMPLE-SOURCES.md`` beside the cases: the
+  the catalog was written against, puts the diagram layout of an entry that has one beside
+  its case where there is none, and writes ``EXAMPLE-SOURCES.md`` beside the cases: the
   source, citations and licence of everything added, which is not a case file and so is
   not listed as one.
 - :func:`example_statuses` is the catalog with what is true of this workspace and this
@@ -42,8 +43,15 @@ from tensa.core.example_catalog import (
     bundled_cases_dir,
     citation_bibtex,
     citation_text,
+    layouts_dir,
     load_catalog,
     quoted_notice,
+)
+from tensa.core.layout import (
+    LayoutError,
+    layout_sidecar_path,
+    parse_layout,
+    write_layout_sidecar,
 )
 from tensa.security.paths import (
     WorkspacePathError,
@@ -313,6 +321,23 @@ def _claim(target: Path, data: bytes, *, overwrite: bool) -> bool:
     return existed
 
 
+def _place_layout(example: Example, case: Path) -> str | None:
+    """Put the entry's diagram layout beside its case, and say what went wrong if it could not.
+
+    A layout that is there already is somebody's work and stays, also where the case itself is
+    replaced. The case is of use without one, so this never fails the add.
+    """
+    if example.layout is None or _lstat(layout_sidecar_path(case)) is not None:
+        return None
+    try:
+        layout = parse_layout((layouts_dir() / example.layout).read_bytes())
+        write_layout_sidecar(case, layout)
+    except (OSError, ValueError, LayoutError) as exc:
+        log.warning("could not add the layout of %s: %s", example.id, exc)
+        return f"the diagram layout of {example.id!r} could not be put beside it"
+    return None
+
+
 def add_example(
     example_id: str,
     workspace: Path,
@@ -387,6 +412,8 @@ def add_example(
             f"could not write {example.id!r} into the workspace: {exc.strerror or exc}"
         ) from exc
 
+    if (unplaced := _place_layout(example, targets[0])) is not None:
+        warnings.append(unplaced)
     problem = _record_sources(workspace, example, [w.name for w in written], warnings)
     if problem:
         warnings.append(problem)

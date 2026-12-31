@@ -40,7 +40,7 @@ function renderPanel(
   return render(
     <CpfConfigPanel
       onRun={onRun}
-      runLabel="Run CPF"
+      runLabel="Run continuation power flow"
       runButtonTestId="analyze-run-cpf"
       loads={LOADS}
       generators={GENERATORS}

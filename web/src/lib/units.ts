@@ -79,7 +79,7 @@ export function formatDisplayed(value: number, display: Display, puDecimals: num
 
 /** The bases of one case: what its per-unit values convert to actual with. */
 export interface UnitBases {
-  /** Each bus's rated voltage in kV, keyed by bus idx. A bus the case gives none is absent. */
+  /** Each bus's rated voltage in kV, by its idx and by its key. A bus the case gives none is absent. */
   readonly busKv: Readonly<Record<string, number>>;
   /** System nominal frequency in Hz; `null` when the case does not say. */
   readonly freqHz: number | null;
@@ -116,12 +116,14 @@ export function unitBasesOf(topology: TopologySummary | null | undefined): UnitB
   const busKv: Record<string, number> = {};
   for (const bus of topology.buses) {
     const kv = entryBaseKv(bus, unrated);
-    if (kv !== null) busKv[String(bus.idx)] = kv;
+    if (kv === null) continue;
+    busKv[String(bus.idx)] = kv;
+    if (bus.key != null) busKv[bus.key] = kv;
   }
   return { busKv, freqHz: isBase(topology.freq_hz) ? topology.freq_hz : null };
 }
 
-/** A bus's rated voltage in kV, or `null` when unknown. */
+/** The rated voltage in kV of the bus with this idx or key, or `null` when unknown. */
 export function busBaseKv(
   bases: UnitBases | null | undefined,
   busIdx: string | number,

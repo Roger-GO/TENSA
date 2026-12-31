@@ -4,7 +4,7 @@
  * Scenarios from the plan:
  *
  * - Happy: typing "snapshot" surfaces Save / Load snapshot commands.
- * - Edge: a command that cannot run yet but says why (Run EIG until PF
+ * - Edge: a command that cannot run yet but says why (Run eigenvalues until PF
  *   has converged) is listed greyed out with the reason, and is passed
  *   over by a click and by Enter.
  * - Edge: keyboard navigation (arrows + Enter).
@@ -224,7 +224,7 @@ describe('<CommandPalette /> — commands that cannot run yet', () => {
     useRunModeStore.setState({ activeRoutine: 'pflow', runRequest: null });
   });
 
-  it('runs "Run EIG" with no power flow before it, which is solved with it', async () => {
+  it('runs "Run eigenvalues" with no power flow before it, which is solved with it', async () => {
     MOCK_TOPOLOGY = dynamicTopology();
     const user = await searchFor('eigenvalue');
     const row = await screen.findByTestId('command-palette-item-run.eig');
@@ -243,7 +243,7 @@ describe('<CommandPalette /> — commands that cannot run yet', () => {
     );
   });
 
-  it('surfaces "Run EIG" as a row that runs once PF has converged', async () => {
+  it('surfaces "Run eigenvalues" as a row that runs once PF has converged', async () => {
     MOCK_TOPOLOGY = dynamicTopology();
     const convergedRun = {
       converged: true,

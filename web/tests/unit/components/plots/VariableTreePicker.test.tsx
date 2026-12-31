@@ -256,15 +256,16 @@ describe('VariableTreePicker', () => {
     expect(screen.getByTestId('variable-tree-picker-expand-bus_v')).toBeEnabled();
   });
 
-  it('hints at a filter that finds something: the series are named Bus_5_v, not BUS5', async () => {
+  it('hints at a filter that finds something: the series are named by quantity and key', async () => {
     const user = userEvent.setup();
-    seedRun('r1', ['Bus_5_v', 'Gen_1_omega']);
+    seedRun('r1', ['voltage|bus:5', 'rotor_speed|gen:1-1']);
     render(<VariableTreePicker />);
     const filter = screen.getByTestId('variable-tree-picker-filter');
-    expect(filter).toHaveAttribute('placeholder', 'Filter, e.g. Bus_5 or Gen_1');
+    expect(filter).toHaveAttribute('placeholder', 'Filter, e.g. bus:5 or speed');
 
-    await user.type(filter, 'Gen_1');
-    expect(screen.getByTestId('variable-tree-picker-leaf-Gen_1_omega')).toBeInTheDocument();
+    await user.type(filter, 'speed');
+    expect(screen.getByTestId('variable-tree-picker-leaf-rotor_speed|gen:1-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('variable-tree-picker-group-bus_v')).toBeNull();
   });
 
   it('clearing the filter restores the full tree', async () => {
@@ -317,7 +318,7 @@ describe('VariableTreePicker', () => {
   });
 });
 
-describe('VariableTreePicker: ANDES variables', () => {
+describe('VariableTreePicker: model variables', () => {
   beforeEach(() => {
     useRunsStore.setState({ runs: {}, activeRunId: null, overlayRunIds: new Set() });
     usePlotStore.setState({ selectedByRun: {}, filterByRun: {}, expandedByRun: {} });
@@ -329,13 +330,13 @@ describe('VariableTreePicker: ANDES variables', () => {
 
   const ANDES = ['Bus_1_v', 'omega GENROU 10', 'omega GENROU 2', 'omega GENROU 1', 'vf GENROU 1'];
 
-  it('lists the ANDES variables of a run as a group of their own, last', () => {
+  it('lists the model variables of a run as a group of their own, last', () => {
     seedRun('r1', ['omega GENROU 1', 'Bus_1_v', 'Load_3_p']);
     render(<VariableTreePicker />);
 
     const group = screen.getByTestId('variable-tree-picker-group-dae');
     expect(group).toBeInTheDocument();
-    expect(screen.getByText('ANDES variables')).toBeInTheDocument();
+    expect(screen.getByText('Model variables')).toBeInTheDocument();
     const load = screen.getByTestId('variable-tree-picker-group-load_pq');
     expect(load.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -359,13 +360,13 @@ describe('VariableTreePicker: ANDES variables', () => {
     render(<VariableTreePicker />);
 
     const labels = screen
-      .getAllByLabelText(/Toggle ANDES variables element/)
+      .getAllByLabelText(/Toggle Model variables element/)
       .map((el) => el.getAttribute('aria-label'));
 
     expect(labels).toEqual([
-      'Toggle ANDES variables element GENROU 1',
-      'Toggle ANDES variables element GENROU 2',
-      'Toggle ANDES variables element GENROU 10',
+      'Toggle Model variables element GENROU 1',
+      'Toggle Model variables element GENROU 2',
+      'Toggle Model variables element GENROU 10',
     ]);
   });
 

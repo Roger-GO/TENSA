@@ -122,7 +122,7 @@ export function ControllersEditor({ className }: { className?: string }) {
         A controller reads the frequency while the run goes and sets the power of a battery or a
         distributed generator: a droop, or a fast frequency response. Fixed at run-start. The run
         records what each device was told to add (<code className="font-mono">Pext</code>), its
-        current and its state of charge, and the plot lists them under ANDES variables.
+        current and its state of charge, and the plot lists them under Model variables.
       </p>
 
       {controllers.length > 0 ? (

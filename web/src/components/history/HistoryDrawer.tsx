@@ -325,10 +325,10 @@ function HistoryDrawerInner() {
                 title="No runs yet"
                 description="Run a TDS to populate the history. A run stays here until you delete it."
                 action={{
-                  label: 'Run TDS',
+                  label: 'Run time domain',
                   onClick: () => {
                     // Flip the active routine so the topbar Run button
-                    // becomes "Run TDS" and the cmd palette routes to
+                    // becomes "Run time domain" and the cmd palette routes to
                     // it; close the drawer so the user sees the change.
                     setActiveRoutine('tds');
                     closeDrawer();

@@ -27,6 +27,11 @@ export function engineLabel(name: string): string {
   }
 }
 
+/** ``label`` with the engine a result is from: "TDS #3 (ANDES)". */
+export function withEngine(label: string, engine: string | undefined): string {
+  return engine === undefined ? label : `${label} (${engineLabel(engine)})`;
+}
+
 /** The load models a dynamic run can apply, in the order the server lists them. */
 export type TdsLoadModel = 'impedance' | 'power' | 'as-case';
 
@@ -124,6 +129,20 @@ export function engineTakesPflowField(
 ): boolean {
   const options = routineOptionsOf(engines, name)?.pflow;
   return options === undefined || (options.fields ?? []).includes(field);
+}
+
+/**
+ * Whether a request for `routine` in the engine can give the settings of the power flow it
+ * starts from: `pflow` among the `fields` of the routine. An engine that does not list it
+ * solves that power flow by itself. True while the engines list is not loaded.
+ */
+export function engineStartsFromPflow(
+  engines: EngineList | null | undefined,
+  name: string | null,
+  routine: 'eig' | 'tds' | 'cpf' | 'se',
+): boolean {
+  const options = routineOptionsOf(engines, name);
+  return options === null || (options[routine]?.fields ?? []).includes('pflow');
 }
 
 /**

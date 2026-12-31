@@ -278,6 +278,7 @@ export const UNBALANCED = analysis(
         values: 1,
         engines: [],
         when: '',
+        settled_by: '',
         count: 2,
         places: [],
       },

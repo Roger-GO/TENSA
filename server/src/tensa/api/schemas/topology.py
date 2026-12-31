@@ -3,7 +3,7 @@ edits made to it."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -158,6 +158,14 @@ class CaseEvent(BaseModel):
     )
     amount: float | None = Field(
         default=None, description="Alter only: the operand applied via ``method``."
+    )
+    disturbance: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The event in the form of a study document, which names its element by key and has "
+            "powers in MW and MVAr. A change of both powers of a load is one of these and two "
+            "events. ``null`` for a restored one: ``GET /sessions/{id}/disturbances`` has those."
+        ),
     )
 
 

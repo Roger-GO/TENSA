@@ -27,12 +27,12 @@ import { makeQueryClient } from '@/api/queries';
 import { replayEditsInto } from '@/api/restoreEdits';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
+import { blankFault } from '@/lib/disturbances';
 import { toast } from '@/lib/toast';
 import { __resetCascadeForTests, wireStoreCascade } from '@/store';
 import { useCaseStore } from '@/store/case';
 import {
   __rereadDisturbancesForTests,
-  blankFaultSpec,
   DISTURBANCES_STORAGE_KEY,
   useDisturbanceStore,
 } from '@/store/disturbance';
@@ -192,7 +192,7 @@ describe('useReopenAfterReload', () => {
   });
 
   it('puts the scheduled disturbances back once the case is open, and keeps them for the next reload', async () => {
-    const fault = { ...blankFaultSpec(), bus_idx: '7' };
+    const fault = blankFault('bus:7');
     useDisturbanceStore.getState().addDisturbance(fault);
     const kept = window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY);
     // The page starts over: an empty store, and what the tab kept.

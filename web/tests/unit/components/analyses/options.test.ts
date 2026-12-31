@@ -107,6 +107,9 @@ describe('the words of the form', () => {
     // What no value meets is named instead.
     const other = UNBALANCED.missing.map((entry) => ({ ...entry, values: 0 }));
     expect(readinessText({ ...UNBALANCED, missing: other })).toBe('Needs machine impedance');
+    expect(readinessText({ ...UNBALANCED, missing: [...other, ...other] })).toBe(
+      'Needs machine impedance',
+    );
     expect(readinessText({ ...PFLOW, engines: [engineOf('andes', { available: false })] })).toBe(
       'Not available',
     );

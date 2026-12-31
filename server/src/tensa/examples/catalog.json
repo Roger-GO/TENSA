@@ -39,6 +39,7 @@
         "source_url": "https://github.com/CURENT/andes/blob/v2.0.0/andes/cases/ieee14/ieee14_full.xlsx",
         "retrieved": "2026-11-17"
       },
+      "layout": "ieee14.layout.json",
       "citations": [
         {
           "role": "data",

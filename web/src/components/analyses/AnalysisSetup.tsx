@@ -18,9 +18,12 @@ import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { useChosenEngines } from '@/lib/chosenEngines';
+import { useRunUnderWay } from '@/lib/runUnderWay';
+import { RUNNING } from '@/lib/runWords';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import type { RunRoutine } from '@/lib/useRunReadiness';
 import { engineLabel } from '@/lib/engines';
+import { CHOICE_FIRST, settledNeeds, useWaitsForChoice } from '@/lib/leaveOutUnsupported';
 import { unmetNeeds } from '@/lib/startingEngines';
 import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
@@ -43,8 +46,8 @@ import {
 import { RunFooter } from './RunFooter';
 import { RunFooterContext } from './runFooterContext';
 import { RunStatus } from './RunStatus';
+import { SettledNeeds } from './SettledNeeds';
 import { ShortText } from './ShortText';
-import { neutralDisturbances } from './studyDisturbances';
 import { inFormWords } from './wording';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
 
@@ -77,8 +80,8 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   useStartEngines(running || analysis.missing.length > 0 || cold.length === 0 ? null : cold);
 
   const [foot, setFoot] = useState<HTMLElement | null>(null);
-  const needs = [analysis.missing, analysis.conditional, analysis.assumed].some(
-    (entries) => entries.length > 0,
+  const needs = [analysis.missing, analysis.conditional, analysis.assumed].some((entries) =>
+    entries.some((need) => need.settled_by === ''),
   );
 
   return (
@@ -102,6 +105,7 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
         </div>
         {/* Under the engines: what one still needs comes and goes with its box, and over the
             list it would move the next box out from under the pointer. */}
+        <SettledNeeds analysis={analysis} engines={chosen} />
         <LazyMount when={needs} fallback={<MissingSentences analysis={analysis} />}>
           <AnalysisNeeds
             routine={routine}
@@ -165,6 +169,7 @@ function GenericSetup({
   const form = useAnalysesStore((s) => s.forms[routine]) ?? EMPTY_FORM;
   const setForm = useAnalysesStore((s) => s.setForm);
   const activity = useAnalysesStore((s) => s.activity[routine]);
+  const show = useAnalysesStore((s) => s.show);
   const run = useRunAnalysis();
   const [tried, setTried] = useState(false);
 
@@ -175,11 +180,18 @@ function GenericSetup({
 
   const chosenEngines = analysis.engines.filter((entry) => engines.includes(entry.engine));
   const own = chosenEngines
-    .filter((entry) => entry.options.length > 0)
     .map((entry) => {
       const drafts = form.engineOptions[entry.engine] ?? NO_DRAFTS;
       return { ...entry, options: asFilled(entry.options, drafts), drafts };
-    });
+    })
+    .filter((entry) => entry.options.length > 0);
+  // An option that settles what the engine lacks is asked beside that (`SettledNeeds`).
+  const ownShown = own
+    .map((entry) => {
+      const asked = new Set(settledNeeds(analysis, entry.engine).map((need) => need.settled_by));
+      return { ...entry, options: entry.options.filter((option) => !asked.has(option.name)) };
+    })
+    .filter((entry) => entry.options.length > 0);
   const options = asFilled(analysis.options, form.options);
   const read = readOptions(options, form.options);
   Object.assign(
@@ -191,18 +203,19 @@ function GenericSetup({
     ...readOptions(entry.options, entry.drafts),
   }));
   const tolerances = compares ? readTolerances(form.tolerances) : { values: {}, errors: {} };
-  const neutral =
-    takesDisturbances && topology !== null
-      ? neutralDisturbances(
-          topology,
-          scheduled.map((entry) => entry.spec),
-          form.caseEvents,
-        )
-      : { disturbances: null, problems: [] };
-  const errorCount =
-    Object.keys(read.errors).length +
-    readOwn.reduce((sum, entry) => sum + Object.keys(entry.errors).length, 0) +
-    Object.keys(tolerances.errors).length;
+  // The fields that stop the run, by the names they have in the form.
+  const wrong = [
+    ...options.filter(({ name }) => name in read.errors).map(({ label }) => label),
+    ...own.flatMap(({ engine, options: fields }) => {
+      const errors = readOwn.find((entry) => entry.engine === engine)?.errors ?? {};
+      return fields
+        .filter(({ name }) => name in errors)
+        .map(({ label }) => `${label} (${engineLabel(engine)})`);
+    }),
+    ...TOLERANCE_FIELDS.filter(({ name }) => name in tolerances.errors).map(
+      ({ label }) => `the tolerance ${midSentence(label)}`,
+    ),
+  ];
 
   // How long a step is, which says how many of them make a day of a load profile.
   const stepMinutes = Number(
@@ -217,23 +230,31 @@ function GenericSetup({
   }));
   const usualCount = usualOwn.reduce((sum, entry) => sum + entry.filled, usual.filled);
   const running = activity?.state === 'running';
+  const underWay = useRunUnderWay();
+  const waitsForChoice = useWaitsForChoice(routine);
   const held = !analysis.ready
     ? 'Fill in what the case still needs first.'
     : engines.length === 0
       ? analysis.engines.some((entry) => entry.available)
         ? 'Choose an engine to run it on.'
         : 'None of its engines can run it here.'
-      : null;
+      : waitsForChoice
+        ? CHOICE_FIRST
+        : underWay;
 
   const onRun = () => {
     setTried(true);
-    if (errorCount > 0 || neutral.problems.length > 0) {
+    // The results on screen are of this analysis from here on, or say that it has none.
+    show(routine);
+    if (wrong.length > 0) {
       // The field that stops the run is marked once this render is on screen.
-      requestAnimationFrame(() =>
-        formRef.current
-          ?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]')
-          ?.focus(),
-      );
+      requestAnimationFrame(() => {
+        const field = formRef.current?.querySelector<HTMLElement>(
+          '[aria-invalid="true"], [data-invalid="true"]',
+        );
+        field?.closest('details')?.setAttribute('open', '');
+        field?.focus();
+      });
       return;
     }
     const request: RunAnalysisRequest = {
@@ -246,7 +267,12 @@ function GenericSetup({
           .map((entry) => [entry.engine, entry.values]),
       ),
       load_model: analysis.takes.includes('load_model') ? form.loadModel : null,
-      disturbances: neutral.disturbances,
+      // Null is what the session has: the list beside the events of the case. A list given here
+      // is all that happens, so the events are left out by it.
+      disturbances:
+        takesDisturbances && hasCaseEvents && !form.caseEvents
+          ? scheduled.map((entry) => entry.spec)
+          : null,
       tolerances: tolerances.values,
     };
     run.mutate({ request, analysis });
@@ -314,7 +340,7 @@ function GenericSetup({
           </select>
         </Field>
       ) : null}
-      {own.map((entry) => (
+      {ownShown.map((entry) => (
         <fieldset
           key={entry.engine}
           data-testid={`analysis-engine-options-${entry.engine}`}
@@ -353,11 +379,6 @@ function GenericSetup({
               Apply the events the case sets
             </label>
           ) : null}
-          {neutral.problems.map((problem) => (
-            <p key={problem} role="alert" className="text-danger text-xs">
-              {problem}
-            </p>
-          ))}
         </section>
       ) : null}
       {compares ? (
@@ -404,17 +425,18 @@ function GenericSetup({
           aria-describedby={held === null ? undefined : `${loadModelId}-held`}
           onClick={onRun}
         >
-          {running ? 'Running…' : `Run ${midSentence(analysis.label)}`}
+          {running ? RUNNING : `Run ${midSentence(analysis.label)}`}
         </Button>
         {held !== null ? (
           <p id={`${loadModelId}-held`} className="text-muted-foreground text-xs">
             {held}
           </p>
         ) : null}
-        {!running && tried && errorCount > 0 ? (
+        {!running && tried && wrong.length > 0 ? (
           <p role="status" className="text-muted-foreground text-xs">
-            Not started: {errorCount === 1 ? 'one field needs' : `${errorCount} fields need`} a
-            value that fits.
+            Not started.{' '}
+            {wrong.length === 1 ? 'This field needs a value' : 'These fields need values'} that{' '}
+            {wrong.length === 1 ? 'fits' : 'fit'}: {wrong.join(', ')}.
           </p>
         ) : (
           <RunStatus routine={routine} />

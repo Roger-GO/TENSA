@@ -15,11 +15,14 @@ export function AnalysisList({
   analyses,
   picked,
   onPick,
+  noBus = false,
   className,
 }: {
   analyses: readonly AnalysisReadiness[];
   picked: AnalysisRoutine;
   onPick: (routine: AnalysisRoutine) => void;
+  /** Whether the system has no bus yet, which is said over the list and not in every row. */
+  noBus?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -143,7 +146,7 @@ export function AnalysisList({
                         : 'text-danger',
                     )}
                   >
-                    {readinessText(analysis)}
+                    {noBus && !analysis.ready ? '' : readinessText(analysis)}
                   </span>
                 </div>
               );

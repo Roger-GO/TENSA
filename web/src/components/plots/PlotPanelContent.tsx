@@ -7,6 +7,7 @@ import { TimeSeriesPlot } from '@/components/plots/TimeSeriesPlot';
 import { PlotQuantityToggles } from '@/components/plots/PlotQuantityToggles';
 import { ScrubControl } from '@/components/plots/ScrubControl';
 import { VariableTreePicker } from '@/components/plots/VariableTreePicker';
+import { PlottedRunsOutOfStep } from '@/components/results/OutOfStepWarning';
 import { RunHistoryButton } from '@/components/history/RunHistoryButton';
 import { useLayoutStore } from '@/store/layout';
 import { usePlotStore } from '@/store/plot';
@@ -32,6 +33,7 @@ export function PlotPanelContent() {
       data-testid="plot-panel-content"
       className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto p-2"
     >
+      <PlottedRunsOutOfStep />
       <div className="flex flex-1 flex-col">
         <TimeSeriesPlot
           toolbar={

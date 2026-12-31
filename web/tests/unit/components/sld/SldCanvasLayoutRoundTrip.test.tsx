@@ -289,8 +289,7 @@ describe('place, save, reload', () => {
       'transformer-T34',
     ]);
 
-    // Saved under a new name, which has no curated layout and no ELK run of
-    // its own to fall back on.
+    // Saved under a new name, which has no ELK run of its own to fall back on.
     await reload('saved-copy.xlsx', saved);
 
     expect(picture()).toEqual(before);
@@ -298,10 +297,16 @@ describe('place, save, reload', () => {
     expect(elkLayout).not.toHaveBeenCalled();
   });
 
-  it('a case in its curated layout keeps that layout under a new name', async () => {
-    // `ieee14` has a layout shipped with the app, found by the file's name.
+  it('a case with a layout of its buses alone keeps that layout under a new name', async () => {
     mockTopology = { ...chain(), buses: [1, 2, 3, 4].map((i) => entry(i, 'Bus', {})) };
-    open('ieee14.raw');
+    mockSidecar = {
+      schema_version: '1',
+      andes_version: '2.0.0',
+      last_modified: '2026-01-01T00:00:00Z',
+      coordinates: Object.fromEntries([1, 2, 3, 4].map((i) => [i, { x: 200 * i, y: 100 * i }])),
+      non_bus_coordinates: {},
+    };
+    open('system.raw');
     await draw();
     const before = picture();
     expect(before.positions['1']).toEqual({ x: 200, y: 100 });
@@ -309,7 +314,6 @@ describe('place, save, reload', () => {
 
     await reload('my-system.xlsx', savedLayout());
 
-    // The new name matches no curated layout; the saved one carries it.
     expect(picture()).toEqual(before);
     expect(elkLayout).not.toHaveBeenCalled();
   });

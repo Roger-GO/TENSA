@@ -34,6 +34,7 @@ import {
 import { baseName, stemOf } from '@/lib/paths';
 import { comparePflow } from '@/lib/pflowCompare';
 import { displayedSeries } from '@/lib/responseMetrics';
+import { endedOutOfStep, outOfStepText } from '@/lib/outOfStep';
 import { runLabel } from '@/lib/runLabel';
 import type { UnitMode } from '@/lib/units';
 import { collectViolations } from '@/lib/violations';
@@ -56,7 +57,10 @@ const ANDES_REPORT_TITLE: Record<ReportRoutine, string> = {
 };
 
 /** How a run ended, in a word or two. */
-export function runOutcome(run: Pick<RunRecord, 'state' | 'converged'>): string {
+export function runOutcome(run: Pick<RunRecord, 'state' | 'converged' | 'outOfStep'>): string {
+  if (typeof run.outOfStep === 'object' && run.outOfStep !== null) {
+    return outOfStepText(run.outOfStep, endedOutOfStep(run));
+  }
   if (run.state === 'starting' || run.state === 'streaming') return 'still running';
   if (run.state === 'aborted') return 'stopped';
   if (run.state === 'error') return 'error';
@@ -111,7 +115,7 @@ export function reportChartsOf(
 /**
  * The power flow a report gives. The pflow slice holds the last result on the
  * open case, but after a time-domain run that is the operating point the run
- * ended at (``loadOperatingPointIntoStore``), and after a reload it is nothing.
+ * ended at (``loadRunEndIntoStore``), and after a reload it is nothing.
  * The last power flow that was really solved is then the newest of the kept
  * ones, with the names it was kept with; its limits are checked only when it is
  * of the open case, whose limits they are. With no power flow at all, the
