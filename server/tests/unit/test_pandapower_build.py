@@ -136,6 +136,17 @@ def test_the_solution_is_that_of_the_case(seed: int) -> None:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_an_answer_has_the_reactive_limits_of_the_case(seed: int) -> None:
+    document = varied_document(seed)
+    built = build_network(document)
+    solved(built.net)
+    outputs = pflow_result(built).generator_outputs
+    for unit in document.generators:
+        told = (outputs[unit.key].q_min, outputs[unit.key].q_max)
+        assert told == ((unit.q_min_mvar, unit.q_max_mvar) if unit.in_service else (None, None))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_a_file_solves_as_the_case_and_reads_back_as_it(seed: int, tmp_path: Path) -> None:
     document = varied_document(seed)
     net, back, _notes = _written(document, tmp_path)
