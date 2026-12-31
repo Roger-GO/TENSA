@@ -458,8 +458,11 @@ end
 
 # Every circuit but the first between two buses is made two halves with a bus between them:
 # the same admittance between the same two buses, and a branch of its own to
-# PowerSimulations, with its own flow and its own rating.
-function _split_parallel!(sys, added::Added)
+# PowerSimulations, with its own flow and its own rating. Each half has the root of the ratio of
+# a transformer: with the whole of it on one, the halves would not add up to 1 / (x ratio) in a
+# DC network, where the bus between them is at 1 pu like any other. DCPPowerModel reads no ratio,
+# and two equal halves add up there.
+function _split_parallel!(sys, added::Added, network)
     pairs = Dict{Tuple{Int, Int}, Vector{Any}}()
     for br in PSY.get_components(PARALLEL_KINDS, sys)
         PSY.get_available(br) && push!(get!(pairs, minmax(TS._arc_numbers(br)...), Any[]), br)
@@ -480,9 +483,13 @@ function _split_parallel!(sys, added::Added)
             name = PSY.get_name(br)
             arc = PSY.get_arc(br)
             middle = _add_bus!(sys, added, "between-$(name)", PSY.get_base_voltage(PSY.get_to(arc)))
+            ratio = network == PSI.DCPPowerModel ? 1.0 : sqrt(TS._tap(br))
+            # What the far half has of the impedance, and what the near one has, which is told on
+            # the other side of the far ratio. With a ratio of 1 each is a half.
+            of_far, of_near = ratio / (1 + ratio), ratio^2 / (1 + ratio)
             changed = Dict{Symbol, Any}(
                 :name => "$(name)-far", :arc => _add_arc!(sys, middle, PSY.get_to(arc)),
-                :r => br.r / 2, :x => br.x / 2,
+                :r => br.r * of_far, :x => br.x * of_far,
             )
             if TS._is_line(br)
                 merge!(changed, Dict{Symbol, Any}(
@@ -491,12 +498,13 @@ function _split_parallel!(sys, added::Added)
                 ))
             else
                 changed[:primary_shunt] = 0.0im
-                hasproperty(br, :tap) && (changed[:tap] = 1.0)
+                hasproperty(br, :tap) && (changed[:tap] = ratio)
                 hasproperty(br, :α) && (changed[:α] = 0.0)
             end
             far = _like(br; changed...)
             br.arc = _add_arc!(sys, PSY.get_from(arc), middle)
-            br.r, br.x = br.r / 2, br.x / 2
+            br.r, br.x = br.r * of_near, br.x * of_near
+            hasproperty(br, :tap) && (br.tap = ratio)
             if TS._is_line(br)
                 br.b = (from = br.b.from, to = 0.0)
                 br.g = (from = br.g.from, to = 0.0)
@@ -546,12 +554,8 @@ function _network_as_modelled!(sys, network)
             PSY.set_voltage_limits!(bus, (min = 0.0, max = 2.0))
         end
     else
-        # PowerSimulations hands over a line without its conductance, and PowerModels has what a
-        # transformer draws behind the ratio, where PowerSystems has it before.
+        # PowerSimulations hands over a line without its conductance.
         TS._losses_as_shunts!(sys, PSY.get_components(TS._is_line, PSY.ACBranch, sys))
-        for br in PSY.get_components(PSY.TwoWindingTransformer, sys)
-            br.primary_shunt *= TS._tap(br)^2
-        end
     end
     # Read before a split takes a circuit off one of its buses.
     part_of = Dict{String, String}()
@@ -559,8 +563,13 @@ function _network_as_modelled!(sys, network)
         br = TS._charged_branch(sys, c)
         br === nothing || (part_of[PSY.get_name(c)] = PSY.get_name(br))
     end
-    _split_parallel!(sys, added)
-    network == PSI.ACPPowerModel && _shunts_as_branches!(sys, added, part_of)
+    _split_parallel!(sys, added, network)
+    network == PSI.ACPPowerModel || return added
+    # PowerModels has what a transformer draws behind the ratio, where PowerSystems has it before.
+    for br in PSY.get_components(PSY.TwoWindingTransformer, sys)
+        br.primary_shunt *= TS._tap(br)^2
+    end
+    _shunts_as_branches!(sys, added, part_of)
     return added
 end
 
@@ -1019,8 +1028,8 @@ function _dispatch_json(
     end
     sort!(prices; by = x -> x.bus)
 
-    # The flows of the dc model as its own equations have them, in MW. A power
-    # flow solved again with the same dispatch gives others: this model takes
+    # The flows of the dc model as its own equations have them, in MW. A power flow solved again
+    # with the same outputs gives others where the model is DCPPowerModel, which takes
     # x / (r^2 + x^2) for a branch and leaves its ratio out.
     second_parts = Set(values(added.far))
     flows = Any[]

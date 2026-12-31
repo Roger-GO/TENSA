@@ -573,6 +573,28 @@ end
         @test abs(Float64(a[:losses_mw]) - Float64(answer[:total_losses_mw]) / 2) <= 1e-3
     end
 
+    @testset "a circuit in parallel keeps its ratio in the dc and the ac network" begin
+        # Two circuits of 0.1 pu, the second with a ratio of 1.05. The dc network with a phase
+        # shifter has the ratio: with 0.01 rad on the second circuit, f2 = (f1 - 0.1) / 1.05 and
+        # f1 + f2 = 0.82. The one without leaves it out, as its note says, and shares evenly.
+        shifted = two_circuits("ratio_shift"; x2 = 0.1, load = "82.0  0.0", second = "1.05  $(rad2deg(0.01))")
+        path = two_circuits("ratio"; x2 = 0.1, load = "82.0  0.0", second = "1.05  0")
+        first_mw = 100.0 * (0.82 + 0.1 / 1.05) / (1 + 1 / 1.05)
+        for (file, expected) in ((shifted, [82.0 - first_mw, first_mw]), (path, [41.0, 41.0]))
+            answer = JSON3.read(TensaSiennaOps.dispatch_json(load_session(file); network_model = "dc"))
+            flows = sort([Float64(row[:p_mw]) for row in answer[:flows]])
+            @test all(abs.(flows .- expected) .<= 1e-4)
+        end
+        s = load_session(path)
+        @test length(collect(PSY.get_components(PSY.TapTransformer, s.sys))) == 1
+        ac = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "ac"))
+        v = Dict(Int(row[:bus]) => (Float64(row[:v_pu]), Float64(row[:angle_rad])) for row in ac[:buses])
+        across = v[1][2] - v[2][2]
+        p = Dict(String(row[:ckt]) => Float64(row[:p_from_mw]) for row in ac[:branches])
+        @test abs(p["1"] - 1000.0 * v[1][1] * v[2][1] * sin(across)) <= 1e-3
+        @test abs(p["2"] - 1000.0 / 1.05 * v[1][1] * v[2][1] * sin(across)) <= 1e-3
+    end
+
     @testset "a phase shifter has its angle in the dc and the ac network" begin
         # Two circuits of 0.1 pu, the second with a shift of 0.1 rad: it takes 1 pu less than
         # the first. With 100 MW through both that is 100 and 0, past the rating of 60 MW, so
