@@ -129,7 +129,9 @@ def whole_system(seed: int) -> CaseDocument:
         branch["rate_a_mva"] = branch["rate_a_mva"] or 2.0 * base
     _share_the_load(made)
     devices: list[dict[str, Any]] = []
-    for unit in made["generators"]:
+    for place, unit in enumerate(made["generators"]):
+        if place % 2 == 0:
+            unit["rated_power_factor"] = 0.8 + 0.05 * (place % 4)
         holds = unit.get("v_set_pu") is not None
         if not unit.get("in_service", True) or not (holds or seed % 3 == 0):
             continue

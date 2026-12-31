@@ -752,7 +752,7 @@ class GridBuilder:
             *(
                 (what, about(document))
                 for part, what, about in PARTS
-                if part in ("constant_power", "shares_of_zero")
+                if part in ("constant_power", "shares_of_zero", "rated_power_factor")
             ),
             (
                 "a source reactance beside the subtransient one",

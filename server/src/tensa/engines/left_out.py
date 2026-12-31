@@ -160,6 +160,11 @@ PARTS: Final[tuple[tuple[str, str, Callable[[CaseDocument], list[str]]], ...]] =
         ),
     ),
     (
+        "rated_power_factor",
+        "the rated power factors of generators",
+        lambda d: _keys(d.generators, lambda r: r.rated_power_factor is not None),
+    ),
+    (
         "unit_angle",
         "the angle generators at a reference bus hold",
         lambda d: _keys(d.generators, lambda r: bool(r.angle_set_deg)),

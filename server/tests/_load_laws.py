@@ -90,12 +90,17 @@ def _andes(document: CaseDocument, folder: Path) -> Any:
     return wrapper
 
 
+#: Models of the test systems that no engine has. Any other one of them has to run.
+NO_ENGINE_HAS = frozenset({"WT4G1", "WESGOV", "CIM5AL"})
+
+
 def _sienna(document: CaseDocument, folder: Path) -> Any:
     from tensa.engines.sienna.state import SiennaState
 
     state = SiennaState(workspace=str(folder), session_id=f"l{id(document)}", owner_pid=None)
     state.load_document(document)
-    assert not state.left_out
+    given = {device.kind for device in document.devices}
+    assert {row["model"] for row in state.left_out} == given & NO_ENGINE_HAS
     assert state.run_pflow().converged
     return state
 

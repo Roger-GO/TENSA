@@ -136,6 +136,7 @@ class _Maker:
                 key=f"gen:{i}" if i else "gen: odd; one", bus=rng.choice(numbers), id=self.text(), op=self.maybe(self.op),
                 in_service=self.flag(), name=self.maybe(self.text), regulated_bus=self.maybe(lambda: rng.choice(numbers)), more=self.more(),
                 **self.fields("p_mw q_mvar v_set_pu angle_set_deg q_min_mvar q_max_mvar mbase_mva r_source_pu x_source_pu x_subtransient_pu"),
+                rated_power_factor=self.maybe(lambda: 1.0 - rng.random()),
             )
             for i in range(5)
         ]

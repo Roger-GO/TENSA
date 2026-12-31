@@ -44,10 +44,13 @@ _NOT_THE_SAME = {
 }
 _GROUP_NAMED = [f"Toggle {idx}: model is 'StaticLoad', not 'PQ'" for idx in (1, 2)]
 #: Events that come back said another way, with the same effect: a device named by its group,
-#: and a load that takes up 10 MW more and is said to draw 19 MW from then on.
+#: and a load that takes up 10 MW more and is said to draw 19 MW from then on. A unit that alone
+#: meets the balance of its bus has no output of its own: the file's is where ANDES starts from.
 _SAID_ANOTHER_WAY = {
     "ieee14_dgprct1.xlsx": _GROUP_NAMED,
     "ieee14_dgprctext.xlsx": _GROUP_NAMED,
+    "kundur_islands.json": ["Slack 5: p0 is 7.0, not 0.0"],
+    "kundur_islands.xlsx": ["Slack 5: p0 is 7.0, not 0.0"],
     "ieee14_hygov4.xlsx": [
         "Alter LoadRamp_1: method is '+', not '='",
         "Alter LoadRamp_1: amount is 0.1, not 0.19",

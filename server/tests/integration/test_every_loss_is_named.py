@@ -73,6 +73,7 @@ _SAID = {
     "op.ramp_down_mw_per_min": ("how fast generators",),
     "op.initial": ("commitment start",),
     "mbase_mva": ("MVA base",),
+    "rated_power_factor": ("rated power factors",),
     "r_source_pu": ("source",),
     "x_source_pu": ("source",),
     "x_subtransient_pu": ("subtransient",),

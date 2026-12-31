@@ -223,9 +223,10 @@ def _with_free_balance(ss: Any, document: CaseDocument, book: KeyBook) -> CaseDo
     """``document`` without the output of a ``Slack`` that has a ``PV`` beside it.
 
     ANDES starts from that value and has the ``Slack`` alone meet the balance, so it is no output
-    the unit is to give. Two of a kind on a bus share the balance, as two units with one do.
+    the unit is to give. That holds of a ``PV`` that is off too, which may be put in service. Two
+    of a kind on a bus share the balance, as two units with one do.
     """
-    given = {ss.PV.bus.v[at] for at in range(ss.PV.n) if ss.PV.u.v[at] != 0}
+    given = set(ss.PV.bus.v)
     free = {
         book.key_of("Slack", ss.Slack.idx.v[at])
         for at in range(ss.Slack.n)
