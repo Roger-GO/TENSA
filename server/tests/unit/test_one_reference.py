@@ -9,6 +9,8 @@ import pytest
 
 from tensa.core.session.calculate import _analysis_of
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.fill import fill
+from tensa.engines.language.held import open_case
 from tensa.engines.needs import refused_by, view_of
 from tensa.engines.one_reference import with_one_reference
 from tests.integration.test_units_that_take_power import _document
@@ -79,6 +81,9 @@ def test_the_power_flow_of_sienna_asks_for_one_before_it_starts(routine: str) ->
     (place,) = need.places
     assert (place.key, place.field, place.now) == ("bus:3", "type", "ref")
     assert place.suggestion is not None and place.suggestion.value == "pv"
+    # What is suggested can be sent, and it is all that is asked for.
+    done = fill(open_case(view.document), {"bus:3": {"type": "pv"}}).document
+    assert "several-references" not in [one.id for one in refused_by(view_of(done), routine, "sienna")]
     for engine in ("andes", "pandapower", "veragrid"):
         assert "several-references" not in [one.id for one in refused_by(view, routine, engine)]
 

@@ -244,7 +244,10 @@ def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> Anal
 
 def _place_out(place: Place) -> FillPlace:
     field = FIELDS[place.kind][place.field]
-    choice = FillChoice(value=field.choices[0], label=field.act) if field.choices else None
+    choice = None
+    if field.choices:
+        value, act = field.choice_for(place.suggestion.value if place.suggestion else None)
+        choice = FillChoice(value=value, label=act)
     return FillPlace.model_validate({**asdict(place), "choice": choice})
 
 
