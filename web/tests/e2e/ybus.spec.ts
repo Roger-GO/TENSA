@@ -2,7 +2,7 @@
  * The admittance matrix of a case, read and downloaded from the UI.
  *
  *   open IEEE 14 -> the command palette: Admittance matrix (Ybus) -> the dialog
- *   says what the read does, and nothing is asked of the server yet -> Read
+ *   opens, and nothing is asked of the server yet -> Read
  *   matrix -> the size and the number of nonzeros are those the server sent ->
  *   a filter by a bus keeps every entry of that bus and no other -> the CSV
  *   holds every entry, at the precision the server sent -> the MATLAB file
@@ -59,9 +59,6 @@ test('the admittance matrix is read on request, filtered by a bus and downloaded
   await command.click();
   const dialog = page.getByRole('dialog', { name: 'Admittance matrix (Ybus)' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId('ybus-setup-note')).toHaveText(
-    /sets the system up .* no disturbance can be added until the case is reloaded/,
-  );
   // Give a dialog that would fetch on its own the time to do it.
   await page.waitForTimeout(500);
   expect(ybusRequests).toEqual([]);
@@ -172,12 +169,12 @@ test('the admittance matrix is read on request, filtered by a bus and downloaded
   expect(triplets).toEqual(ybus.entries.map((e) => [e.row + 1, e.col + 1, e.re, e.im]));
   expect(mText).toContain(`, ${ybus.n_bus}, ${ybus.n_bus});\n`);
 
-  // ---- Closing forgets it: the next opening says what the read does again ---
+  // ---- Closing forgets it: the next opening asks for a read again --------
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press('Control+k');
   await page.getByTestId('command-palette-input').fill('ybus');
   await page.getByTestId('command-palette-item-export.ybus').click();
-  await expect(page.getByTestId('ybus-setup-note')).toBeVisible();
+  await expect(page.getByTestId('ybus-load')).toBeVisible();
   expect(ybusRequests).toHaveLength(1);
 });

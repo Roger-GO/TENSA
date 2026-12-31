@@ -3,13 +3,11 @@
  * the run actions menu beside the Run button initialises the time-domain run of a
  * case with dynamic models without stepping it, and the dialog says what the server
  * found. The spec does not know the verdict beforehand: it reads the server's answer
- * and holds the dialog to it. A successful check holds the system as a run does, so
- * the entry is then refused with the way out beside it (Reset run), and after the
- * reset the check is offered again.
+ * and holds the dialog to it. A run after the
+ * check starts at 0 s as any run does, and the check can be asked for again.
  */
 import { test, expect, type Page } from './fixtures';
 import { openAnalysis } from './workbench';
-import { RUN_LOCK } from '../../src/lib/runLock';
 
 const CASE_FILE = 'kundur_full.xlsx';
 
@@ -59,7 +57,7 @@ async function openCaseAndRunPf(page: Page): Promise<void> {
   ).toBeVisible({ timeout: 90_000 });
 }
 
-test('Check initialisation: the server’s verdict in the dialog, the run held, Reset run, offered again', async ({
+test('Check initialisation: the server’s verdict in the dialog, asked for twice, and a run after it', async ({
   page,
 }) => {
   await openCaseAndRunPf(page);
@@ -102,39 +100,31 @@ test('Check initialisation: the server’s verdict in the dialog, the run held, 
   await expect(dialog.getByTestId(/^tds-init-residual-row-\d+$/)).toHaveCount(
     answer.residuals.length,
   );
-  // The check holds the system as a run does, and the dialog says so.
-  await expect(dialog.getByTestId('tds-init-session-note')).toContainText(RUN_LOCK);
+  await expect(dialog.getByTestId('tds-init-session-note')).toContainText(
+    'Run TDS initialises afresh and starts at 0 s.',
+  );
 
   // Closed, the focus goes back to the menu the check was asked from.
   await dialog.getByTestId('tds-init-close').click();
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
-  // The run carries on from the check: Run TDS is still offered.
   await expect(page.getByTestId('run-tds-button')).toHaveText('Run TDS');
   await expect(page.getByTestId('run-tds-button')).toBeEnabled();
 
-  // A second check is refused until the case is read again, and Reset run is beside
-  // the reason.
+  // It can be asked for again, with the same answer.
   await trigger.click();
-  await expect(check).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByTestId('tds-init-check-reason')).toHaveText(
-    'Reset the run first; the system is already initialised.',
-  );
-  const reloaded = page.waitForResponse(
-    (r) =>
-      r.request().method() === 'POST' &&
-      /^\/api\/sessions\/[^/]+\/reload$/.test(new URL(r.url()).pathname),
+  await expect(check).not.toHaveAttribute('aria-disabled', 'true');
+  await check.click();
+  await expect(dialog.getByTestId('tds-init-counts')).toHaveText(
+    `${answer.n_states} state variables, ${answer.n_algeb} algebraic variables.`,
     { timeout: 90_000 },
   );
-  await page.getByTestId('run-actions-reset-run').click();
-  expect((await reloaded).ok()).toBe(true);
+  await dialog.getByTestId('tds-init-close').click();
 
-  // The case is read again: the check is offered again, and Reset run is gone.
-  await expect(async () => {
-    await page.keyboard.press('Escape');
-    await trigger.click();
-    await expect(check).not.toHaveAttribute('aria-disabled', 'true', { timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
-  await expect(page.getByTestId('run-actions-reset-run')).toHaveCount(0);
-  await expect(check).toHaveText('Check initialisation');
+  // And a run after it goes from 0 s to the end time.
+  await page.getByLabel('End time (tf, s)').fill('1');
+  await page.getByTestId('run-tds-button').click();
+  await expect(page.getByTestId('tds-run-status-badge')).toContainText('Done at t=1.00', {
+    timeout: 120_000,
+  });
 });

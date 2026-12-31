@@ -2,7 +2,7 @@
  * Editable tables e2e: change the values of a case in its tables.
  *
  *   rate a line in the Lines table (a toast confirms it) -> run PF -> the loading is judged against it
- *   a run locks the table -> Reset run in its bar opens it again, edits discarded
+ *   the table is changed after the run as before it, and the next run has every edit
  *   change a machine's inertia as H in the Machines table -> the case holds M = 2H
  *   filter a table
  *
@@ -60,7 +60,7 @@ async function setCell(page: Page, grid: string, cellId: string, text: string) {
   await expect(editor).toBeHidden();
 }
 
-test('rate a line in its table, run PF, and the loading is judged against the rating', async ({
+test('rate a line in its table, run PF, the loading is judged against the rating, and the table is changed again', async ({
   page,
 }) => {
   const uncaughtErrors: string[] = [];
@@ -97,15 +97,19 @@ test('rate a line in its table, run PF, and the loading is judged against the ra
     'Over rating',
   );
 
-  // The run has locked the case: the table says so and opens no editor.
-  await expect(page.getByTestId('lines-grid-hint')).toContainText('A run has fixed the system.');
-  await page.getByTestId('lines-grid-cell-line-Line_1-x').dblclick();
-  await expect(page.getByTestId('lines-grid-editor')).toBeHidden();
-
-  // Reset run, from the table's bar, opens it again; the edit is discarded.
-  await page.getByTestId('grid-reset-run').click();
+  // The run leaves the table as it was to edit, and says what its result is of.
   await expect(page.getByTestId('lines-grid-hint')).toContainText('Double-click a value');
-  await expect(rating).toHaveText('—');
+  await setCell(page, 'lines', 'line-Line_1-rate_a', '1000');
+  await expect(rating).toHaveText('1000');
+  await page.getByTestId('results-drawer-tab-pf').click();
+  const stale = page.getByTestId('stale-results-pflow');
+  await expect(stale).toContainText('Results of the case before your last change');
+  await page.getByTestId('stale-results-run-pflow').click();
+  await expect(stale).toBeHidden({ timeout: 90_000 });
+  await expect(rating).toHaveText('1000');
+  await expect(page.getByTestId('lines-grid-cell-line-Line_1-loading_check')).not.toHaveText(
+    'Over rating',
+  );
 
   expect(uncaughtErrors).toEqual([]);
 });

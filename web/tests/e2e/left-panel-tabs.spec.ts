@@ -13,7 +13,7 @@
  *   open IEEE 14 -> Components -> click GENROU -> the Add element form is on
  *   GENROU -> drag PQ load onto the diagram -> a draft of it stands there, with
  *   its form in the Inspector and no Add element form -> run a power flow -> the
- *   palette says the run has locked the system, and its rows are disabled
+ *   palette takes a component as before it
  *
  *   no case open -> the hint of the case card opens the Components tab, which
  *   takes the keyboard focus and says a click starts a blank system -> click
@@ -136,7 +136,8 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   await expect(search).toBeFocused();
 
   // ---- The keyboard: the rows are one stop for Tab, the arrows walk them -----
-  await page.keyboard.press('Tab');
+  // Past the two buttons that choose between the common components and all of them.
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Add Bus' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('button', { name: 'Add Line' })).toBeFocused();
@@ -161,7 +162,7 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   await expect(page.getByTestId(`saved-cases-row-${CASE_FILE}`)).toBeVisible();
 });
 
-test('a row of the palette opens the form on its model by a click and places a draft by a drag, until a run locks the system', async ({
+test('a row of the palette opens the form on its model by a click and places a draft by a drag, after a run too', async ({
   page,
 }) => {
   await dismissCoach(page);
@@ -194,17 +195,16 @@ test('a row of the palette opens the form on its model by a click and places a d
   await page.getByRole('button', { name: 'Delete draft' }).click();
   await expect(page.getByTestId('draft-node-draft-1')).toHaveCount(0);
 
-  // ---- A run locks the system, and the palette says so ----------------------
+  // ---- After a run the palette is as before it --------------------------------
   await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('component-library-hint')).toContainText(
-    'A run has fixed the system.',
-    { timeout: 60_000 },
-  );
+  await expect(
+    page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
+  ).toBeVisible({ timeout: 60_000 });
   const bus = page.getByRole('button', { name: 'Add Bus' });
-  await expect(bus).toHaveAttribute('aria-disabled', 'true');
-  await bus.click({ force: true });
-  await expect(panel).toBeHidden();
+  await expect(bus).not.toHaveAttribute('aria-disabled', 'true');
+  await bus.click();
+  await expect(page.getByTestId('add-element-kind')).toHaveValue('Bus');
 });
 
 test('with no case open, the case card leads to the palette, and a row starts a blank system', async ({
@@ -239,6 +239,8 @@ test('with no case open, the case card leads to the palette, and a row starts a 
 test('a reload opens the case again, on whichever tab the sidebar is, with the edits made to it', async ({
   page,
 }) => {
+  // Six loads of the page, each with a session and a case of its own.
+  test.setTimeout(300_000);
   await dismissCoach(page);
   // The page asks before it is left while an edit is unsaved; the test lets it go.
   page.on('dialog', (dialog) => void dialog.accept());
