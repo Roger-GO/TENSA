@@ -12,6 +12,7 @@ Logging.global_logger(Logging.ConsoleLogger(stderr, Logging.Error))
 const MODULES = joinpath(@__DIR__, "..", "..", "src", "tensa", "engines", "sienna", "julia")
 include(joinpath(MODULES, "TensaSienna.jl"))
 include(joinpath(MODULES, "TensaSiennaCase.jl"))
+include(joinpath(MODULES, "TensaSiennaDyn.jl"))
 using .TensaSiennaCase
 
 const PSY = TensaSienna.PSY
@@ -72,7 +73,13 @@ function document(; given...)
     return fields
 end
 
-built(; given...) = ((s, a) = build_case(JSON3.write(document(; given...))); (s.sys, JSON3.read(a)))
+# What `engines/language/holding.py` answers: here every unit with a set point holds it.
+holding(units; notes = String[]) = JSON3.write(Dict(
+    "volts" => Dict(u["key"] => u["v_set_pu"] for u in units if u["v_set_pu"] !== nothing), "notes" => notes,
+))
+session_of(; notes = String[], given...) = (made = document(; given...);
+    build_case(JSON3.write(made), holding(made["generators"]; notes = notes)))
+built(; given...) = ((s, a) = session_of(; given...); (s.sys, JSON3.read(a)))
 only_of(T, sys) = only(collect(PSY.get_components(T, sys)))
 said(answer, words...) = any(note -> all(word -> occursin(word, note), words), answer.notes)
 
@@ -164,6 +171,58 @@ end
     @test PSY.get_Xd_p(PSY.get_machine(machine)) ≈ 0.15
     @test PSY.get_H(PSY.get_shaft(machine)) ≈ 8.0
     @test PSY.get_D(PSY.get_shaft(machine)) ≈ 2.0
+    # What a reader needs for a value that is changed in the System.
+    bases = PSY.get_ext(machine)["tensa"]["devices"][1]["bases"]
+    @test bases["mbase_mva"] == 40.0
+    @test bases["factors"]["xd1"] ≈ 0.5
+    @test bases["factors"]["M"] ≈ 2.0
+end
+
+@testset "every base of the catalogue" begin
+    kinds = JSON3.read(read(TensaSiennaCase.CATALOGUE, String), Dict{String, Any})["kinds"]
+    bases(entries) = Set(p["per_unit_of"] for e in entries for p in values(e["params"]) if get(p, "per_unit_of", nothing) !== nothing)
+    mapped = [e for e in values(kinds) if get(e, "sienna", nothing) !== nothing]
+    # A new base in the catalogue has to get a rule, or a model on it would be left out of a System.
+    @test isempty(filter(b -> base_rule(b) === nothing, bases(mapped)))
+    @test Set(filter(b -> base_rule(b) === nothing, bases(values(kinds)))) ==
+          Set(["device DC impedance", "device DC admittance"])
+    # Machine 80 MVA and 10 kV, turbine 60 MVA, device 20 MVA and 12 kV, system 50 MVA, on a unit
+    # of 40 MVA at a bus of 11 kV.
+    own = TensaSiennaCase._Bases((80.0, 10.0), (60.0, 10.0), (20.0, 12.0), (50.0, 11.0), 40.0, 11.0)
+    factor(text) = TensaSiennaCase._factor(text, own)
+    @test factor(nothing) == 1.0
+    @test factor("machine power") ≈ 2.0
+    @test factor("1 / machine power") ≈ 0.5
+    @test factor("turbine power") ≈ 1.5
+    @test factor("1 / turbine power") ≈ 1 / 1.5
+    @test factor("system power") ≈ 1.25
+    @test factor("machine impedance") ≈ (10 / 11)^2 / 2
+    @test factor("system impedance") ≈ 1 / 1.25
+    @test factor("device impedance") ≈ (12 / 11)^2 / 0.5
+    @test factor("device admittance") ≈ 0.5 / (12 / 11)^2
+    @test factor("machine current") ≈ 2.0 / (10 / 11)
+    @test factor("1 / machine current") ≈ (10 / 11) / 2.0
+    @test factor("device current") ≈ 0.5 / (12 / 11)
+end
+
+@testset "a governor on the rating of its turbine" begin
+    device(key, kind, refs, params) = Dict{String, Any}(
+        "key" => key, "kind" => kind, "name" => nothing, "in_service" => true, "values" => nothing,
+        "refs" => Dict{String, Any}(refs), "params" => Dict{String, Any}(params),
+    )
+    machine = device("gen:1-1/machine", "GENCLS", ["bus" => "bus:1", "gen" => "gen:1-1"],
+        ["M" => 8.0, "D" => 1.0, "xd1" => 0.3, "ra" => 0.0, "Sn" => 80.0, "Vn" => 132.0])
+    steam(more...) = device("gen:1-1/governor", "TGOV1", ["syn" => "gen:1-1/machine"],
+        ["R" => 0.05, "VMAX" => 1.2, "VMIN" => 0.0, "T1" => 0.1, "T2" => 0.2, "T3" => 10.0, "Dt" => 0.1, more...])
+    units = [unit(1, "1"; p_mw = 10.0, mbase_mva = 40.0)]
+    for (more, on) in ((["Tn" => 60.0], 60.0), (["Tn" => 0.0], 80.0), ([], 80.0))
+        sys, answer = built(; generators = units, devices = [machine, steam(more...)])
+        @test isempty(answer.left_out)
+        governor = PSY.get_prime_mover(PSY.get_dynamic_injector(only_of(PSY.ThermalStandard, sys)))
+        @test governor.R ≈ 0.05 * 40.0 / on
+        @test governor.valve_position_limits.max ≈ 1.2 * on / 40.0
+        @test governor.D_T ≈ 0.1 * on / 40.0
+    end
 end
 
 @testset "elements out of service and buses of one name" begin
@@ -183,6 +242,68 @@ end
     @test length(unique(entry.idx for entry in answer.names if entry.bucket == "line")) == 4
 end
 
+@testset "a unit that gives its reactive power on a bus another one holds" begin
+    ranges = (q_min_mvar = -20.0, q_max_mvar = 20.0)
+    units = [
+        unit(1, "1"; p_mw = 5.0, q_mvar = 0.0, v_set_pu = 1.02, op = ops(; p_min_mw = 0.0, p_max_mw = 40.0), ranges...),
+        unit(1, "2"; p_mw = 6.0, q_mvar = -2.0, op = ops(; p_min_mw = 0.0, p_max_mw = 40.0), ranges...),
+        unit(2, "1"; p_mw = 4.0, q_mvar = 1.5, mbase_mva = 40.0, op = ops(; p_min_mw = 0.0, p_max_mw = 40.0), ranges...),
+        unit(2, "2"; p_mw = 3.0, q_mvar = 0.0, v_set_pu = 1.01, op = ops(; p_min_mw = 0.0, p_max_mw = 40.0), ranges...),
+        # One that makes no power, which PowerFlows would give no reactive power.
+        unit(2, "3"; p_mw = 0.0, q_mvar = 2.5, op = ops(; p_min_mw = 0.0, p_max_mw = 40.0), ranges...),
+    ]
+    buses = [bus(1, "ref"; vn_kv = 132.0), bus(2, "pv"; vn_kv = 11.0, v_pu = 0.97)]
+    given = (buses = buses, generators = units, loads = [load(2, "1"; p_mw = 25.0, q_mvar = 9.0)])
+    s, text = session_of(; notes = ["a note of the rule"], given...)
+    answer = JSON3.read(text)
+    @test "a note of the rule" in answer.notes
+    @test !said(answer, "no field for that")
+    limits(sys) = Dict(PSY.get_name(g) => g.reactive_power_limits for g in PSY.get_components(PSY.ThermalStandard, sys))
+    before = limits(s.sys)
+    powers(rows) = Dict("$(row.bus)-$(row.id)" => (row.p_mw, row.q_mvar) for row in rows)
+    stated = Dict("1-2" => (6.0, -2.0), "2-1" => (4.0, 1.5), "2-3" => (0.0, 2.5))
+    found = JSON3.read(TensaSienna.pflow_json(s; tolerance = 1e-10))
+    @test found.converged
+    @test [row.v_pu for row in found.buses] ≈ [1.02, 1.01]
+    free = powers(found.generators)
+    @test all(collect(free[name]) ≈ collect(value) for (name, value) in stated)
+    # What the buses give is what the network takes: the losses are the only difference.
+    @test 0.0 < sum(first, values(free)) - 25.0 < 1.0
+    @test limits(s.sys) == before
+    @test all(PSY.get_available, PSY.get_components(PSY.ThermalStandard, s.sys))
+
+    # The unit that holds bus 2 is taken to a limit it cannot meet, and the others stay.
+    tight = deepcopy(units)
+    tight[4]["q_min_mvar"], tight[4]["q_max_mvar"] = -0.1, 0.1
+    bound, _ = session_of(; given..., generators = tight)
+    limited = JSON3.read(TensaSienna.pflow_json(bound; tolerance = 1e-10, enforce_q_limits = true))
+    held = powers(limited.generators)
+    @test abs(held["2-2"][2]) ≈ 0.1
+    @test all(collect(held[name]) ≈ collect(value) for (name, value) in stated)
+
+    # A simulation solves the power flow of its copy once more, and starts every unit there.
+    s.pflow_solved = true
+    copy, _, _ = TensaSiennaDyn._prepared_copy(s, "power")
+    PSID = TensaSiennaDyn.PowerSimulationsDynamics
+    @test PSID.solve_and_save_powerflow!(PSID.PF.ACPowerFlow{PSID.PF.TrustRegionACPowerFlow}(), copy, true)
+    PSY.with_units_base(copy, PSY.UnitSystem.NATURAL_UNITS) do
+        for g in PSY.get_components(PSY.ThermalStandard, copy)
+            p, q = free[replace(PSY.get_name(g), "generator-" => "")]
+            @test PSY.get_active_power(g) ≈ p atol = 1e-5
+            @test PSY.get_reactive_power(g) ≈ q atol = 1e-5
+        end
+    end
+    @test Set(PSY.get_bustype(b) for b in PSY.get_components(PSY.ACBus, s.sys)) ==
+          Set([PSY.ACBusTypes.REF, PSY.ACBusTypes.PV])
+
+    # A file says it, since PowerFlows shares the power by itself.
+    made = document(; given...)
+    mktempdir() do folder
+        told = JSON3.read(export_case(JSON3.write(made), holding(units), joinpath(folder, "case.json")))
+        @test said(told, "gen:1-2, gen:2-1, gen:2-3", "no field for that")
+    end
+end
+
 @testset "what no network can be made of is refused" begin
     @test_throws "MVA base" built(; base_mva = nothing)
     @test_throws "branch:1-2-9" built(; transformers = [], lines = [line(1, 2, "9"; r_pu = 0.01)])
@@ -195,7 +316,7 @@ end
         export_case(JSON3.write(document(;
             loads = [load(2, "1"; p_mw = 20.0, q_mvar = 5.0)],
             series = Dict{String, Any}("start" => "2030-06-01T00:00:00", "load" => [profile]),
-        )), path)
+        )), holding([]), path)
         sys = PSY.System(path; runchecks = false)
         @test only_of(PSY.TapTransformer, sys).base_power == 75.0
         series = PSY.get_time_series_values(

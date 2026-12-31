@@ -422,9 +422,9 @@ class JuliaBridge(JuliaHost):
             )
 
     def build_case(
-        self, document_json: str, scratch: Path, unsimulated: str
+        self, document_json: str, holding_json: str, scratch: Path, unsimulated: str
     ) -> tuple[Any, dict[str, Any]]:
-        """Build a System from a case document (its JSON text).
+        """Build a System from a case document (its JSON text) and the units that hold a voltage.
 
         The answer is the Julia session object, as :meth:`load_case` gives it, and what the
         build says: ``names``, ``notes``, ``left_out`` and ``unsupported``. ``unsimulated``
@@ -434,19 +434,27 @@ class JuliaBridge(JuliaHost):
         built = self._call(
             "build_case",
             document_json,
+            holding_json,
             _module=self._ts_case,
             scratch=str(scratch),
             unsimulated=unsimulated,
         )
         return built[0], self._json(built[1])
 
-    def export_case(self, document_json: str, path: Path, scratch: Path) -> dict[str, Any]:
+    def export_case(
+        self, document_json: str, holding_json: str, path: Path, scratch: Path
+    ) -> dict[str, Any]:
         """Write the System of a case document to ``path`` with PowerSystems' ``to_json``,
         and answer what the build says."""
         self.start_case()
         return self._json(
             self._call(
-                "export_case", document_json, str(path), _module=self._ts_case, scratch=str(scratch)
+                "export_case",
+                document_json,
+                holding_json,
+                str(path),
+                _module=self._ts_case,
+                scratch=str(scratch),
             )
         )
 

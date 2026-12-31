@@ -1091,6 +1091,54 @@ _bus_units(sys, bus) = [
     !(c isa PSY.FACTSControlDevice)
 ]
 
+# Whether a unit gives the reactive power it is set to although another unit holds the voltage
+# of its bus. PowerSystems has no field for it, so TensaSiennaCase.jl marks the unit.
+function _gives_its_q(c)
+    kept = get(PSY.get_ext(c), "tensa", nothing)
+    return kept isa AbstractDict && get(kept, "gives_q", false) === true
+end
+
+"""
+    _share_among(share!, sys, bus, p_total, q_total)
+
+Call `share!(units, p, q)` with the units of a held bus that take what the bus gives, and what is
+left for them once the units that give their stated power have given it. Those are out of service
+meanwhile, so that a rule of PowerFlows does not see them. Where only such units run, they share.
+"""
+function _share_among(share!, sys, bus, p_total::Float64, q_total::Float64)
+    units = _bus_units(sys, bus)
+    set = filter(_gives_its_q, units)
+    length(set) == length(units) && return share!(units, p_total, q_total)
+    foreach(c -> PSY.set_available!(c, false), set)
+    try
+        p = p_total - sum(_active_power, set; init = 0.0)
+        q = q_total - sum(PSY.get_reactive_power, set; init = 0.0)
+        return share!(setdiff(units, set), p, q)
+    finally
+        foreach(c -> PSY.set_available!(c, true), set)
+    end
+end
+
+# Run `f` with the stated reactive power of such units as both their limits, which are part of
+# the limits of their bus. Must be called with the unit system at SYSTEM_BASE.
+function _with_set_limits(f, sys)
+    set = [
+        c for c in PSY.get_components(PSY.StaticInjection, sys) if
+        _is_generator(c) && _gives_its_q(c) && hasproperty(c, :reactive_power_limits)
+    ]
+    # As the fields hold them, so that they come back to the last digit.
+    limits = [getfield(c, :reactive_power_limits) for c in set]
+    for c in set
+        q = PSY.get_reactive_power(c)
+        PSY.set_reactive_power_limits!(c, (min = q, max = q))
+    end
+    try
+        return f()
+    finally
+        foreach((c, was) -> setfield!(c, :reactive_power_limits, was), set, limits)
+    end
+end
+
 # A unit's reactive limits as (min, max), or nothing when it has none or one
 # is not finite.
 function _q_range(c)
@@ -1178,27 +1226,29 @@ function _store_unit_powers!(sys, pf, data, max_iterations::Int, notes)
         bus = by_number[number]
         p_total = Float64(data.bus_active_power_injections[ix, 1])
         q_total = Float64(data.bus_reactive_power_injections[ix, 1])
-        units = _bus_units(sys, bus)
-        isempty(units) && continue
-        failure = try
-            if bustype == PSY.ACBusTypes.REF
-                PF._power_redistribution_ref(sys, p_total, q_total, bus, max_iterations, nothing)
-            else
-                PF._reactive_power_redistribution_pv(sys, q_total, bus, max_iterations)
+        isempty(_bus_units(sys, bus)) && continue
+        _share_among(sys, bus, p_total, q_total) do units, p, q
+            failure = try
+                if bustype == PSY.ACBusTypes.REF
+                    PF._power_redistribution_ref(sys, p, q, bus, max_iterations, nothing)
+                else
+                    PF._reactive_power_redistribution_pv(sys, q, bus, max_iterations)
+                end
+                nothing
+            catch err
+                err isa InterruptException && rethrow()
+                _first_line(sprint(showerror, err))
             end
-            nothing
-        catch err
-            err isa InterruptException && rethrow()
-            _first_line(sprint(showerror, err))
+            failure === nothing && return nothing
+            bustype == PSY.ACBusTypes.REF && _share_p!(units, p)
+            _share_q!(units, q)
+            what = bustype == PSY.ACBusTypes.REF ? "active and reactive power" : "reactive power"
+            _note!(
+                notes,
+                "PowerFlows could not share the $(what) of bus $(number) among its $(length(units)) units ($(failure)); they are shared in proportion to their ratings and reactive ranges instead, past their limits where the bus needs more",
+            )
+            return nothing
         end
-        failure === nothing && continue
-        bustype == PSY.ACBusTypes.REF && _share_p!(units, p_total)
-        _share_q!(units, q_total)
-        what = bustype == PSY.ACBusTypes.REF ? "active and reactive power" : "reactive power"
-        _note!(
-            notes,
-            "PowerFlows could not share the $(what) of bus $(number) among its $(length(units)) units ($(failure)); they are shared in proportion to their ratings and reactive ranges instead, past their limits where the bus needs more",
-        )
     end
     return nothing
 end
@@ -1277,7 +1327,7 @@ function _store_held_units!(s::Session, data, setpoints::Dict{Int, Float64}, not
         mvar(x) = round(x * base; digits = 2)
         if haskey(setpoints, number)
             PSY.set_bustype!(b, PSY.ACBusTypes.PV)
-            _share_q!(_bus_units(s.sys, b), q)
+            _share_among((units, _, rest) -> _share_q!(units, rest), s.sys, b, 0.0, q)
             side = q >= q_max ? "upper" : "lower"
             _note!(
                 notes,
@@ -1348,7 +1398,7 @@ function pflow_json(
     converged = Logging.with_logger(logger) do
         solved = false
         PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
-            data = PF.PowerFlowData(pf, sys)
+            data = _with_set_limits(() -> PF.PowerFlowData(pf, sys), sys)
             types = copy(data.bus_type)
             solved = try
                 enforce_q_limits ? _solve_within_q_limits!(data; kwargs...) :
