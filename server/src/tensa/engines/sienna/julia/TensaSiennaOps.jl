@@ -665,11 +665,30 @@ function _first_error(dir::AbstractString, status)::String
         told = chopprefix(lines[at], "Error: ")
         cause = findnext(startswith("exception ="), lines, at)
         cause === nothing && return told
-        rest = strip(chopprefix(lines[cause], "exception ="))
-        why = isempty(rest) && cause < length(lines) ? lines[cause + 1] : rest
+        why = _exception_alone(chopprefix(lines[cause], "exception ="))
         return TS._scrub("$(told): $(why)", (joinpath(dir, "x"),))
     end
     return string(status)
+end
+
+# An exception as a log file has it, `(MethodError(f, (1,), 0x9e44), Union{Ptr{Nothing}, ...}[...])`,
+# without the addresses that follow it, or its text where it is one.
+function _exception_alone(written::AbstractString)::String
+    alone = first(split(written, r", (Union\{Ptr|Ptr\{Nothing|Base\.StackTraces)"; limit = 2))
+    alone = replace(strip(alone), r"^\(" => "", r", 0x[0-9a-f]+(?=\)$)" => "")
+    text = match(r"^[\w.]+\(\"(.*)\"\)$", alone)
+    return text === nothing ? alone : text[1]
+end
+
+# A unit without a reactive range can give any reactive power, which PowerSimulations' AC model
+# has no word for: it reads the two ends of the range of every unit.
+function _any_reactive_power!(sys)
+    for g in PSY.get_components(TS._is_generator, PSY.StaticInjection, sys)
+        applicable(PSY.get_reactive_power_limits, g) || continue
+        PSY.get_reactive_power_limits(g) === nothing || continue
+        PSY.set_reactive_power_limits!(g, (min = -TS.ANY_POWER, max = TS.ANY_POWER))
+    end
+    return nothing
 end
 
 """
@@ -759,6 +778,7 @@ function _dispatch_json(
     added = _network_as_modelled!(sys, network)
     shunt_loads = network == PSI.ACPPowerModel ? Set{String}() : _shunts_as_loads!(sys)
     of_voltage = network == PSI.ACPPowerModel ? _loads_as_power!(sys) : String[]
+    network == PSI.ACPPowerModel && _any_reactive_power!(sys)
     base_mva = PSY.get_base_power(sys)
     costs = _costs_by_name(sys)
 

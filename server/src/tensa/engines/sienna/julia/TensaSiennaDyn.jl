@@ -602,7 +602,7 @@ function _keep_set_powers!(sys)
                 free = argmax(PSY.get_active_power, isempty(holding) ? units : holding)
                 for g in units
                     p, q = PSY.get_active_power(g), PSY.get_reactive_power(g)
-                    low, high = g === free ? (-_ANY_POWER, _ANY_POWER) : (0.0, 0.0)
+                    low, high = g === free ? (-TS.ANY_POWER, TS.ANY_POWER) : (0.0, 0.0)
                     PSY.set_active_power_limits!(g, (min = p + low, max = p + high))
                     PSY.set_reactive_power_limits!(g, (min = q + low, max = q + high))
                 end
@@ -611,9 +611,6 @@ function _keep_set_powers!(sys)
     end
     return nothing
 end
-
-# More than a unit can give, in per unit on the system base.
-const _ANY_POWER = 1.0e4
 
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.

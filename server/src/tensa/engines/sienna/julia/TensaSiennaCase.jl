@@ -1326,8 +1326,9 @@ function build_case(
     frequency === nothing && _say!(said, "the case", "the frequency is not given and is taken as 60 Hz")
     logger = TS._NoteLogger()
     session, build = Logging.with_logger(logger) do
+        # Every study works on a copy, and a copy of series kept in a file leaves another file.
         sys = PSY.System(base; frequency = something(frequency, 60.0), runchecks = false,
-            time_series_directory = String(scratch))
+            time_series_in_memory = true)
         PSY.set_name!(sys, String(document["name"]))
         b = _Build(sys, base, catalogue, said, _Said(), Dict{String, String}(), Record[],
             Dict{Symbol, Set{String}}(), Record[], Record[], _own_fields(document), held)

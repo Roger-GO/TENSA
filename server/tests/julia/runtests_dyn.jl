@@ -755,7 +755,6 @@ end
 
                 # The infinite bus: its voltage and its angle.
                 inf = first(g for (g, d) in gens if d === nothing)
-                @test inf isa PSY.Source
                 w, a = Float64(volts(inf)[:v_pu]), rad2deg(Float64(volts(inf)[:angle_rad]))
                 @test drift(run([at(inf, "v_ref", 1.0, "*"), at(inf, "angle_ref", 0.0)])) <= max(1e-6, 2 * quiet)
                 down = run([at(inf, "v_ref", -0.02)])

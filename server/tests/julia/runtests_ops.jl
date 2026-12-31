@@ -68,14 +68,14 @@ end
 # PowerSystems read the branch as a Transformer2W, which with b = 0 is the
 # same series impedance), `gs_2` the shunt conductance at bus 2 in MW at
 # 1 pu (the bus row's Gs column), `name` the file's name.
-function two_bus_ac_case(dir; tap = 0, gs_2 = 0, name = "two_bus")
+function two_bus_ac_case(dir; tap = 0, gs_2 = 0, kv_2 = 230.0, name = "two_bus")
     lines = [
         "function mpc = $(name)",
         "mpc.version = '2';",
         "mpc.baseMVA = 100.0;",
         "mpc.bus = [",
         "  1  3  0  0  0  0  1  1.0  0.0  230.0  1  1.1  0.9;",
-        "  2  1  100.0  30.0  $(gs_2)  0  1  1.0  0.0  230.0  1  1.1  0.9;",
+        "  2  1  100.0  30.0  $(gs_2)  0  1  1.0  0.0  $(kv_2)  1  1.1  0.9;",
         "];",
         "mpc.gen = [",
         "  1  0  0  9999  -9999  1.0  100.0  1  200.0  0  0  0  0  0  0  0  0  0  0  0  0;",
@@ -299,32 +299,6 @@ end
         @test abs(dispatch["generator-2-1"] - 50.0) <= 1e-4
     end
 
-    @testset "a StandardLoad is part of the balance" begin
-        # A case read from PSS/E holds StandardLoad, which the economic
-        # dispatch template does not model by itself: the two-generator case
-        # with its PowerLoad replaced by a StandardLoad of the same 150 MW
-        # must dispatch the same 150 MW on the cheaper generator.
-        path = two_gen_case(dir, "2  0  0  3  0.0  10.0  0.0", "2  0  0  3  0.0  20.0  0.0")
-        s = load_session(path)
-        old = only(collect(PSY.get_components(PSY.PowerLoad, s.sys)))
-        bus = PSY.get_bus(old)
-        PSY.remove_component!(s.sys, old)
-        PSY.add_component!(
-            s.sys,
-            PSY.StandardLoad(;
-                name = "standard-3", available = true, bus = bus, base_power = 100.0,
-                constant_active_power = 1.5, constant_reactive_power = 0.3,
-                max_constant_active_power = 1.5, max_constant_reactive_power = 0.3,
-            ),
-        )
-        answer = JSON3.read(TensaSiennaOps.dispatch_json(s; network_model = "copper_plate"))
-        @test Float64(answer[:total_load_mw]) == 150.0
-        @test abs(Float64(answer[:total_dispatch_mw]) - 150.0) <= 1e-6
-        dispatch = dispatch_of(answer)
-        @test abs(dispatch["generator-1-1"] - 150.0) <= 1e-6
-        @test abs(answer[:objective_per_h] - 1500.0) <= 1e-6 * 1500.0
-    end
-
     @testset "a case with no cost data is refused" begin
         path = no_cost_case(dir)
         s = load_session(path)
@@ -361,7 +335,7 @@ end
         TensaSiennaOps.dispatch_json(s; network_model = "copper_plate")
         @test TensaSienna.topology_json(s) == before
         # No time series was added to the session's system.
-        @test !PSY.has_time_series(first(collect(PSY.get_components(PSY.PowerLoad, s.sys))))
+        @test !PSY.has_time_series(only(PSY.get_components(PSY.StandardLoad, s.sys)))
     end
 
     @testset "duals are read back when asked" begin
@@ -505,13 +479,13 @@ end
     end
 
     @testset "ac: a Transformer2W branch is in the flows and the losses" begin
-        # The two-bus case with the branch's ratio exactly 1.0: PowerSystems
-        # reads it as a Transformer2W, which with b = 0 is the same series
+        # The two-bus case with its second bus at another nominal voltage: the
+        # branch is a Transformer2W, which with b = 0 is the same series
         # impedance, so the hand values of the two-bus case hold: A at
         # 101.7099 MW, losses 1.7099 MW on the one branch. Without the
         # Transformer2W flows the losses would read 0 and the balance check
         # would refuse a correct solve.
-        path = two_bus_ac_case(dir; tap = 1.0, name = "two_bus_t2w")
+        path = two_bus_ac_case(dir; tap = 1.0, kv_2 = 115.0, name = "two_bus_t2w")
         s = load_session(path)
         @test length(collect(PSY.get_components(PSY.Transformer2W, s.sys))) == 1
         @test isempty(collect(PSY.get_components(PSY.Line, s.sys)))
@@ -654,8 +628,9 @@ end
             end
         end
         told = TensaSiennaOps._first_error(folder, "FAILED")
-        @test startswith(told, "DecisionModel Build Failed: MethodError: no method matching sqrt")
-        @test !occursin("\n", told)
+        @test told == "DecisionModel Build Failed: MethodError(sqrt, (\"two\",))"
+        written = "(ErrorException(\"no source at bus 2\"), Union{Ptr{Nothing}, Base.InterpreterIP}[Ptr{Nothing}(0x07)])"
+        @test TensaSiennaOps._exception_alone(written) == "no source at bus 2"
     end
 
     @testset "a case without nominal voltages is dispatched" begin
@@ -681,7 +656,7 @@ end
         before = TensaSienna.topology_json(s)
         TensaSiennaOps.dispatch_json(s; network_model = "ac")
         @test TensaSienna.topology_json(s) == before
-        @test !PSY.has_time_series(first(collect(PSY.get_components(PSY.PowerLoad, s.sys))))
+        @test !PSY.has_time_series(only(PSY.get_components(PSY.StandardLoad, s.sys)))
     end
 
     @testset "ac: a load the model cannot meet is an error" begin
@@ -876,7 +851,7 @@ end
         # A must run in every hour, which hour 1's 40 MW cannot hold.
         s = load_session(uc_case(dir))
         scratch_before = Set(readdir(s.scratch))
-        @test_throws ErrorException uc_run(s; overrides_json = "{\"gen-1\": {\"must_run\": true}}")
+        @test_throws ErrorException uc_run(s; overrides_json = "{\"generator-1-1\": {\"must_run\": true}}")
         @test Set(readdir(s.scratch)) == scratch_before
         uc_run(s)
         @test Set(readdir(s.scratch)) == scratch_before
@@ -989,7 +964,7 @@ end
             horizon_h = 4,
             resolution_min = 60,
             series_json = "[0.4, 1.2, 1.5, 0.4]",
-            overrides_json = "{\"gen-1\": {\"startup_cost\": 500.0}}",
+            overrides_json = "{\"generator-1-1\": {\"startup_cost\": 500.0}}",
         ))
         gens = uc_of(answer)
         @test [Bool(v) for v in gens["generator-1-1"][:on]] == [false, true, true, false]
@@ -1009,7 +984,7 @@ end
                 horizon_h = 4,
                 resolution_min = 60,
                 series_json = "[0.4, 1.2, 1.5, 0.4]",
-                overrides_json = "{\"gen-1\": {\"must_run\": true}}",
+                overrides_json = "{\"generator-1-1\": {\"must_run\": true}}",
             )
             nothing
         catch e
@@ -1034,7 +1009,7 @@ end
             horizon_h = 4,
             resolution_min = 60,
             series_json = "[0.4, 1.2, 1.5, 0.4]",
-            overrides_json = "{\"gen-1\": {\"min_up_h\": 3.0}}",
+            overrides_json = "{\"generator-1-1\": {\"min_up_h\": 3.0}}",
         ))
         gens = uc_of(answer)
         @test [Bool(v) for v in gens["generator-1-1"][:on]] == [false, false, false, false]
@@ -1098,7 +1073,7 @@ end
             overrides_json = "{}",
         )
         @test TensaSienna.topology_json(s) == before
-        @test !PSY.has_time_series(first(collect(PSY.get_components(PSY.PowerLoad, s.sys))))
+        @test !PSY.has_time_series(only(PSY.get_components(PSY.StandardLoad, s.sys)))
     end
 
     @testset "uc: a case with no cost data is refused" begin
@@ -1125,23 +1100,21 @@ end
     end
 
     @testset "a four-period profile becomes the load's series and one four-period forecast" begin
-        # A four-period profile on the two-generator case's load (PowerSystems
-        # names a MATPOWER load after its bus: bus3): factors 1.0, 1.1, 0.9,
+        # A four-period profile on the two-generator case's load: factors 1.0, 1.1, 0.9,
         # 1.2 an hour apart. The series holds the factors, scaled by the
         # load's max_active_power (150 MW), and the forecast made of it spans
         # the four hours in one window.
         path = two_gen_case(dir, "2  0  0  3  0.0  10.0  0.0", "2  0  0  3  0.0  20.0  0.0")
         s = load_session(path)
         sys = deepcopy(s.sys)
+        load = only(PSY.get_components(PSY.StandardLoad, sys))
         payload = JSON3.write(Dict(
             "start" => "2026-01-01T00:00:00",
             "resolution_s" => 3600,
             "steps" => 4,
-            "loads" => [Dict("name" => "bus3", "factors" => [1.0, 1.1, 0.9, 1.2])],
+            "loads" => [Dict("name" => PSY.get_name(load), "factors" => [1.0, 1.1, 0.9, 1.2])],
         ))
         TensaSiennaOps.apply_series!(sys, payload)
-        load = PSY.get_component(PSY.PowerLoad, sys, "bus3")
-        @test load !== nothing
         ts = PSY.get_time_series(PSY.SingleTimeSeries, load, "max_active_power")
         @test collect(values(PSY.get_data(ts))) == [1.0, 1.1, 0.9, 1.2]
         @test PSY.IS.get_scaling_factor_multiplier(ts) === PSY.get_max_active_power
@@ -1151,7 +1124,7 @@ end
         # One window over the whole profile: PowerSystems records its interval as 0.
         @test PSY.IS.get_interval(forecast) == Second(0)
         # The session's own system is untouched.
-        @test !PSY.has_time_series(PSY.get_component(PSY.PowerLoad, s.sys, "bus3"))
+        @test !PSY.has_time_series(only(PSY.get_components(PSY.StandardLoad, s.sys)))
     end
 
     # ---- sim_json ---------------------------------------------------------------
@@ -1316,7 +1289,7 @@ end
             network_model = "copper_plate",
         )
         @test TensaSienna.topology_json(s) == before
-        @test !PSY.has_time_series(first(collect(PSY.get_components(PSY.PowerLoad, s.sys))))
+        @test !PSY.has_time_series(only(PSY.get_components(PSY.StandardLoad, s.sys)))
     end
 end
 

@@ -137,6 +137,9 @@ function _fix_switched_shunts!(sys)
 end
 _is_generator(c) = c isa PSY.StaticInjection && !(c isa PSY.ElectricLoad) && !_is_shunt(c)
 
+# More than a unit can give, in per unit on the system base.
+const ANY_POWER = 1.0e4
+
 # The branch types the module describes and reports flows for.
 _is_reported_branch(br) =
     br isa PSY.Line || br isa PSY.MonitoredLine || br isa PSY.TwoWindingTransformer
