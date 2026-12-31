@@ -11,6 +11,9 @@ and its distance is a coordinate of the nearest point of the curve and not a dis
 also stops short of the solved voltages, by up to 1e-3 pu with the classical embedding. Sigma is
 therefore worked out here from VeraGrid's solved voltages and the no-load voltages of the
 admittances it embeds, at the buses where its series comes to the same solution.
+
+The embedding has no place for the constant-current part of a load, so a load that depends on the
+voltage is handed to it as the power it takes at the solved voltage.
 """
 
 from __future__ import annotations
@@ -21,7 +24,11 @@ from typing import Any
 import numpy as np
 
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.grid import _logger_sentences, leave_out_unreferenced
+from tensa.engines.veragrid.grid import (
+    _logger_sentences,
+    leave_out_unreferenced,
+    loads_as_constant_power,
+)
 from tensa.engines.veragrid.static import _positions
 from tensa.engines.zero_sequence import named
 
@@ -83,6 +90,10 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     voltage = np.asarray(solved.voltage)
     grid, keys = state.fresh_grid()
     leave_out_unreferenced(grid, keys)
+    place = {id(bus): i for i, bus in enumerate(grid.buses)}
+    varying = loads_as_constant_power(
+        grid.get_loads(), lambda load: abs(complex(voltage[place[id(load.bus)]]))
+    )
     driver = SigmaAnalysisDriver(
         grid=grid,
         options=vg.PowerFlowOptions(**settings),
@@ -95,6 +106,11 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         *(note for note in state.notes if "DC power flow" not in note),
         *_logger_sentences(driver.logger, "warning"),
     ]
+    if varying:
+        notes.append(
+            f"Loads that depend on the voltage: {varying}. They count with the power they take at "
+            "the solved voltage."
+        )
     errors = _logger_sentences(driver.logger, "error")
     names = _positions(grid.buses, keys.buses)
     reference = [
