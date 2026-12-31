@@ -49,6 +49,7 @@ import {
   pickTargets,
   seedElementValues,
   withBusRating,
+  withGeneratorRating,
   withHeldValues,
 } from '@/components/elements/elementValues';
 import { subKindForControllerClass } from '@/lib/controllers';
@@ -190,9 +191,14 @@ export function draftStatus(
   const model = kind.submitModel;
   const defaults = draftDefaults(kind, topology?.base_mva ?? null);
   const held = heldInOwnWords(metas, draft.values, topology?.base_mva ?? null);
-  const values = withBusRating(
+  const opened = withHeldValues(
+    model,
+    seedElementValues(model, metas, topology, defaults, reservedIdxs),
+    held,
+  );
+  const values = withGeneratorRating(
     metas,
-    withHeldValues(model, seedElementValues(model, metas, topology, defaults, reservedIdxs), held),
+    withBusRating(metas, opened, held, topology),
     held,
     topology,
   );

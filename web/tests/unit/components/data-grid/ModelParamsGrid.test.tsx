@@ -219,8 +219,9 @@ describe('<MachinesGrid />', () => {
     render(<MachinesGrid />);
     await user.click(screen.getByTestId('machines-grid-model-GENCLS'));
     expect(rowIds('machines')).toEqual(['GENCLS-C1']);
-    // A GENCLS has M and no H.
-    expect(headings()).not.toContain('H (s, machine base)');
+    // The inertia is said both ways, as in the table of a GENROU.
+    expect(headings()).toContain('H (s, machine base)');
+    expect(headings()).not.toContain('Td10 (s)');
     expect(headings()).toContain('M (s, machine base)');
     expect(screen.getByTestId('machines-grid-model-GENCLS')).toHaveAttribute(
       'aria-pressed',

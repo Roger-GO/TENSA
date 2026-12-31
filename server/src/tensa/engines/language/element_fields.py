@@ -361,6 +361,8 @@ def in_model_terms(
     """
     from tensa.engines.language import kinds
 
+    if model == "GENCLS" and "H" in params:
+        params = _with_starting_time(model, params)
     named = model if model in kinds() else kind_called(model) or model
     kind, sent = named, "Line" if named == TRANSFORMER else named
     key = held.key_of(sent, idx) if idx is not None and sent in _LISTED else None
@@ -408,6 +410,26 @@ def in_model_terms(
     if measured:
         asked |= _per_unit(held, kind, record, measured, asked)
     return sent, out | _converted(held, kind, sent, record, asked, new=before is None)
+
+
+def _with_starting_time(model: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The params with the inertia constant ``H`` as ``M``, the starting time (2H) an engine holds."""
+
+    def seconds(name: str) -> float:
+        try:
+            value = math.nan if isinstance(params[name], bool) else float(params[name])
+        except (TypeError, ValueError):
+            value = math.nan
+        if not math.isfinite(value) or value <= 0.0:
+            raise ElementValidationError(
+                f"{model}: {name} must be a number above zero, got {params[name]!r}"
+            )
+        return value
+
+    starting = 2.0 * seconds("H")
+    if params.get("M") is not None and not math.isclose(seconds("M"), starting, rel_tol=1e-9):
+        raise ElementValidationError(f"{model}: H and M disagree (M is 2H); give one of them")
+    return {name: value for name, value in params.items() if name != "H"} | {"M": starting}
 
 
 def _marks_a_transformer(params: Mapping[str, Any]) -> bool:

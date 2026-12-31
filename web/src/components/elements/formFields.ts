@@ -33,7 +33,16 @@ export function fieldsOf(
   kind: string,
   model: string,
 ): readonly TopologyParamMeta[] {
-  return schema?.fields?.[fieldKindOf(kind)] ?? schema?.models[model] ?? NONE;
+  const own = schema?.fields?.[fieldKindOf(kind)];
+  if (own !== undefined) return own;
+  const metas = schema?.models[model] ?? NONE;
+  // A machine's inertia is asked for once, as H; the form says beside it what M that is.
+  return asksInertia(metas) ? metas.filter((m) => m.name !== 'M') : metas;
+}
+
+/** Whether a machine has both the inertia constant H and the starting time M = 2H. */
+export function asksInertia(metas: readonly TopologyParamMeta[]): boolean {
+  return ['H', 'M'].every((name) => metas.some((m) => m.name === name && m.kind === 'number'));
 }
 
 /** The ways of giving the impedance of a `kind`, the first of which a form opens with. */
@@ -104,14 +113,21 @@ function inOwnUnit(
 /**
  * `held` by the names of `metas`: a draft that was kept by a browser before the
  * forms had words of their own holds `p0` per unit where the form asks for
- * `p_mw`. A value under the name of today comes before one under the old name.
+ * `p_mw`, and the `M` of a machine where it asks for `H`. A value under the name of
+ * today comes before one under the old name.
  */
 export function heldInOwnWords(
   metas: readonly TopologyParamMeta[],
   held: Readonly<Record<string, ParamValue>>,
   baseMva: number | null,
 ): Readonly<Record<string, ParamValue>> {
-  if (!inOwnWords(metas)) return held;
+  if (!inOwnWords(metas)) {
+    const names = new Set(metas.map((m) => m.name));
+    const starting = Number(held.M || NaN);
+    return names.has('H') && !names.has('M') && !('H' in held) && Number.isFinite(starting)
+      ? { ...held, H: starting / 2 }
+      : held;
+  }
   const own = new Set(metas.map((m) => m.name));
   const old = metas.filter(
     (m) => m.param && !own.has(m.param) && m.param in held && !(m.name in held),

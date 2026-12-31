@@ -79,17 +79,42 @@ describe('<AddElementPanel /> with every kind', () => {
     expect(offered()).not.toContain('Bus');
   });
 
-  it('finds a kind by a word whatever group is chosen, and keeps the one of the form', async () => {
+  it('lists what a search finds under its box, and takes the one that is pressed', async () => {
     const user = userEvent.setup();
     open('GENROU');
     await user.click(screen.getByTestId('add-element-all-kinds'));
     await user.type(screen.getByTestId('add-element-kind-search'), 'pss2');
     expect(screen.getByTestId('add-element-kind-count')).toHaveTextContent(/of \d+ kinds/);
-    expect(offered()).toContain('PSS2A');
-    // The form below is still that of a GENROU, so the list still names it.
+    // The Kind list still says what the form below is of, until one is taken.
     expect(picker().value).toBe('GENROU');
-    await user.selectOptions(picker(), 'PSS2A');
+    await user.click(
+      within(screen.getByRole('listbox', { name: 'Kinds found' })).getByText('PSS2A'),
+    );
     expect(await screen.findByTestId('element-form-PSS2A')).toBeInTheDocument();
+    expect(picker().value).toBe('PSS2A');
+    expect(screen.queryByRole('listbox', { name: 'Kinds found' })).toBeNull();
+    expect(screen.getByTestId('add-element-kind-search')).toHaveValue('');
+  });
+
+  it('takes the marked one on Enter, which is the one called what was typed', async () => {
+    const user = userEvent.setup();
+    open(null);
+    await user.click(screen.getByTestId('add-element-all-kinds'));
+    const search = screen.getByTestId('add-element-kind-search');
+    await user.type(search, 'line');
+    const marked = () =>
+      within(screen.getByRole('listbox', { name: 'Kinds found' })).getByRole('option', {
+        selected: true,
+      });
+    expect(marked()).toHaveTextContent(/^Line/);
+    await user.keyboard('{ArrowDown}');
+    expect(marked()).not.toHaveTextContent(/^LineNetwork/);
+    await user.keyboard('{ArrowUp}{Enter}');
+    expect(await screen.findByTestId('element-form-Line')).toBeInTheDocument();
+    await user.type(search, 'no such kind');
+    expect(screen.getByTestId('add-element-kind-count')).toHaveTextContent(/None of the \d+/);
+    await user.keyboard('{Enter}');
+    expect(picker().value).toBe('Line');
   });
 
   it('opens on the group of a kind the palette asked for', () => {

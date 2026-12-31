@@ -173,3 +173,22 @@ describe('every model the server lists', () => {
     expect(allElementKinds(undefined)).toBe(ELEMENT_KINDS);
   });
 });
+
+describe('the order of what a search finds', () => {
+  const kind = (label: string, info = '') => ({
+    ...ELEMENT_KINDS[0]!,
+    label,
+    value: label,
+    keywords: [],
+    info,
+  });
+
+  it('puts the kind called what was typed first, then what starts with it', () => {
+    const kinds = [kind('Toggle', 'Switches a line.'), kind('LineRating'), kind('Line')];
+    expect(searchElementKinds('line', kinds).map((k) => k.label)).toEqual([
+      'Line',
+      'LineRating',
+      'Toggle',
+    ]);
+  });
+});

@@ -12,6 +12,7 @@
 import type { ParamValue, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { namedAfterIdx } from './elementHelp';
 import { askedOf, firstWay, GIVEN_AS, inOwnWords, usualValue } from './formFields';
+import { isStaticGenerator } from '@/lib/modelGroups';
 import { devicesOfModel, devicesReferredTo } from '@/lib/topology';
 
 /**
@@ -202,6 +203,43 @@ export function withBusRating(
   if (!ratedForBus(metas) || 'Vn' in held) return out;
   const rated = busRatedVoltage(topology, String(values.bus ?? ''));
   if (rated !== null) out.Vn = rated;
+  return out;
+}
+
+/** Whether a form with the fields `metas` is of a device that takes over a static generator. */
+export function takesGenerator(metas: readonly TopologyParamMeta[]): boolean {
+  return (
+    metas.some((m) => m.name === 'bus' && m.kind === 'bus_idx') &&
+    metas.some((m) => m.name === 'gen' && pickTarget(m) === 'StaticGen')
+  );
+}
+
+/** Whether it has a rating `Sn` of its own besides, which starts from that generator's. */
+export function ratedForGenerator(metas: readonly TopologyParamMeta[]): boolean {
+  return takesGenerator(metas) && metas.some((m) => m.name === 'Sn' && m.kind === 'number');
+}
+
+/** The rating (MVA) the case gives the static generator `gen`, or `null` when it gives none. */
+export function generatorRating(topology: TopologySummary | null, gen: string): number | null {
+  if (gen === '') return null;
+  const entry = (topology?.generators ?? []).find(
+    (g) => isStaticGenerator(g) && String(g.idx) === gen,
+  );
+  const mva = Number(entry?.fields?.mbase_mva ?? NaN);
+  return Number.isFinite(mva) && mva > 0 ? mva : null;
+}
+
+/** `values` with the rating of the generator a device takes over, as `withBusRating` its voltage. */
+export function withGeneratorRating(
+  metas: readonly TopologyParamMeta[],
+  values: Readonly<Record<string, ParamValue>>,
+  held: Readonly<Record<string, ParamValue>>,
+  topology: TopologySummary | null,
+): Record<string, ParamValue> {
+  const out: Record<string, ParamValue> = { ...values };
+  if (!ratedForGenerator(metas) || 'Sn' in held) return out;
+  const rating = generatorRating(topology, String(values.gen ?? ''));
+  if (rating !== null) out.Sn = rating;
   return out;
 }
 

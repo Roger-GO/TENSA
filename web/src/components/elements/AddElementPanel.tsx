@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/Input';
 import { useAddElement, useCurrentTopology, useTopologySchema } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
@@ -14,13 +13,8 @@ import { groupOfKind } from '@/lib/modelGroups';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
 import { elementDefaults } from './elementHelp';
-import {
-  allElementKinds,
-  ELEMENT_KINDS,
-  elementKindOf,
-  groupElementKinds,
-  searchElementKinds,
-} from './elementKinds';
+import { allElementKinds, ELEMENT_KINDS, elementKindOf, groupElementKinds } from './elementKinds';
+import { KindSearch } from './KindSearch';
 
 /**
  * AddElementPanel — compact slide-over from the right edge of the dock
@@ -119,16 +113,14 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
 
   // The picker lists the common kinds. Once every model is asked for, or the
   // panel was opened on one of the others (a row of the palette), a group is
-  // chosen or a word searched, and it lists the kinds of that: all of them in
-  // one list are some 150.
+  // chosen and it lists the kinds of that: all of them in one list are some
+  // 150. A search lists what it finds by itself (`KindSearch`).
   const [showAll, setShowAll] = useState(false);
   const [chosenGroup, setChosenGroup] = useState<string | null>(null);
-  const [kindQuery, setKindQuery] = useState('');
   const everyKind = useMemo(() => allElementKinds(schema.data), [schema.data]);
   const everyGroup = useMemo(() => groupElementKinds(everyKind), [everyKind]);
   const common = requestedKind === null || isCommonKind(requestedKind);
   const allShown = showAll || !common;
-  const searching = allShown && kindQuery.trim() !== '';
 
   // The confirmation is about this visit to the panel: the next time it opens,
   // the element it names was added a while ago.
@@ -154,9 +146,8 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
     (common
       ? COMMON
       : (everyGroup.find((s) => s.kinds.some((k) => k.value === kind))?.group ?? COMMON));
-  const listed = searching
-    ? searchElementKinds(kindQuery, everyKind)
-    : allShown && group !== COMMON
+  const listed =
+    allShown && group !== COMMON
       ? (everyGroup.find((s) => s.group === group)?.kinds ?? [])
       : ELEMENT_KINDS;
   const sections = groupElementKinds(listed);
@@ -262,7 +253,6 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
                 id="add-element-group"
                 data-testid="add-element-group"
                 value={group}
-                disabled={searching}
                 onChange={(e) => setChosenGroup(e.target.value)}
                 className="bg-background border-border h-8 rounded border px-2 text-sm"
               >
@@ -273,24 +263,17 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
                   </option>
                 ))}
               </select>
-              <Input
-                type="text"
-                value={kindQuery}
-                onChange={setKindQuery}
-                placeholder={`Search all ${everyKind.length} kinds`}
-                aria-label="Search all kinds"
-                data-testid="add-element-kind-search"
-                className="h-7 w-full py-0 text-xs"
+              <KindSearch
+                kinds={everyKind}
+                onPick={(found) => {
+                  setKind(found.value);
+                  setServerError(null);
+                  // The Kind list goes to the group of what was found.
+                  setChosenGroup(
+                    ELEMENT_KINDS.some((k) => k.value === found.value) ? COMMON : found.group,
+                  );
+                }}
               />
-              <p
-                role="status"
-                data-testid="add-element-kind-count"
-                className={searching ? 'text-muted-foreground text-[11px] leading-none' : 'sr-only'}
-              >
-                {searching
-                  ? `${listed.length} of ${everyKind.length} kinds, in the list below`
-                  : ''}
-              </p>
             </div>
           ) : null}
           <label htmlFor="add-element-kind" className="text-muted-foreground text-xs font-medium">
@@ -327,7 +310,6 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
               onClick={() => {
                 setShowAll((shown) => !shown);
                 setChosenGroup(null);
-                setKindQuery('');
               }}
               aria-expanded={showAll}
               data-testid="add-element-all-kinds"

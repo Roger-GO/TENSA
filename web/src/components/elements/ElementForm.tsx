@@ -10,7 +10,16 @@ import { BusIdxSelect } from './BusIdxSelect';
 import { DeviceIdxSelect } from './DeviceIdxSelect';
 import { elementKindOf } from './elementKinds';
 import { perUnitText } from './branchData';
-import { askedOf, fieldsOf, GIVEN_AS, inOwnWords, isMain, saidAs, waysOf } from './formFields';
+import {
+  askedOf,
+  asksInertia,
+  fieldsOf,
+  GIVEN_AS,
+  inOwnWords,
+  isMain,
+  saidAs,
+  waysOf,
+} from './formFields';
 import { GenIdxSelect } from './GenIdxSelect';
 import { SynIdxSelect } from './SynIdxSelect';
 import {
@@ -18,6 +27,7 @@ import {
   elementHelp,
   elementWarnings,
   fieldText,
+  startingTime,
   systemBaseEquivalent,
 } from './elementHelp';
 import {
@@ -26,13 +36,17 @@ import {
   existingIdxSetFor,
   isTerminalBus,
   busRatedVoltage,
+  generatorRating,
   namesItself,
   nextAvailableIdx,
   pickTarget,
   pickTargets,
   ratedForBus,
+  ratedForGenerator,
   seedElementValues,
+  takesGenerator,
   withBusRating,
+  withGeneratorRating,
   withHeldValues,
 } from './elementValues';
 import {
@@ -263,9 +277,7 @@ export function ElementForm({
   // A transformer is sent as a Line: the form goes by what was picked.
   const title = kindHint === undefined ? model : elementKindOf(kindHint).label;
   // Only a form with both fields ties them: a PV has a bus and no `gen`.
-  const linksGen =
-    params.some((m) => m.name === 'bus' && m.kind === 'bus_idx') &&
-    params.some((m) => m.name === 'gen' && m.kind === 'gen_idx');
+  const linksGen = takesGenerator(params);
   const staticGens = useMemo(
     () => (linksGen ? staticGenerators(topology) : []),
     [linksGen, topology],
@@ -288,7 +300,12 @@ export function ElementForm({
     const busField = metas.find(isTerminalBus);
     const onCase = (topo?.buses ?? []).some((b) => String(b.idx) === seedBus);
     const rated = (values: Record<string, ParamValue>) =>
-      withBusRating(metas, values, heldValues ?? {}, topo);
+      withGeneratorRating(
+        metas,
+        withBusRating(metas, values, heldValues ?? {}, topo),
+        heldValues ?? {},
+        topo,
+      );
     if (!seedBus || busField === undefined || !onCase) {
       return { values: rated(init), suggested: null, note: null };
     }
@@ -456,6 +473,22 @@ export function ElementForm({
       ? `Taken from bus ${busValue}, which is rated ${busRating} kV. Type another value for a device rated otherwise.`
       : undefined;
 
+  // The rating goes with the generator the same way. One the case gives no rating
+  // leaves the value the form opens with, not that of the generator picked before.
+  const ratesFromGen = ratedForGenerator(params);
+  const snTouched = touched.has('Sn');
+  const genRating = ratesFromGen ? generatorRating(topology, genValue) : null;
+  const usualRating = defaultParams?.Sn ?? '';
+  if (useDepsChanged([snTouched, genRating]) && ratesFromGen && !snTouched) {
+    const rating = genRating ?? usualRating;
+    setValues((curr) => (curr.Sn === rating ? curr : { ...curr, Sn: rating }));
+  }
+  const genRatedNote =
+    !snTouched && genRating !== null && values.Sn !== '' && Number(values.Sn) === genRating
+      ? `Taken from generator ${genValue}, which is rated ${genRating} MVA. Type another value for a device rated otherwise.`
+      : undefined;
+  const ratingNotes: Partial<Record<string, string>> = { Vn: ratedNote, Sn: genRatedNote };
+
   // A draft is checked while its form is closed, from the values it holds: the
   // generator the form chose goes to it like one that was picked, though the
   // form goes on following the case for it while it is open.
@@ -606,13 +639,13 @@ export function ElementForm({
     const error = shownErrors[m.name];
     const fieldHelp = fieldText(m, help?.fields[m.name]);
     const target = m.kind === 'string' ? pickTarget(m) : null;
-    const note =
-      linkNote?.field === m.name ? linkNote.text : m.name === 'Vn' ? ratedNote : undefined;
+    const note = linkNote?.field === m.name ? linkNote.text : ratingNotes[m.name];
     const warning = warnings[m.name];
     // A power per unit of the system base, in the unit a user thinks in.
     // An impedance on a rating of its own is said on the system base.
     const equivalent =
       systemBaseEquivalent(model, m.name, value, { baseMva }) ??
+      (asksInertia(schema.data?.models[model] ?? []) ? startingTime(m.name, value) : null) ??
       branchBaseEquivalent(model, m.name, values, {
         baseMva,
         busKv: busRatedVoltage(topology, String(values.bus1 ?? '')),
@@ -663,7 +696,7 @@ export function ElementForm({
               aria-invalid={error !== undefined}
               notes={linksGen && m.name === 'bus' ? busNotes : undefined}
             />
-          ) : m.kind === 'gen_idx' ? (
+          ) : pickTarget(m) === 'StaticGen' ? (
             <GenIdxSelect
               id={inputId}
               value={String(value)}

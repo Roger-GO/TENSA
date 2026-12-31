@@ -461,6 +461,9 @@ export function groupElementKinds(kinds: readonly ElementKind[]): ElementKindSec
  * searched: most of them name a bus or a generator, so a search for "bus" would
  * keep nearly everything. What the server says of a further model is, since its
  * name alone does not say that HYGOV is a hydro turbine's.
+ *
+ * What is called just what was typed comes first, then what starts with it, then
+ * the rest, each in the order it came.
  */
 export function searchElementKinds(
   query: string,
@@ -471,10 +474,17 @@ export function searchElementKinds(
     .split(/\s+/)
     .filter((word) => word !== '');
   if (words.length === 0) return kinds;
-  return kinds.filter((kind) => {
+  const typed = words.join(' ');
+  const rank = (kind: ElementKind) => {
+    const called = [kind.label.toLowerCase(), kind.value.toLowerCase()];
+    if (called.includes(typed)) return 0;
+    return called.some((name) => name.startsWith(typed)) ? 1 : 2;
+  };
+  const found = kinds.filter((kind) => {
     const haystack = [kind.label, kind.value, kind.group, ...kind.keywords, kind.info ?? '']
       .join('\n')
       .toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
+  return found.sort((a, b) => rank(a) - rank(b));
 }

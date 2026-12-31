@@ -283,3 +283,24 @@ def test_a_switch_is_a_yes_or_a_no() -> None:
     held = _held()
     assert _edited(held, "load:3-1", {"in_service": False}).in_service is False
     assert _edited(held, "load:3-1", {"in_service": "true"}).in_service is True
+
+
+# ----- the inertia of a machine -----
+
+
+def test_a_classical_machine_takes_h_and_holds_twice_it() -> None:
+    held = _held()
+    sent, params = in_model_terms(held, "GENCLS", {"bus": 1, "gen": 1, "H": 4.0})
+    assert (sent, params) == ("GENCLS", {"bus": 1, "gen": 1, "M": 8.0})
+    # M is what the engine calls it, and still says the same.
+    assert in_model_terms(held, "GENCLS", {"M": 8.0})[1] == {"M": 8.0}
+    assert in_model_terms(held, "GENCLS", {"H": 4.0, "M": 8.0})[1] == {"M": 8.0}
+
+
+@pytest.mark.parametrize(
+    ("params", "said"),
+    [({"H": 4.0, "M": 6.0}, "disagree"), ({"H": 0.0}, "above zero"), ({"H": "heavy"}, "H")],
+)
+def test_an_inertia_that_cannot_be_is_refused(params: dict[str, Any], said: str) -> None:
+    with pytest.raises(ElementValidationError, match=said):
+        in_model_terms(_held(), "GENCLS", params)

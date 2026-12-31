@@ -108,6 +108,8 @@ A bus, a line, a transformer, a load, a generator, a grid or reference generator
 
 Either form says what your numbers come to per unit before you add the element. The case keeps the per-unit values and not the length or the losses, so **Properties** shows those afterwards. Leave a value empty when you do not know it: the case then says it is not given, and an analysis that needs it asks for it.
 
+A machine, a converter or a battery takes over a generator of the case. Pick its bus and the form picks the one generator there, with its rated voltage and power, until you type your own. The inertia of a machine is asked for as H, with M = 2H beside it. **List all kinds** opens a search over every kind: what it finds is listed under the box, and Enter or a press takes one.
+
 ### Drafts
 
 Drag a row of the **Components** palette onto the diagram and it stands where you drop it, as a draft: a dashed, hatched box with the symbol of its kind, the idx it would get and a badge that reads **Incomplete**. A draft is on the diagram but not in the system. No run sees it, the tables do not list it, and nothing is sent to the server until you add it. Dropped on a symbol, a connector or a line, it stands in the nearest free place, and a notice says so; dropped on the bar or the name of a bus, it is connected to that bus (see [Connecting by a drag](#connecting-by-a-drag)). A generator, a load or a shunt that was dropped on no bus says so in its notice, whose **Pick a bus** button puts the cursor in the bus field of its form. A draft leaves the lines of the system as they run: where they run close together, the nearest free ground may be a bus or two away, and the view goes to the draft if that is out of sight.

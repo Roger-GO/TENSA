@@ -1524,14 +1524,14 @@
         "more": false
       },
       {
-        "name": "M",
+        "name": "H",
         "kind": "number",
         "required": true,
         "unit": "s, machine base",
         "label": null,
         "group": null,
-        "info": "Starting time of the machine, twice its inertia constant H.",
-        "default": 6.0,
+        "info": null,
+        "default": null,
         "refers_to": null,
         "more": false
       },
@@ -1544,6 +1544,18 @@
         "group": null,
         "info": "Damping: the torque for a speed deviation of 1 p.u.",
         "default": 0.0,
+        "refers_to": null,
+        "more": false
+      },
+      {
+        "name": "M",
+        "kind": "number",
+        "required": false,
+        "unit": "s, machine base",
+        "label": null,
+        "group": null,
+        "info": "Starting time of the machine, twice its inertia constant H.",
+        "default": 6.0,
         "refers_to": null,
         "more": false
       },

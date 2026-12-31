@@ -232,6 +232,12 @@ export function systemBaseEquivalent(
   return `= ${formatMva(pu * context.baseMva)} ${unit}`;
 }
 
+/** The starting time an inertia constant typed for a machine makes (`M = 2H = 8 s`). */
+export function startingTime(name: string, value: ParamValue | undefined): string | null {
+  const inertia = name === 'H' ? asNumber(value) : null;
+  return inertia === null ? null : `M = 2H = ${formatMva(2 * inertia)} s`;
+}
+
 /**
  * What the impedance or the charging typed for a branch comes to on the system
  * base (`= 0.0166667 pu on 100 MVA`), where the branch has a rating of its own:

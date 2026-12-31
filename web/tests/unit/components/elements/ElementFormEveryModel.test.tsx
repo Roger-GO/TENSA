@@ -72,6 +72,8 @@ describe('<ElementForm /> on any model', () => {
     open(model);
     const own = TOPOLOGY_SCHEMA.fields?.[model]?.filter((f) => f.given_as === null);
     for (const meta of own ?? TOPOLOGY_SCHEMA.models[model] ?? []) {
+      // The inertia of a machine is asked for once, as H (`asksInertia`).
+      if (meta.name === 'M' && own === undefined && ['GENROU', 'GENCLS'].includes(model)) continue;
       expect(field(meta.name)).toBeInTheDocument();
     }
   });
