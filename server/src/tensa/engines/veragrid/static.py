@@ -25,7 +25,13 @@ from tensa.engines.veragrid import cost_pieces as pieces
 from tensa.engines.veragrid.build import quadratic_curve
 from tensa.engines.veragrid.grid import draw_at_one_per_unit, drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.sequence import no_fault_current, set_machines
+from tensa.engines.veragrid.sequence import (
+    LOADS_IN_A_FAULT,
+    NOTHING_FEEDS,
+    add_companions,
+    no_fault_current,
+    set_machines,
+)
 from tensa.engines.voltage_limits import opf_voltage_limits
 from tensa.engines.zero_sequence import POWER_FLOW_FAULT
 
@@ -771,6 +777,7 @@ def fault_driver(
     )
 
     set_machines(document, keys, None, float(grid.Sbase))
+    add_companions(grid, [keys.buses[key] for key in buses if keys.buses[key].active])
     options = newton_options()
     solved = vg.power_flow(grid, options)
     if not solved.converged:
@@ -830,10 +837,10 @@ def run_short_circuit(
     unknown = [key for key in selected if key not in keys.buses]
     if unknown:
         raise AndesAppError(f"unknown short-circuit bus key {unknown[0]}")
-    results = solve_faults(
+    driver = fault_driver(
         grid, keys, document, selected, r_fault_pu=r_fault_pu, x_fault_pu=x_fault_pu
     )
-    if results is None:
+    if driver is None:
         return {
             "converged": False,
             "fault_type": "three_phase",
@@ -844,13 +851,17 @@ def run_short_circuit(
             "message": "the power flow before the fault did not converge, so there is no "
             "fault current",
         }
-    currents = np.abs(np.asarray(results.ICurrent))
+    currents = np.abs(np.asarray(driver.results.ICurrent))
+    before = np.abs(np.asarray(driver.pf_results.voltage))
     position = {id(bus): i for i, bus in enumerate(grid.buses)}
     answers = []
+    dead = False
     for column, key in enumerate(selected):
         bus = keys.buses[key]
         current_ka = float(currents[position[id(bus)], column])
-        if not math.isfinite(current_ka) or current_ka == 0.0:
+        if not bus.active or before[position[id(bus)]] == 0.0:
+            current_ka, dead = 0.0, True
+        elif not math.isfinite(current_ka) or current_ka == 0.0:
             raise AndesAppError(f"VeraGrid could not solve the three-phase fault at {key}")
         answers.append(
             {
@@ -864,7 +875,10 @@ def run_short_circuit(
         "method": _FAULT_METHOD,
         "prefault": "power flow",
         "buses": answers,
-        "notes": [POWER_FLOW_FAULT, *no_fault_current(document)],
+        "notes": [
+            POWER_FLOW_FAULT, LOADS_IN_A_FAULT, *no_fault_current(document),
+            *([NOTHING_FEEDS] if dead else []),
+        ],
     }
 
 

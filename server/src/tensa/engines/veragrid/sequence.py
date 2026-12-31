@@ -17,6 +17,16 @@ from tensa.engines.case_doc import CaseDocument
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.zero_sequence import OPEN_PU, named, unearthed_parts, without_reactance
 
+#: How VeraGrid has the loads in a fault. Its voltages and currents are those before the fault with
+#: V / (Zth + Zf) at the bus put on top, and Zth has the machines, the branches and the shunts. That
+#: is the exact answer of the network where each load is a source of the current it drew before.
+LOADS_IN_A_FAULT = (
+    "Each load goes on drawing the current it drew before the fault, so the loads are not in the "
+    "impedance the fault sees. With loads as impedances, as a time-domain run has them unless it is "
+    "asked otherwise, the current differs by what they stop drawing as the voltage falls."
+)
+NOTHING_FEEDS = "A bus that no machine in service feeds has no fault current to give."
+
 # The impedance of a machine that has none to give: VeraGrid divides by it.
 _OPEN_MACHINE_PU = 1.0e20
 
@@ -158,6 +168,19 @@ def weak_earth_note(floating: list[str], path_pu: float = OPEN_PU) -> list[str]:
     ]
 
 
+def add_companions(grid: Any, buses: list[Any]) -> None:
+    """Give each bus that is an island of its own a second one."""
+    joined = {
+        id(bus)
+        for branch in grid.get_branches()
+        if branch.active
+        for bus in (branch.bus_from, branch.bus_to)
+    }
+    for bus in buses:
+        if id(bus) not in joined:
+            add_companion(grid, bus)
+
+
 def add_companion(grid: Any, bus: Any) -> None:
     """Give a bus a second one, on the end of a branch that nothing leaves.
 
@@ -173,4 +196,7 @@ def add_companion(grid: Any, bus: Any) -> None:
     )
 
 
-__all__ = ["add_companion", "no_fault_current", "set_branches", "set_machines", "unturned_zero_sequence", "weak_earth", "weak_earth_note"]
+__all__ = [
+    "LOADS_IN_A_FAULT", "NOTHING_FEEDS", "add_companion", "add_companions", "no_fault_current",
+    "set_branches", "set_machines", "unturned_zero_sequence", "weak_earth", "weak_earth_note",
+]
