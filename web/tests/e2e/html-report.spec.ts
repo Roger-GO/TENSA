@@ -153,7 +153,7 @@ test('a power flow, a comparison and a run are saved as one HTML report', async 
   // The power flow: the one solved last, since the run has moved the system on.
   const powerFlow = report.locator('#power-flow');
   await expect(powerFlow.locator('.meta').first()).toContainText(
-    'The last power flow solved: PF #2, solved on ieee14_full at',
+    'The last power flow solved: PF #2 (ANDES), solved on ieee14_full at',
   );
   await expect(powerFlow).toContainText(/Converged in \d+ iterations/);
   await expect(powerFlow.getByRole('heading', { name: 'Buses (14)' })).toBeVisible();

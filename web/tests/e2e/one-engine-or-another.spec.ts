@@ -118,8 +118,8 @@ test('a time-domain run of an engine that is not ANDES is drawn in the Plot tab'
   });
   await showResults(page, 'plot');
   await expect(page.getByTestId('time-series-plot').first()).toBeVisible();
-  await expect(page.getByTestId(/^run-legend-name-/).first()).toHaveText(
-    new RegExp(`\\(${NAMES[engine!]}\\) - fault bus 7`),
+  await expect(page.getByTestId('time-series-plot-run')).toContainText(
+    `(${NAMES[engine!]}) - fault bus 7`,
   );
 });
 

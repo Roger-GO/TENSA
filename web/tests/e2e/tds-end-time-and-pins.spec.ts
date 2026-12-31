@@ -129,8 +129,12 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   expect(secondRunId).not.toBe(firstRunId);
   // The plot's own legend: the variable picker under it lists the runs too.
   const legend = page.getByTestId('time-series-plot-legend');
-  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText('TDS #1 · tf=2s');
-  await expect(legend.getByTestId(`run-legend-name-${secondRunId}`)).toHaveText('TDS #2 · tf=3s');
+  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText(
+    'TDS #1 (ANDES) · tf=2s',
+  );
+  await expect(legend.getByTestId(`run-legend-name-${secondRunId}`)).toHaveText(
+    'TDS #2 (ANDES) · tf=3s',
+  );
   await expect(legend.getByTestId(`run-legend-active-${secondRunId}`)).toHaveText('active');
   await expect(legend.getByTestId(`run-legend-active-${firstRunId}`)).toHaveCount(0);
   await expect(legend.getByTestId(`run-legend-chip-${secondRunId}`)).toHaveAttribute(
@@ -175,8 +179,12 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await expect(plot).toHaveAttribute('data-overlay-count', '2');
   const thirdRunId = await plot.getAttribute('data-run-id');
   expect([firstRunId, secondRunId]).not.toContain(thirdRunId);
-  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText('TDS #1 · tf=2s');
-  await expect(legend.getByTestId(`run-legend-name-${thirdRunId}`)).toHaveText('TDS #3 · tf=1s');
+  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText(
+    'TDS #1 (ANDES) · tf=2s',
+  );
+  await expect(legend.getByTestId(`run-legend-name-${thirdRunId}`)).toHaveText(
+    'TDS #3 (ANDES) · tf=1s',
+  );
   await expect(legend.getByTestId(`run-legend-active-${thirdRunId}`)).toHaveText('active');
 
   expect(leavePrompts).toEqual([]);

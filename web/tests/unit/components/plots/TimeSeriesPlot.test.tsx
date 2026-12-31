@@ -580,6 +580,17 @@ describe('TimeSeriesPlot — multi-run overlay (Unit 9 v2.0)', () => {
     expect(screen.queryByTestId('time-series-plot-legend')).toBeNull();
   });
 
+  it('one run alone says which it is and the engine it is from', () => {
+    seedRun('r1', ['Bus_1_v']);
+    appendRows('r1', [0, 1], { Bus_1_v: [1.0, 1.0] });
+    useRunsStore.setState(({ runs }) => ({
+      runs: { ...runs, r1: { ...runs.r1!, ordinal: 4, engine: 'veragrid' } },
+    }));
+    usePlotStore.getState().setSelection('r1', new Set(['Bus_1_v']));
+    render(<TimeSeriesPlot />);
+    expect(screen.getByTestId('time-series-plot-run')).toHaveTextContent('TDS #4 (VeraGrid)');
+  });
+
   it('mismatched timelines: 5s run + 10s run produce a shared axis with NaN gaps', () => {
     seedRun('r1', ['Bus_1_v'], 5);
     appendRows('r1', [0, 2.5, 5], { Bus_1_v: [1.0, 0.95, 0.9] });
