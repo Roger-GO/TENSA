@@ -365,13 +365,10 @@ async def test_failure_paths(world: World) -> None:
         resp = await _load(c, sid, missing)
         assert resp.status_code == 400, (missing, resp.text)
 
-    # Dynamic data goes with a case of any format. A record of a unit the case does not have is
-    # said and left out.
-    await c.delete(f"/api/sessions/{sid}/messages")
-    await _ok(_load(c, sid, "case14.m", ["kundur_full.dyr"]))
-    texts = [message["text"] for message in await _messages(c, sid)]
-    assert "kundur_full.dyr: 4 GENROU 1: there is no generator for it at 4" in texts, texts
-    await _ok(_load(c, sid, "kundur.raw"))
+    # The other formats have the dynamic models of a case in its one file.
+    resp = await _load(c, sid, "case14.m", ["kundur_full.dyr"])
+    assert resp.status_code == 422, resp.text
+    assert "a dynamic data file goes with a PSS/E .raw file only" in resp.json()["detail"]
 
     resp = await _load(c, sid, "junk.raw")
     assert resp.status_code == 422, resp.text
