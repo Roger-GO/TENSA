@@ -197,20 +197,16 @@ def test_every_solution_method_ends_at_the_same_voltages(bench: Bench, system: s
 
 
 def test_the_dc_power_flow_with_a_shifter_and_a_shunt(bench: Bench) -> None:
-    """The shunt draws 1.5 MW. VeraGrid's DC equations leave it out, which its note says."""
+    """The shunt draws its 1.5 MW in the DC equations of every engine."""
     bench.open("7 buses with a phase shifter", "shifter7.m")
     source = "flow = (angle from - angle to - shift) / (x ratio), solved in tests/published/_net.py"
     for engine, outcome in outcomes(bench, "dcpf").items():
         net = Net(CASES / "shifter7.m")
-        what = ""
-        if any("leaves out the 1.5 MW the shunts draw" in note for note in outcome["notes"]):
-            net.bus[:, 4] = 0.0
-            what = ", without the shunt"
         angles, flows = net.dc()
         flow = outcome["document"]["tables"]["pflow"]
-        bench.check("dcpf", engine, f"bus angles{what}", column(flow["buses"], "angle_rad"),
+        bench.check("dcpf", engine, "bus angles", column(flow["buses"], "angle_rad"),
                     dict(zip(net.bus_keys(), angles, strict=True)),
                     unit="rad", abs=1e-8, kind="closed-form", source=source)
-        bench.check("dcpf", engine, f"branch flows{what}", column(flow["branches"], "p_from_mw"),
+        bench.check("dcpf", engine, "branch flows", column(flow["branches"], "p_from_mw"),
                     dict(zip(net.branch_keys(), flows, strict=True)),
                     unit="MW", abs=1e-6, kind="closed-form", source=source)

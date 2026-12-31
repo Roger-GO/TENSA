@@ -9,8 +9,8 @@ from typing import Any
 
 from tensa.core.errors import AndesAppError
 from tensa.engines.base import EngineRuntime
-from tensa.engines.case_doc import validate_case_document
-from tensa.engines.file_numbers import numbering_notes
+from tensa.engines.file_numbers import numbered_for_files, numbering_notes
+from tensa.engines.joined import Joined
 from tensa.engines.routines import routine, run_routine
 from tensa.engines.veragrid.grid import build_grid, reason_of
 from tensa.engines.veragrid.state import VeraGridState
@@ -33,9 +33,10 @@ def _handle_list_keys(state: VeraGridState, args: dict[str, Any]) -> Any:
     del args
     if state.keys is None:
         return {"keys": [], "problems": []}
+    buses = [bus for key in state.keys.buses for bus in state.members(key)]
     rows: list[dict[str, str]] = []
     for bucket, mapping in (
-        ("bus", state.keys.buses),
+        ("bus", buses),
         ("branch", state.keys.branches),
         ("generator", state.keys.generators),
         ("load", state.keys.loads),
@@ -131,13 +132,17 @@ def _handle_export_case(state: VeraGridState, args: dict[str, Any]) -> Any:
     """Write the case as a ``.veragrid`` file, from a grid that holds more than a study's."""
     import VeraGridEngine as vg
 
-    exchange, document, _grid, _keys = state.require()
-    grid, _file_keys, notes = build_grid(exchange, for_file=True)
+    state.require()
+    given = state.given
+    assert given is not None
+    grid, _file_keys, notes = build_grid(
+        {"document": given.model_dump(mode="json", by_alias=True)}, for_file=True
+    )
     requested = Path(args["path"])
     path = requested if requested.suffix == ".veragrid" else requested.with_suffix(".veragrid")
     vg.save_file(grid, str(path))
-    given = validate_case_document(exchange["document"])
-    return {"path": str(path), "notes": [*notes, *numbering_notes(given, document)]}
+    numbered = numbering_notes(given, numbered_for_files(given))
+    return {"path": str(path), "notes": [*notes, *numbered]}
 
 
 _HANDLERS: dict[str, Any] = {
@@ -152,6 +157,35 @@ _HANDLERS: dict[str, Any] = {
     "export_case": _handle_export_case,
     "run_routine": lambda state, args: run_routine("veragrid", state, args),
 }
+
+
+#: The ops that answer in the buses of the case by themselves.
+_OF_THE_CASE = frozenset({"load_exchange", "list_keys", "export_case"})
+#: The studies whose answer is a network in which the joined buses are one.
+_ONE_NODE = frozenset({"equivalent"})
+
+
+def _asked_of_the_merged(joined: Joined, args: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The request in the buses of the grid, and what to say of it."""
+    options = args.get("options") or {}
+    said: list[str] = []
+    if rows := options.get("measurements"):
+        rows, said = joined.measured(rows)
+        args = args | {"options": options | {"measurements": rows}}
+    asked: dict[str, Any] = joined.inward(args)
+    return asked, said
+
+
+def _for_every_bus(op: str, joined: Joined, args: dict[str, Any], answer: Any) -> Any:
+    """The answer with the results of a bus given to each one a closed jumper joins to it."""
+    if op == "network_matrix":
+        return joined.widen(answer)
+    if op == "run_routine" and args.get("routine") in _ONE_NODE:
+        return answer | {"notes": [*answer["notes"], *joined.nodes()]}
+    whole = joined.outward(answer, args)
+    if op in ("run_pflow", "run_dcpf") and answer["converged"]:
+        whole["notes"] = [*(whole.get("notes") or []), *joined.carried(whole)]
+    return whole
 
 
 #: What each op does, in the words of a message.
@@ -204,9 +238,19 @@ def _dispatch(
     """
     del data, seq
     try:
+        joined = None if op in _OF_THE_CASE else state.joined
+        asked = args
+        said: list[str] = []
+        if joined is not None:
+            asked, said = _asked_of_the_merged(joined, args)
         if op == "run_tds":
-            return _handle_run_tds(state, args, abort_event)
-        return _HANDLERS[op](state, args)
+            answer = _handle_run_tds(state, asked, abort_event)
+        else:
+            answer = _HANDLERS[op](state, asked)
+        if joined is None:
+            return answer
+        whole = _for_every_bus(op, joined, args, answer)
+        return whole | {"notes": [*(whole.get("notes") or []), *said]} if said else whole
     except AndesAppError:
         raise
     except Exception as exc:

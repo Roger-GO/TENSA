@@ -9,8 +9,10 @@ import pytest
 
 from tensa.engines.case_rows import case_rows
 from tensa.engines.distributed_slack import islands
+from tensa.engines.language.running import as_it_runs
+from tensa.engines.open_file import read_case_file
 from tensa.engines.zero_sequence import UNFED, fed_buses
-from tests._alike import RUNTIMES, states
+from tests._alike import RUNTIMES, answers, options_for, states
 from tests._whole import whole_system
 
 _OFF = "bus:110"
@@ -79,3 +81,65 @@ def test_a_row_from_the_case_shows_a_resistance_not_given_as_zero() -> None:
     heated = case_rows(document, "line_temperature", "lines")
     assert bare.key not in [row["key"] for row in heated.rows]
     assert any(bare.key in note and "no resistance" in note for note in heated.notes)
+
+
+def test_what_stands_on_a_bus_that_is_off_is_off_with_it() -> None:
+    document = whole_system(1)
+    ends = [line.key for line in document.lines if 110 in (line.from_bus, line.to_bus) and line.in_service]
+    assert ends  # the case has a line in service that ends at the bus
+    unit, load = document.generators[0], document.loads[0]
+    given = document.model_copy(
+        update={
+            "generators": [*document.generators, unit.model_copy(update={"key": "gen:110-9", "bus": 110})],
+            "loads": [*document.loads, load.model_copy(update={"key": "load:110-9", "bus": 110})],
+        }
+    )
+    runs = as_it_runs(given)
+    changed = {
+        after.key
+        for name in ("buses", "lines", "transformers", "generators", "loads", "shunts")
+        for before, after in zip(getattr(given, name), getattr(runs, name), strict=True)
+        if before.in_service and not after.in_service
+    }
+    assert changed == {*ends, "gen:110-9", "load:110-9"}
+    assert next(line for line in given.lines if line.key == ends[0]).in_service  # as it was given
+
+
+def test_an_isolated_bus_is_off_and_a_case_with_none_is_untouched() -> None:
+    document = whole_system(1)
+    whole = document.model_copy(
+        update={"buses": [bus for bus in document.buses if bus.number != 110]}
+    )
+    assert as_it_runs(whole) is whole
+    first = whole.buses[0].model_copy(update={"type": "isolated"})
+    runs = as_it_runs(whole.model_copy(update={"buses": [first, *whole.buses[1:]]}))
+    assert not runs.buses[0].in_service
+    assert not any(
+        line.in_service for line in runs.lines if first.number in (line.from_bus, line.to_bus)
+    )
+
+
+@pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
+def test_a_line_to_a_bus_that_is_off_is_no_outage_to_study(engine: str, tmp_path: Path) -> None:
+    ends = {line.key for line in whole_system(1).lines if 110 in (line.from_bus, line.to_bus)}
+    told = answers({engine: states(whole_system(1), tmp_path)[engine]}, "contingency", options_for(whole_system(1), "contingency"))[engine]
+    assert isinstance(told, dict), told
+    named = {row["key"] for row in told["tables"]["outages"]}
+    assert named and not named & ends
+
+
+@pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
+def test_the_file_keeps_what_the_case_says_of_the_line_or_says_so(engine: str, tmp_path: Path) -> None:
+    held = states(whole_system(1), tmp_path)[engine]
+    end = next(
+        line.key for line in whole_system(1).lines
+        if 110 in (line.from_bus, line.to_bus) and line.in_service
+    )
+    suffix = {"pandapower": ".json", "veragrid": ".veragrid"}[engine]
+    path = tmp_path / f"written{suffix}"
+    wrote = RUNTIMES[engine]().dispatch(held, "export_case", {"path": str(path)}, None, None, None)
+    again = read_case_file(path).held.document
+    on = next(line for line in again.lines if line.key == end).in_service
+    # pandapower itself would leave the line charged from its other end.
+    said = any(end in note and "out of service in the file" in note for note in wrote["notes"])
+    assert on != (engine == "pandapower") and said == (engine == "pandapower")

@@ -193,15 +193,16 @@ def _generator_values(
     optimal: bool = False,
     limits: bool = False,
 ) -> dict[str, tuple[float, float | None]]:
-    """Read every generator, sharing each ext_grid residual over its ref keys."""
+    """Read every generator. What an ext_grid gives past its schedule is shared over the units
+    that hold the voltage of its bus; one beside them that holds none gives what it is set to."""
     net = built.net
     values: dict[str, tuple[float, float | None]] = {}
     ref_buses = {row.bus for row in built.generators if row.is_ref}
     unsaid = {} if dc or optimal else _unsaid_by_voltage(built, net)
     # Of a dispatch each element has its own output. In a power flow the ext_grid stands for
-    # every unit of its bus: what it gives past its own schedule is shared over them.
+    # every unit that holds its bus: what it gives past its own schedule is shared over them.
     for bus in [] if optimal else sorted(ref_buses):
-        rows = [row for row in built.generators if row.bus == bus and row.in_service]
+        rows = [row for row in built.generators if row.bus == bus and row.in_service and row.holds]
         ext_rows = [row for row in rows if row.table == "ext_grid"]
         if not ext_rows:
             continue
@@ -318,13 +319,19 @@ def pflow_result(
     load_q = None if dc else sum(load.q or 0.0 for load in load_consumption.values())
     # The case's own shunts: a branch's charging is in the losses of the branch.
     shunt_rows = list(built.shunts.values())
-    shunt_p = float(net.res_shunt.p_mw.loc[shunt_rows].sum())
+    if dc:
+        # pandapower draws the power at 1 pu in its equations and lists it at the set voltage.
+        fed = np.isfinite(net.res_bus.va_degree.loc[net.shunt.bus.loc[shunt_rows]].to_numpy(dtype=float))
+        own = net.shunt.loc[shunt_rows]
+        shunt_p = float((own.p_mw * own.step * own.in_service)[fed].sum())
+    else:
+        shunt_p = float(net.res_shunt.p_mw.loc[shunt_rows].sum())
     shunt_q = None if dc else float(net.res_shunt.q_mvar.loc[shunt_rows].sum())
     loss_p = sum(flow.loss for flow in line_flows.values())
     loss_q = None if dc else sum(
         (flow.q or 0.0) + (flow.q_to or 0.0) for flow in line_flows.values()
     )
-    ref_rows = [row for row in built.generators if row.is_ref and row.in_service]
+    ref_rows = [row for row in built.generators if row.is_ref and row.in_service and row.holds]
     slack_p = sum(generator_outputs[row.key].p for row in ref_rows) if ref_rows else None
     slack_q = None if dc else (
         sum(generator_outputs[row.key].q or 0.0 for row in ref_rows) if ref_rows else None

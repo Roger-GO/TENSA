@@ -2193,7 +2193,7 @@ export interface components {
             method: "+" | "-" | "*" | "/" | "=";
             /**
              * Amount
-             * @description Operand applied via ``method`` (the absolute value when method='=', the delta/factor otherwise).
+             * @description Operand applied via ``method`` (the absolute value when method='=', the delta/factor otherwise). A value or a delta is in the unit the case has the parameter in: per unit of the device's own rating where the parameter is.
              */
             amount: number;
         };

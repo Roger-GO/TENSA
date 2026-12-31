@@ -9,6 +9,8 @@ from typing import Any, cast
 from tensa.core.errors import NoCaseLoadedError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.file_numbers import numbered_for_files
+from tensa.engines.joined import Joined, join
+from tensa.engines.language.running import as_it_runs
 from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 
@@ -26,19 +28,29 @@ class VeraGridState:
     owner_pid: int | None = None
     exchange: dict[str, Any] | None = None
     document: CaseDocument | None = None
+    #: The case as it was handed over, and which of its buses a closed jumper makes one. The two
+    #: above have it as it runs.
+    given: CaseDocument | None = None
+    joined: Joined | None = None
     grid: Any = None
     keys: KeyMap | None = None
     notes: list[str] = field(default_factory=list)
 
     def load_exchange(self, exchange: dict[str, Any]) -> dict[str, Any]:
         """Replace the held exchange and build its first steady-state grid."""
-        grid, keys, notes = build_grid(exchange)
-        self.exchange = exchange
-        self.document = numbered_for_files(
-            validate_case_document(exchange["document"])
-        )
+        given = validate_case_document(exchange["document"])
+        # Everything but the file is made from the document as it runs, with the joined buses as one.
+        document, joined = join(as_it_runs(given))
+        held = exchange | {"document": document.model_dump(mode="json", by_alias=True)}
+        grid, keys, notes = build_grid(held)
+        self.given = given
+        self.joined = joined
+        self.exchange = held
+        self.document = numbered_for_files(document)
         self.grid = grid
         self.keys = keys
+        if joined is not None:
+            notes = [*notes, *joined.notes]
         self.notes = notes
         return {"notes": list(notes), "dynamics_notes": list(keys.dynamics_notes)}
 
@@ -47,10 +59,14 @@ class VeraGridState:
             raise NoCaseLoadedError("no exchange has been loaded in this VeraGrid session")
         return self.exchange, self.document, self.grid, self.keys
 
+    def members(self, key: str) -> list[str]:
+        """The buses of the case that a bus of the grid is, more than one behind a closed jumper."""
+        return [key] if self.joined is None else self.joined.members(key)
+
     def fresh_grid(self, *, for_opf: bool = False, for_dc: bool = False) -> tuple[Any, KeyMap]:
         exchange, _document, _grid, _keys = self.require()
         grid, keys, notes = build_grid(exchange, for_opf=for_opf, for_dc=for_dc)
-        self.notes = notes
+        self.notes = notes if self.joined is None else [*notes, *self.joined.notes]
         return grid, keys
 
     def run_eig(self, *, load_model: str) -> dict[str, Any]:

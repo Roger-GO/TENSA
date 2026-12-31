@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord, system_base
+from tensa.engines.language.running import dead_buses
 
 #: Below this part of the system base the reference units are on their schedule.
 _SETTLED_PU = 1e-9
@@ -39,7 +40,7 @@ def islands(document: CaseDocument) -> dict[int, int]:
 
     A bus that is off joins nothing: it is an island of its own, whatever its branches say.
     """
-    off = {bus.number for bus in document.buses if not bus.in_service or bus.type == "isolated"}
+    off = dead_buses(document)
     parent = {bus.number: bus.number for bus in document.buses}
 
     def root(bus: int) -> int:

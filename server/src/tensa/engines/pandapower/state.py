@@ -18,6 +18,8 @@ class PandapowerState:
     session_id: str | None = None
     owner_pid: int | None = None
     document: CaseDocument | None = None
+    #: The case as it was handed over; `document` has it as it runs.
+    given: CaseDocument | None = None
     built: BuiltNetwork | None = None
     notes: list[str] = field(default_factory=list)
     last_run: dict[str, Any] | None = None

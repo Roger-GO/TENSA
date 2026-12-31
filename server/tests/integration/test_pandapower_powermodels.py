@@ -85,8 +85,11 @@ def test_a_reactive_limit_the_case_does_not_give_is_none(formulation: str, missi
     assert free["converged"] and wide["converged"], free
     assert free["summary"]["objective"] == pytest.approx(wide["summary"]["objective"], abs=1e-4)
     if formulation in _AC:
+        # The line, of 0.01 + j0.1, takes ten times its losses in MVAr.
+        rest = 50.0 if missing == "q_max_mvar" else -50.0
+        taken = 10.0 * free["summary"]["loss_mw"]
         given = table(free, "generators")["gen:1-1"]["q_mvar"]
-        assert abs(given) > 45.0 and (given > 0) == (missing == "q_max_mvar")
+        assert given == pytest.approx(rest + taken, abs=1e-3)
 
 
 @pytest.mark.parametrize("formulation", ["dc", "dc_losses", *_AC, "lpac", "soc", "qc"])

@@ -81,10 +81,15 @@ def lacking_models(models: Iterable[str]) -> list[str]:
     return sorted({name for name in models if not _simulated(name)})
 
 
-def refusal(records: Iterable[dict[str, str]]) -> str:
-    """The sentence a load is refused with, for a client of the API."""
+#: The way on for a client that loads the case, and for one that runs an analysis of it.
+_LOADED = 'Load it with on_unsupported "drop" to leave these out, or use the ANDES engine.'
+ASKED = (
+    "Turn on 'Leave out models Sienna lacks' for Sienna (leave_out_unsupported) to run without "
+    "them, or choose another engine."
+)
+
+
+def refusal(records: Iterable[dict[str, str]], way_on: str = _LOADED) -> str:
+    """The sentence a case is refused with, and what to do about it."""
     named = "; ".join(f"{row['model']} at bus {row['bus']}, id {row['id']}" for row in records)
-    return (
-        f"the Sienna engine does not support these dynamic records: {named}. Load it with "
-        f'on_unsupported "drop" to leave these out, or use the ANDES engine.'
-    )
+    return f"the Sienna engine does not support these dynamic records: {named}. {way_on}"
