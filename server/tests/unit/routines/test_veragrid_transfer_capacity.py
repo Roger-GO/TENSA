@@ -106,7 +106,7 @@ def test_a_triangle_by_hand(tmp_path: Path) -> None:
     rows = _rows(answer)
     assert rows["branch:10-20-1", "branch:30-10-1"]["capacity_mw"] == pytest.approx(10.0)
     assert rows["branch:10-20-1", "branch:30-10-1"]["alpha"] == pytest.approx(1.0)
-    assert any("loss of any of 1 branches would split" in note for note in answer["notes"])
+    assert any("the loss of one splits the network: branch:" in note for note in answer["notes"])
     # The other way round, the flow there is gives way first.
     back = _run(state, 2, 1, consider_contingencies=False)
     assert back["summary"]["base_exchange_mw"] == pytest.approx(-40.0)

@@ -28,7 +28,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.file_numbers import device_id, numbered_for_files, numbering_notes
 from tensa.engines.keys import named
 from tensa.engines.language.holding import fixed_beside
-from tensa.engines.left_out import absent_as_zero, left_out
+from tensa.engines.left_out import absent_as_zero, as_programs_read_it, left_out
 from tensa.engines.to_earth import (
     Step,
     branch_to_earth,
@@ -572,6 +572,9 @@ def _named_losses(
             "their charging. They are at their nominal ratio, so the network is the same, and a program "
             "that opens the file shows them as lines."
         )
+    notes += as_programs_read_it(
+        document, base_mva, branches=[*(line.key for line in document.lines), *as_lines], raw=True
+    )
     if in_steps:
         notes.append(
             f"The switched shunts {named(in_steps)} have their steps in the file. The shortest time "

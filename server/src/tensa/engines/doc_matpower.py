@@ -28,7 +28,7 @@ from tensa.engines.doc_raw import format_defaults, on_system_base, set_points, v
 from tensa.engines.file_numbers import numbered_for_files, numbering_notes
 from tensa.engines.keys import in_order, named
 from tensa.engines.language.holding import fixed_beside
-from tensa.engines.left_out import absent_as_zero, dynamic_kinds, left_out
+from tensa.engines.left_out import absent_as_zero, as_programs_read_it, dynamic_kinds, left_out
 from tensa.engines.to_earth import branch_to_earth, has_more_than_charging, line_scale
 
 #: What a MATPOWER case has no place for, by the part of the case.
@@ -144,6 +144,7 @@ def _named_losses(document: CaseDocument, base_mva: float) -> list[str]:
             f"system, {base_mva:g} MVA."
         )
     branches = branches_of(document)
+    notes += as_programs_read_it(document, base_mva, branches=[b.key for b in branches], raw=False)
     if keys := [b.key for b in branches if b.rate_a_mva and (b.rate_b_mva is None or b.rate_c_mva is None)]:
         notes.append(
             f"Where the case gives no emergency rating of a branch, the file has its normal one: {named(keys)}."

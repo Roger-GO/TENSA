@@ -3,8 +3,10 @@
 VeraGrid cuts each quadratic cost into straight pieces of one width, from 0 to the largest
 output, and its options do not say how many: the number is an argument of the function that
 makes them, which nothing passes, so it is always 4. On the nine-bus system whose optimum is
-published that is a dispatch up to 27 MW off and 2 % dearer than the least. The number is
-given here for the length of a run instead (``cost_pieces``).
+published that is a dispatch up to 27 MW off and 2 % dearer than the least. A unit that can take
+power gets one slope for the whole of its range, that of its largest output. The number is
+given here for the length of a run instead, and the pieces go from 0 to both ends of the range
+(``cost_pieces``).
 
 Without a commitment the least cost itself is found by making the pieces finer where the
 dispatch is and solving again, until they are too narrow to matter (``at_least_cost``).
@@ -35,11 +37,43 @@ def cost_pieces(count: int) -> Iterator[None]:
     from VeraGridEngine.Simulations.OPF.Formulations.Linear import linear_opf_generation as linear
 
     whole = linear.add_generator_piecewise_quadratic_variable_cost
-    linear.add_generator_piecewise_quadratic_variable_cost = partial(whole, segment_count=int(count))
+    linear.add_generator_piecewise_quadratic_variable_cost = partial(_in_pieces, int(count))
     try:
         yield
     finally:
         linear.add_generator_piecewise_quadratic_variable_cost = whole
+
+
+def _in_pieces(
+    count: int, local_t: int, k: int, Sbase: float, gen_data_t: Any, gen_vars: Any, prob: Any,
+    producing_var: Any = None,
+) -> Any:  # fmt: skip
+    """The cost of a unit in the program, called by VeraGrid in place of its own function: ``count``
+    pieces from 0 to the largest output, and as many from 0 to what it takes in at the most.
+
+    Each is the straight line between two points of the curve. The curve is a convex one, so the
+    pieces next to 0 are the first ones used, and a unit that is off uses none.
+    """
+    second, first = float(gen_data_t.cost_2[k]), float(gen_data_t.cost_1[k])
+    power = gen_vars.p[local_t, k]
+    if second == 0.0:
+        return first * power
+    cost: Any = 0.0
+    blocks = []
+    for side, end in (("in", min(float(gen_data_t.pmin[k]), 0.0)), ("out", max(float(gen_data_t.pmax[k]), 0.0))):
+        if end == 0.0:
+            continue
+        width = end / count
+        for i in range(count):
+            # What the piece adds to the output, below zero where the unit takes power in.
+            name = f"cost_piece_{side}_{local_t}_{k}_{i}"
+            share = prob.add_var(lb=0.0, ub=1.0, name=name)
+            if producing_var is not None:
+                prob.add_cst(cst=share <= 1.0 * producing_var, name=f"{name}_on")
+            blocks.append((width / Sbase) * share)
+            cost += (second * (2 * i + 1) * width + first) * (width / Sbase) * share
+    prob.add_cst(cst=prob.sum(blocks) == power, name=f"cost_pieces_{local_t}_{k}")
+    return cost
 
 
 class _Pieces:

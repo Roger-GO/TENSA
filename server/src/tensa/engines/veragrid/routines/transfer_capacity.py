@@ -15,7 +15,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.distributed_slack import islands
 from tensa.engines.routines import Answer
-from tensa.engines.veragrid.grid import splitting_branches
+from tensa.engines.veragrid.grid import not_among_the_outages, splitting_branches
 from tensa.engines.veragrid.routines.optimal_transfer_capacity import (
     _balance,
     _ties,
@@ -135,11 +135,7 @@ class TransferLimits:
                 dtype=int,
             )
             self.factors = np.real(np.asarray(factors.LODF))[:, self.taken]
-            if split:
-                self.notes.append(
-                    f"The loss of any of {len(split)} branches would split the network, and is "
-                    "not among the outages."
-                )
+            self.notes += not_among_the_outages(self.keys.branches, split)
 
     def find(self) -> tuple[list[dict[str, Any]], tuple[float, str]]:
         """The limits of the branches with the tightest first, and the capacity and key of the
