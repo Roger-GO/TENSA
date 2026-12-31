@@ -419,7 +419,8 @@ Workspace:       GET /workspace/files · GET/PUT /workspace/layout?case_path=<re
                  as in curl --data-binary @ieee14.raw ..., not multipart, which answers 415; 32 MiB; xlsx raw dyr json m;
                  409 if the name exists and overwrite is not true; a <case>.layout.json name is refused, PUT /workspace/layout writes those)
 Examples:        GET /examples  → {"examples": [...]}: the catalog of example cases, each with "id", "title", "summary",
-                 "category" (dynamic | steady-state), "tags", "size", "analyses" (pf, tds, eig), "holds" (the data in the file:
+                 "category" (dynamic | steady-state), "tags", "size", "analyses" (pf, tds, eig), "not_ready_for" (analyses that wait
+                 all the same, for a value their only engine does not take), "holds" (the data in the file:
                  network, dynamics, every-machine, costs, limits, machine-impedance, every-impedance, ratings, areas), "ready_for" (the analyses that is enough
                  for, by name), "default", "provenance" (kind
                  andes | bundled | external, file path, sha256, source URL), "extra_files", "citations" ({role, text, bibtex,

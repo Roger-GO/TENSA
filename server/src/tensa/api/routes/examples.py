@@ -81,7 +81,7 @@ async def list_examples(request: Request) -> ExampleList:
                 **s.example.model_dump(),
                 in_workspace=s.in_workspace,
                 differs=s.differs,
-                ready_for=ready_with(s.example.holds),
+                ready_for=ready_with(s.example.holds, s.example.not_ready_for),
                 available=s.available,
             )
             for s in statuses

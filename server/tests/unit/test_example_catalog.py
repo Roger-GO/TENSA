@@ -945,7 +945,9 @@ def test_an_entry_says_what_its_file_holds_and_what_that_is_enough_for(
     wrapper.load_case(names[0], names[1:] or None)
     document = build_case_document(wrapper)
     assert entry.holds == needs_met(document), "write this list as `holds` of the entry"
-    assert ready_with(entry.holds) == [row.label for row in readiness(document) if row.ready]
+    ready = [row.label for row in readiness(document) if row.ready]
+    assert ready_with(entry.holds, entry.not_ready_for) == ready
+    assert not set(entry.not_ready_for) - {row.routine for row in readiness(document)}
 
 
 def test_the_shipped_catalog_is_the_json_a_reader_of_the_file_sees() -> None:

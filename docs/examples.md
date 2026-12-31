@@ -1042,7 +1042,7 @@ The IEEE 14-bus case with the machine at bus 8 replaced by a converter-interface
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
 - **Data:** network, dynamic models, generation limits, machine impedances, areas
-- **Ready for:** 26 of the 48 analyses
+- **Ready for:** 27 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_solar.xlsx`
 
@@ -1183,7 +1183,7 @@ The IEEE 14-bus case with the machine at bus 8 replaced by a type-3 wind turbine
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
 - **Data:** network, dynamic models, generation limits, machine impedances, areas
-- **Ready for:** 26 of the 48 analyses
+- **Ready for:** 27 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_wt3.xlsx`
 

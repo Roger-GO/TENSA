@@ -1786,7 +1786,11 @@
         "dynamics",
         "limits",
         "machine-impedance",
+        "every-machine",
         "areas"
+      ],
+      "not_ready_for": [
+        "ring_down"
       ],
       "default": false,
       "provenance": {
@@ -1976,7 +1980,11 @@
         "dynamics",
         "limits",
         "machine-impedance",
+        "every-machine",
         "areas"
+      ],
+      "not_ready_for": [
+        "ring_down"
       ],
       "default": false,
       "provenance": {
