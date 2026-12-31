@@ -558,6 +558,15 @@ def _put_costs(document: CaseDocument, keys: KeyMap) -> bool:
     return quadratic
 
 
+def beyond_the_limits(unserved_mw: float, overload_mw: float) -> str | None:
+    """What a DC dispatch has to give up where the limits leave no solution; None where it has one."""
+    if unserved_mw > _OPF_SLACK_MW:
+        return f"{unserved_mw:.4g} MW of load cannot be served"
+    if overload_mw > _OPF_SLACK_MW:
+        return f"a branch would be over its rating by {overload_mw:.4g} MW"
+    return None
+
+
 def drop_idle_branches(grid: Any) -> None:
     """Take the branches that carry nothing off a grid that an AC optimal power flow gets.
 
@@ -578,12 +587,16 @@ def run_opf(
     v_min_pu: float | None = None,
     v_max_pu: float | None = None,
     quadratic_costs: bool = True,
-    cost_pieces: int = 100,
+    cost_pieces: int | None = None,
     losses: bool = False,
     tolerance: float | None = None,
     max_iterations: int = OPF_ITERATIONS,
 ) -> dict[str, Any]:
     """Run the requested OPF. The cost is worked out from the case's own curves.
+
+    A quadratic cost is one in the DC model too, unless ``cost_pieces`` asks for so many
+    straight pieces. A case that cannot serve its loads within the ratings has no solution:
+    VeraGrid would leave load out or pass a rating at a price.
 
     VeraGrid's linear OPF answers in MW and its AC one in per unit of the system base.
     """
@@ -594,16 +607,24 @@ def run_opf(
     quadratic = _put_costs(document, keys)
     notes: list[str] = []
     dc = network_model == "dc"
+    lacking: str | None = None
     if dc:
-        with pieces.cost_pieces(cost_pieces):
-            result = vg.linear_opf(
-                grid,
-                scn_idx=0,
-                options=vg.OptimalPowerFlowOptions(
-                    solver=vg.SolverType.LINEAR_OPF,
-                    quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
-                ),
+        options = vg.OptimalPowerFlowOptions(
+            solver=vg.SolverType.LINEAR_OPF,
+            quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
+        )
+
+        def solve() -> Any:
+            return vg.linear_opf(grid, scn_idx=0, options=options)
+
+        if cost_pieces is None:
+            result = pieces.at_least_cost(
+                solve,
+                lambda found: found.generator_power[None, :] if bool(found.converged) else None,
             )
+        else:
+            with pieces.cost_pieces(cost_pieces):
+                result = solve()
         active, reactive = np.asarray(result.generator_power), None
         s_from = np.real(result.Sf) + 0j
         s_to, prices = -s_from, result.bus_shadow_prices
@@ -616,10 +637,7 @@ def run_opf(
             )
         shed = float(np.sum(np.abs(np.asarray(result.load_shedding))))
         over = float(np.max(np.abs(np.asarray(result.overloads)), initial=0.0))
-        if shed > _OPF_SLACK_MW:
-            notes.append(f"{shed:.4g} MW of load is not served: the limits leave no other way.")
-        if over > _OPF_SLACK_MW:
-            notes.append(f"A branch is over its rating by {over:.4g} MW: the limits leave no other way.")
+        lacking = beyond_the_limits(shed, over)
     else:
         limits, notes = opf_voltage_limits(document, v_min_pu, v_max_pu)
         for bus in document.buses:
@@ -652,10 +670,10 @@ def run_opf(
         active, reactive = np.asarray(result.Pg) * base, np.asarray(result.Qg) * base
         s_from, s_to = np.asarray(result.Sf) * base, np.asarray(result.St) * base
         prices = result.lam_p
-    if not bool(result.converged):
+    if lacking is not None or not bool(result.converged):
         return {
             "converged": False,
-            "status": "not converged",
+            "status": "not converged" if lacking is None else f"no solution within the limits: {lacking}",
             "objective_usd_h": None,
             "network_model": network_model,
             "generators": [],

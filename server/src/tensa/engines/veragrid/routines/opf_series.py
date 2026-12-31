@@ -20,10 +20,7 @@ from tensa.engines.veragrid.dispatch_series import (
     solve_series,
 )
 from tensa.engines.veragrid.keymap import KeyMap
-from tensa.engines.veragrid.static import _positions, _rate, run_opf
-
-# In MW, what is left to the rounding of the solver.
-_SLACK_MW = 1.0e-3
+from tensa.engines.veragrid.static import _positions, _rate, beyond_the_limits, run_opf
 
 _Step = dict[str, Any]
 
@@ -68,9 +65,10 @@ def _one_by_one(
             steps.append(None)
             continue
         for note in found["notes"]:
-            # What a limit did not allow belongs to its step, the rest to the study.
-            notes.append(f"Step {place}: {note}" if "the limits leave no other way" in note else note)
+            notes.append(note)
         if not found["converged"]:
+            if found["status"] != "not converged":
+                notes.append(f"Step {place} has {found['status']}.")
             steps.append(None)
             continue
         value, key_at = _highest({row["key"]: row["loading_pct"] for row in found["branches"]})
@@ -94,7 +92,7 @@ def _all_at_once(
     profile: list[float],
     step_h: float,
     losses: bool,
-    pieces: int,
+    pieces: int | None,
     notes: list[str],
 ) -> list[_Step | None]:
     """One problem for the whole profile, which the ramp limits of the units tie together."""
@@ -137,16 +135,11 @@ def _all_at_once(
     bus_keys = _positions(grid.buses, keys.buses)
     steps: list[_Step | None] = []
     for place in range(len(profile)):
-        if series.unserved_mw[place] > _SLACK_MW:
-            notes.append(
-                f"Step {place}: {series.unserved_mw[place]:.4g} MW of load is not served: the "
-                "limits leave no other way."
-            )
-        if series.overload_mw[place] > _SLACK_MW:
-            notes.append(
-                f"Step {place}: a branch is over its rating by {series.overload_mw[place]:.4g} "
-                "MW: the limits leave no other way."
-            )
+        lacking = beyond_the_limits(series.unserved_mw[place], series.overload_mw[place])
+        if lacking is not None:
+            notes.append(f"Step {place} has no solution within the limits: {lacking}.")
+            steps.append(None)
+            continue
         value, key_at = _highest(
             {
                 key: loading_pct(_rate(branch), float(a), None, float(b), None)
