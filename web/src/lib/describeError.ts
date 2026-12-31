@@ -9,9 +9,9 @@ import { unsupportedModels } from './unsupportedModels';
  */
 export function describeError(err: unknown): string {
   if (err instanceof ProblemDetailsError) {
-    const models = unsupportedModels(err.rawBody);
+    const models = unsupportedModels(err.rawBody, 'the engine of this session');
     if (models !== null) {
-      return `the engine of this session does not have these dynamic models of the case: ${models}. Open the case with an engine that has them.`;
+      return `${models}. Open the case with an engine that has them.`;
     }
     return err.detail ?? err.title ?? `HTTP ${err.status}`;
   }
