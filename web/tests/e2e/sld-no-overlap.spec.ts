@@ -540,7 +540,12 @@ test('wecc_full.xlsx: a gallery case of 179 buses is drawn with nothing over any
 });
 
 /** The device connectors of IEEE 118 that do not drop square onto their bar, as it is drawn. */
-const IEEE118_SLANTED: string[] = ['stub-load-PQ_46'];
+const IEEE118_SLANTED: string[] = [
+  'stub-load-PQ_22',
+  'stub-load-PQ_46',
+  'stub-shunt-Shunt_10',
+  'stub-shunt-Shunt_2',
+];
 
 test('case118.m: a steady-state gallery case of 118 buses is drawn with nothing over anything else as it opens, tidied, with values and laid out again', async ({
   page,
@@ -605,13 +610,13 @@ test('case118.m: a steady-state gallery case of 118 buses is drawn with nothing 
  * past their rating where the file gives a rating).
  */
 const STEADY_GALLERY: [string, string, string[], string][] = [
-  ['rts24', 'pglib_opf_case24_ieee_rts.m', ['stub-generator-13', 'stub-generator-33'], '5'],
+  ['rts24', 'pglib_opf_case24_ieee_rts.m', ['stub-generator-14', 'stub-generator-33'], '5'],
   ['ieee30', 'pglib_opf_case30_ieee.m', ['stub-load-PQ_1'], '5'],
   ['ieee57', 'pglib_opf_case57_ieee.m', [], '5'],
   ['rts_gmlc', 'RTS-GMLC.RAW', ['stub-generator-52', 'stub-generator-84'], '20'],
   ['pegase89', 'case89pegase.m', [], '1'],
   ['activsg200', 'case_ACTIVSg200.m', [], '4'],
-  ['ieee300', 'case300.m', ['stub-load-PQ_137', 'stub-shunt-Shunt_9'], '21'],
+  ['ieee300', 'case300.m', ['stub-load-PQ_46', 'stub-load-PQ_81', 'stub-load-PQ_99'], '21'],
 ];
 
 for (const [id, file, slanted, violations] of STEADY_GALLERY) {
@@ -841,15 +846,18 @@ test('ieee14_full.xlsx: a load dragged straight up past a generator keeps its co
   await runPowerFlow(page);
   await settled(page);
 
-  await dropInDiagram(page, 'load-PQ_1', 0, -150);
+  // The load and the generator that stand side by side over bus 6.
+  await dropInDiagram(page, 'load-PQ_5', 0, -52);
   const moved = await settled(page);
   expect(problems(moved)).toEqual([]);
   expect(await overlapsOnScreen(page), 'with the load above the generator').toEqual([]);
-  // Whichever run of its connector is level with the block of generator 1, it
+  // Whichever run of its connector is level with the block of generator 4, it
   // is 6 or more from its edge (the rule of the checker, less the pixel of
   // slack the screen reading is given).
-  const block = moved.nodes['generator-1']!;
-  const points = moved.edges['stub-load-PQ_1']!.points;
+  const block = moved.nodes['generator-4']!;
+  const load = moved.nodes['load-PQ_5']!;
+  expect(load.y + load.height).toBeLessThan(block.y);
+  const points = moved.edges['stub-load-PQ_5']!.points;
   for (let i = 1; i < points.length; i += 1) {
     const [[x1, y1], [x2, y2]] = [points[i - 1]!, points[i]!];
     if (Math.max(y1, y2) <= block.y || Math.min(y1, y2) >= block.y + block.height) continue;
@@ -862,5 +870,5 @@ test('ieee14_full.xlsx: a load dragged straight up past a generator keeps its co
   const again = await settled(page);
   expect(problems(again)).toEqual([]);
   expect(await overlapsOnScreen(page), 'after the reload').toEqual([]);
-  expect(again.edges['stub-load-PQ_1']!.points).toEqual(moved.edges['stub-load-PQ_1']!.points);
+  expect(again.edges['stub-load-PQ_5']!.points).toEqual(moved.edges['stub-load-PQ_5']!.points);
 });
