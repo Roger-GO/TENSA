@@ -22,6 +22,8 @@ from tensa.engines.routines import Answer
 from tensa.engines.zero_sequence import (
     OPEN_PU,
     POWER_FLOW_FAULT,
+    UNFED,
+    fed_buses,
     iec_60909_notes,
     unearthed_parts,
 )
@@ -352,7 +354,8 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
     _zero_sequence_of_branches(network, options)
     notes.append("A machine has its source resistance in all three sequences.")
     with _phase_shifts() if method == "power_flow" else nullcontext():
-        impedances = _impedances(network, [by_key[key] for key in keys], options)
+        fed = fed_buses(network.document)
+        impedances = _impedances(network, [by_key[key] for key in keys if by_key[key] in fed], options)
     z_fault = complex(options["r_fault_pu"], options["x_fault_pu"])
     rows: list[dict[str, Any]] = []
     for key in keys:
@@ -370,7 +373,7 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
             )
         rows.append({"key": key, "ik_ka": current})
     if any(row["ik_ka"] is None for row in rows):
-        notes.append("A bus that no machine in service feeds has no fault current to give.")
+        notes.append(UNFED)
     return Answer(sentence, tables={"buses": rows}, notes=notes)
 
 

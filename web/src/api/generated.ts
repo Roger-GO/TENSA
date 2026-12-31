@@ -828,7 +828,7 @@ export interface paths {
         put?: never;
         /**
          * Run one analysis on several side-session engines and compare their answers.
-         * @description Write one exchange on the home worker, then run all side engines at once.
+         * @description Read the open case once on the home worker, then run all side engines on it at once.
          */
         post: operations["runAnalyses"];
         delete?: never;
@@ -2824,6 +2824,18 @@ export interface components {
              * @default false
              */
             replace: boolean;
+            /**
+             * Freq Hz
+             * @description The rated frequency of the system, in Hz.
+             * @default 60
+             */
+            freq_hz: number;
+            /**
+             * Base Mva
+             * @description The base power of the system, in MVA.
+             * @default 100
+             */
+            base_mva: number;
         };
         /**
          * BlankSystemResponse
@@ -8840,14 +8852,14 @@ export interface components {
             key: string;
             /**
              * Ik Ka
-             * @description Initial symmetrical short-circuit current, in kA.
+             * @description Initial symmetrical short-circuit current, in kA; null at a bus that no machine in service feeds.
              */
-            ik_ka: number;
+            ik_ka: number | null;
             /**
              * Sk Mva
-             * @description Initial short-circuit power, in MVA.
+             * @description Initial short-circuit power, in MVA, or null.
              */
-            sk_mva: number;
+            sk_mva: number | null;
         };
         /**
          * ShortCircuitComparisonOut

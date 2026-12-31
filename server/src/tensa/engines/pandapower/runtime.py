@@ -34,7 +34,7 @@ from tensa.engines.pandapower.opf import OptimalPowerFlow
 from tensa.engines.pandapower.state import PandapowerState
 from tensa.engines.pandapower.write import network_for_file
 from tensa.engines.routines import run_routine
-from tensa.engines.zero_sequence import iec_60909_notes
+from tensa.engines.zero_sequence import UNFED, fed_buses, iec_60909_notes
 
 _SHORT_CIRCUIT_METHOD = "IEC 60909 initial symmetrical current, voltage factor c"
 
@@ -259,14 +259,16 @@ def _handle_run_short_circuit(state: PandapowerState, args: dict[str, Any]) -> A
     unknown = [number for number in numbers if number not in built.buses]
     if unknown:
         raise ElementValidationError(f"short-circuit bus keys not in the case: {unknown}")
+    fed = fed_buses(state.document)
+    live = [number for number in numbers if number in fed]
     currents: dict[int, float] = {}
-    if not (args.get("r_fault_pu") or args.get("x_fault_pu")):
-        calc_sc(built.net, bus=numbers, fault="3ph", case="max")
-        currents = {number: float(built.net.res_bus_sc.at[number, "ikss_ka"]) for number in numbers}
+    if live and not (args.get("r_fault_pu") or args.get("x_fault_pu")):
+        calc_sc(built.net, bus=live, fault="3ph", case="max")
+        currents = {number: float(built.net.res_bus_sc.at[number, "ikss_ka"]) for number in live}
     else:
         # The impedance is per unit, so its ohms follow each bus's voltage, and
         # pandapower keeps the results of the last call only.
-        for number in numbers:
+        for number in live:
             r_ohm, x_ohm = _fault_impedance_ohm(built, number, args)
             calc_sc(
                 built.net,
@@ -279,15 +281,20 @@ def _handle_run_short_circuit(state: PandapowerState, args: dict[str, Any]) -> A
             currents[number] = float(built.net.res_bus_sc.at[number, "ikss_ka"])
     rows = []
     for number in numbers:
-        ik_ka = currents[number]
-        sk_mva = math.sqrt(3.0) * (built.buses[number].vn_kv or 0.0) * ik_ka
+        ik_ka = currents.get(number)
+        kv = built.buses[number].vn_kv or 0.0
+        sk_mva = None if ik_ka is None else math.sqrt(3.0) * kv * ik_ka
         rows.append({"key": f"bus:{number}", "ik_ka": ik_ka, "sk_mva": sk_mva})
     payload = {
         "fault_type": "three_phase",
         "method": _SHORT_CIRCUIT_METHOD,
         "prefault": "IEC 60909 equivalent voltage source; no pre-fault load flow",
         "buses": rows,
-        "notes": [*built.notes, *iec_60909_notes(built.document)],
+        "notes": [
+            *built.notes,
+            *iec_60909_notes(built.document),
+            *([] if len(live) == len(numbers) else [UNFED]),
+        ],
     }
     state.last_run = payload
     return payload

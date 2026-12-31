@@ -22,6 +22,8 @@ IEC_60909_FAULT = (
     "the power flow. An engine that puts the fault on the voltages of the power flow gives other "
     "currents, most often lower ones."
 )
+#: What a fault study says where :func:`fed_buses` leaves out a bus it was asked for.
+UNFED = "A bus that no machine in service feeds has no fault current to give."
 POWER_FLOW_FAULT = (
     "The fault is put on the voltages of the power flow, without the voltage factor and the "
     "corrected impedances of IEC 60909. An engine that follows the standard gives other currents, "
@@ -74,6 +76,21 @@ def open_sequences(document: CaseDocument) -> list[str]:
     if not without:
         return []
     return [f"No reactance, so no path for the negative and the zero sequence: {named(without)}."]
+
+
+def fed_buses(document: CaseDocument) -> set[int]:
+    """The buses a fault draws a current at: in service, in one part of the network with a
+    machine in service. Every engine gives a current at these and at no other."""
+    from tensa.engines.distributed_slack import islands
+
+    part = islands(document)
+    off = {bus.number for bus in document.buses if not bus.in_service or bus.type == "isolated"}
+    fed = {
+        part[unit.bus]
+        for unit in document.generators
+        if unit.in_service and unit.bus not in off and has_reactance(unit)
+    }
+    return {number for number, one in part.items() if one in fed and number not in off}
 
 
 def iec_60909_notes(document: CaseDocument) -> list[str]:
@@ -132,7 +149,7 @@ def unearthed_parts(document: CaseDocument, transformer_connection: str) -> list
 
 
 __all__ = [
-    "IEC_60909_FAULT", "OPEN_PU", "POWER_FLOW_FAULT", "has_reactance", "iec_60909_notes",
+    "IEC_60909_FAULT", "OPEN_PU", "POWER_FLOW_FAULT", "UNFED", "fed_buses", "has_reactance", "iec_60909_notes",
     "named", "open_sequences",
     "unearthed_parts", "without_reactance",
 ]
