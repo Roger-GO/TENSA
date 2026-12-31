@@ -15,8 +15,8 @@ from pydantic import ValidationError
 
 from tensa.api.app import make_app
 from tensa.api.error_mapping import WORKER_ERROR_HTTP_MAP
-from tensa.api.schemas import CreateSessionRequest, TdsRunRequest
-from tensa.core.errors import EngineUnavailableError, EngineUnsupportedError
+from tensa.api.schemas import CreateSessionRequest, PflowRunRequest, TdsRunRequest
+from tensa.core.errors import EngineUnavailableError, EngineUnsupportedError, PflowRequestError
 from tensa.core.worker import HANDLERS
 from tensa.engines import (
     ENGINE_NAMES,
@@ -27,8 +27,9 @@ from tensa.engines import (
     is_engine,
     load_runtime,
 )
+from tensa.engines.arguments import arguments_for
 from tensa.engines.export_formats import EXPORT_FORMATS
-from tensa.engines.ops import CASE_OPS, HANDED_OVER, READS
+from tensa.engines.ops import CASE_OPS, HANDED_OVER, READS, STREAMING_ENGINES
 
 
 def test_the_worker_of_the_case_answers_what_is_done_with_a_case_and_what_andes_runs() -> None:
@@ -180,6 +181,28 @@ def test_engine_capabilities_andes() -> None:
     assert caps["ops"] == sorted(ENGINE_OPS["andes"])
 
 
+@pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
+def test_engine_capabilities_say_what_a_run_takes(engine: str) -> None:
+    """The page offers what is listed, so each of it is a field of the request and is taken."""
+    reason = engine_unavailable_reason(engine)
+    if reason is not None:
+        pytest.skip(reason)
+    options = engine_capabilities(engine)["routine_options"]
+    fields = options["pflow"]["fields"]
+    assert "distributed_slack" in fields and set(fields) <= set(PflowRunRequest.model_fields)
+    given = dict.fromkeys(fields, True) | {"method": options["pflow"]["methods"][-1]}
+    assert arguments_for(engine, "run_pflow", given) == given
+    if "tds" in options:
+        assert options["tds"]["streaming"] is (engine in STREAMING_ENGINES)
+
+
+@pytest.mark.parametrize("engine", ["andes", "sienna"])
+def test_a_shared_slack_is_refused_where_there_is_none(engine: str) -> None:
+    with pytest.raises(PflowRequestError, match="distributed_slack"):
+        arguments_for(engine, "run_pflow", {"distributed_slack": True})
+    assert arguments_for(engine, "run_pflow", {"distributed_slack": False})
+
+
 def test_engine_capabilities_sienna_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -233,7 +256,8 @@ def test_engine_capabilities_sienna_available(
                 "gradient_descent",
                 "dc",
                 "ptdf-dc",
-            ]
+            ],
+            "fields": ["enforce_q_limits"],
         },
         "dispatch": {"network_models": ["copper_plate", "dc", "ptdf", "ac"]},
         "uc": {

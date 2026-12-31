@@ -2660,6 +2660,13 @@ export interface components {
             /** @description The results document, or null on failure. */
             document: components["schemas"]["ResultsDocument"] | null;
             /**
+             * Result
+             * @description The same answer as the engine's own route gives it, by the idx of the elements: what `POST /sessions/{id}/pflow` answers for a power flow and `POST /sessions/{id}/eig` for an eigenvalue analysis. Null for the others.
+             */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /**
              * Problem
              * @description The failure's status, category, detail and recovery, or null on success.
              */
@@ -8042,6 +8049,11 @@ export interface components {
              * @description The nonmonotone backtracking line search on the Newton step, which shortens a step whose residual would grow and can pull a run that overshoots back to convergence; read only by the NR and dishonest solvers, so without effect under ``NK``; ANDES's default is on. Left out, the case's own setting stands.
              */
             linesearch?: boolean | null;
+            /**
+             * Distributed Slack
+             * @description Let every generator in service cover a part of the losses, not the one at the reference bus alone. pandapower and VeraGrid take it; ANDES and Sienna refuse ``true`` with 422.
+             */
+            distributed_slack?: boolean | null;
         };
         /**
          * PflowSettings

@@ -17,17 +17,33 @@ from typing import Any
 from tensa.core.pflow_options import METHODS
 from tensa.engines.export_formats import EXPORT_FORMATS
 from tensa.engines.fidelity import models_map
-from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS
+from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS, STREAMING_ENGINES
 from tensa.engines.registry import engine_unavailable_reason
 
 #: The fields of a time-domain request that ANDES takes and another engine may not. The page
 #: offers a control for each only where the engine of the run lists it.
 _ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides")
 
+#: The same for the settings of a power flow, by engine.
+_PFLOW_FIELDS = {
+    "andes": ("flat_start", "enforce_q_limits", "n_factorize", "linesearch"),
+    "sienna": ("enforce_q_limits",),
+    "pandapower": ("enforce_q_limits", "distributed_slack"),
+    "veragrid": ("enforce_q_limits", "distributed_slack"),
+}
+
 
 def _formats(name: str) -> dict[str, list[str]]:
     """The files an engine has a part in. TENSA reads every file itself."""
     return {"read": [], "write": [item.format for item in EXPORT_FORMATS if item.written_by == name]}
+
+
+def _pflow_methods(name: str) -> list[str]:
+    """The solution methods of an engine, by the names the option list has for them."""
+    from tensa.engines.analyses import ENGINE_OPTIONS
+
+    (method,) = (option for option in ENGINE_OPTIONS[(name, "pflow")] if option.name == "method")
+    return list(method.choices)
 
 
 def engine_capabilities(name: str) -> dict[str, Any]:
@@ -59,6 +75,14 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                 "matrices",
             ]
         )
+        options: dict[str, Any] = {
+            "pflow": {"methods": _pflow_methods(name), "fields": list(_PFLOW_FIELDS[name])}
+        }
+        if "tds" in routines:
+            loads = {"load_model": ["impedance", "power"]}
+            options["eig"] = {"options": loads}
+            # A run answers when it has ended, and takes a fixed step and nothing of a solver.
+            options["tds"] = {"streaming": name in STREAMING_ENGINES, "options": loads, "fields": []}
         return {
             "name": name,
             "available": True,
@@ -66,7 +90,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
             "versions": {package: importlib.metadata.version(package)},
             "formats": _formats(name),
             "routines": routines,
-            "routine_options": {},
+            "routine_options": options,
             "ops": sorted(ENGINE_OPS[name]),
             "models": {},
         }
@@ -97,6 +121,7 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                         "dc",
                         "ptdf-dc",
                     ],
+                    "fields": list(_PFLOW_FIELDS[name]),
                 },
                 "dispatch": {
                     "network_models": ["copper_plate", "dc", "ptdf", "ac"],
@@ -146,9 +171,11 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         "routine_options": {
             "pflow": {
                 "methods": list(METHODS),
+                "fields": list(_PFLOW_FIELDS[name]),
             },
             "eig": {"options": {"load_model": ["impedance", "power"]}},
             "tds": {
+                "streaming": True,
                 "options": {"load_model": ["impedance", "power"]},
                 "fields": list(_ANDES_TDS_FIELDS),
             },

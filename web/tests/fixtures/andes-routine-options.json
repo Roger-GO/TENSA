@@ -1,6 +1,7 @@
 {
   "pflow": {
-    "methods": ["NR", "dishonest", "NK"]
+    "methods": ["NR", "dishonest", "NK"],
+    "fields": ["flat_start", "enforce_q_limits", "n_factorize", "linesearch"]
   },
   "eig": {
     "options": {
@@ -8,6 +9,7 @@
     }
   },
   "tds": {
+    "streaming": true,
     "options": {
       "load_model": ["impedance", "power"]
     },
