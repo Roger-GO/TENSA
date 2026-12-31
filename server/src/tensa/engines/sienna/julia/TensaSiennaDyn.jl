@@ -593,12 +593,23 @@ end
 # is for a System only, so it stands before PSID's own, which takes anything.
 PSID.solve_and_save_powerflow!(::Any, ::PSY.System, ::Any) = true
 
+# PSID works out the current into a bus from the column of its admittance matrix where it is the row
+# (`network_model`), which is the network with every phase shift the other way round. So the
+# shifts of the copy are turned round, and the network of the simulation is the one of the case.
+function _turn_phase_shifts!(sys)
+    for br in PSY.get_components(PSY.PhaseShiftingTransformer, sys)
+        PSY.set_α!(br, -PSY.get_α(br))
+    end
+    return nothing
+end
+
 # The copy of the session's System a call works on, with the load model
 # applied, what became of the loads, and what else was changed in the models.
 function _prepared_copy(s::TS.Session, load_model; for_modes = false)
     sys = deepcopy(s.sys)
     _without_isolated_buses!(sys)
     TS._fix_switched_shunts!(sys)
+    _turn_phase_shifts!(sys)
     _sources_in_place!(sys)
     # PSID counts a unit that is not committed as out of service. Whether it is in service is
     # what the case says; the commitment before the first hour is for the operations studies.

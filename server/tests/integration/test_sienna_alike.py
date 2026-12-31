@@ -116,3 +116,27 @@ def test_the_dynamics_of_each_system_run(seed: int, ranges: str, folder: Path) -
     first = {trace["name"]: trace["values"][0] for trace in run["traces"]["variables"]}
     for idx, volts in solved.bus_voltages.items():
         assert first[f"voltage|{solved.keys['bus'][str(idx)]}"] == pytest.approx(volts, abs=1e-4)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_the_swing_modes_of_classical_machines_are_those_of_andes(seed: int, folder: Path) -> None:
+    """The network a simulation is made on is the one of the case, phase shifters and parallel
+    circuits included: the modes of machines that are a voltage behind a reactance follow from it."""
+    from tensa.core.wrapper import Wrapper
+
+    _held(0, folder)
+    document = as_it_runs(whole_system(seed))
+    document.devices = []
+    state = SiennaState(workspace=str(folder), session_id=f"m{seed}", owner_pid=None)
+    state.load_document(document)
+    units = [unit.key for unit in document.generators if unit.in_service]
+    state.fill_values({key: {"GENCLS.M": 6.0 + i, "GENCLS.xd1": 0.3} for i, key in enumerate(units)})
+    wrapper = Wrapper(workspace=folder)
+    wrapper.load_document(state.case_document())
+    modes = []
+    for session in (state, wrapper):
+        assert session.run_pflow().converged
+        found = sorted(value.imag for value in session.run_eig().eigenvalues if value.imag > 0.5)
+        modes.append(found)
+    assert modes[0]
+    assert modes[0] == pytest.approx(modes[1], rel=1e-3)
