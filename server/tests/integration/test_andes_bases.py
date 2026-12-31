@@ -84,9 +84,11 @@ def _converter(
     more: tuple[Device, ...] = (),
 ) -> Case:
     refs = {"reg": "converter"} | ({"sg": "other"} if control == "REECA1G" else {})
+    # Rates that no fault here comes to, for a case that is about something else.
+    fast = {"Rrpwr": 500.0, "Iqrmax": 50.0, "Iqrmin": -50.0}
     flags = {"PFFLAG": 0, "VFLAG": 1, "QFLAG": 0, "PFLAG": 0, "PQFLAG": 0, "Imax": 1.3}
     devices: list[Device] = [
-        ("converter", kind, _UNIT, {"Sn": 180.0, "Tg": 0.02, "Rrpwr": 10.0, **(own or {})}),
+        ("converter", kind, _UNIT, {"Sn": 180.0, "Tg": 0.02, **fast, **(own or {})}),
         ("control", control, refs, {**flags, **(electrical or {})}),
     ]
     if plant is not None:
@@ -139,7 +141,9 @@ _GATE = {"R": 0.05, "r": 0.4, "GMAX": 0.749, "GMIN": 0.735}
 _LOOPS = {
     "QFLAG": 1, "VFLAG": 1, "PFFLAG": 1, "Kqp": 0.4, "Kqi": 3.0, "Kvp": 2.0, "Kvi": 20.0, "VMAX": 0.1, "VMIN": -0.1,
 }  # fmt: skip
-_LOW_VOLTAGE = {"Lvpl1": 1.1, "Brkpt": 0.9, "Zerox": 0.4, "Volim": 1.0, "Khv": 0.3, "Rrpwr": 0.2}
+_LOW_VOLTAGE = {
+    "Lvpl1": 1.1, "Brkpt": 0.9, "Zerox": 0.4, "Volim": 1.0, "Khv": 0.3, "Rrpwr": 2.0, "Iqrmax": 5.0, "Iqrmin": -5.0,
+}  # fmt: skip
 _VOLTAGE_CONTROL = {"QFLAG": 1, "VFLAG": 0, "PFFLAG": 0, "Kvp": 2.0, "Kvi": 10.0}
 _ERROR = {"emax": 0.01, "emin": -0.003, "dbd1": -0.001, "dbd2": 0.001}
 _DROOP = {
@@ -204,13 +208,15 @@ CASES: dict[str, Case] = {
     **{
         f"{control}-dip": _converter(
             [DIP], 1.0, f"{control}.Vcmp.l", control=control,
-            electrical={"Kqv": 1.0, "Iqfrz": 0.2, "Thld": 0.3, "dbd1": -0.03, "dbd2": 0.03},
+            electrical={"Kqv": 1.0, "Iqfrz": 0.2, "Thld": 0.3, "dbd1": -0.03, "dbd2": 0.03,
+                        "dPmax": 0.5, "dPmin": -0.5},
         )
         for control in ("REECA1", "REECA1E", "REECA1G")
     },
     "REECB1-dip": _converter(
         [DIP], 1.2, "REECB1.Iqinj_lim.u", "REECB1.Iqinj_lim.l", control="REECB1",
-        electrical={"Kqv": 3.0, "Iqh1": 0.3, "Iql1": -0.02, "dbd1": -0.01, "dbd2": 0.01},
+        electrical={"Kqv": 3.0, "Iqh1": 0.3, "Iql1": -0.02, "dbd1": -0.01, "dbd2": 0.01,
+                    "dPmax": 0.5, "dPmin": -0.5},
     ),
     **{
         f"{control}-loops": _converter([LOAD_DOWN], 1.5, control=control, electrical=_LOOPS)
