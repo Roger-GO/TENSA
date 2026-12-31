@@ -2,7 +2,8 @@
  * The words Save system as has for the copy it writes.
  *
  * Save system as writes a copy and leaves the session on the case it had open,
- * where many programs move to the new file. Nothing on the diagram tells the two
+ * where many programs move to the new file. A system built here has no file, so the
+ * first one that can hold all of it becomes the open case (`opened` of the reply). Nothing on the diagram tells the two
  * apart, so the dialog, the notice of a save and the Project tab each say which
  * file is being edited, and these are the pieces they share.
  */
@@ -35,6 +36,16 @@ export function stillEditing(openPath: string | null): string {
   return openPath === null
     ? 'The system you built is still the one open here, with no file of its own: what you change next is not in the copy unless you save again.'
     : `You are still editing ${baseName(openPath)}: what you change next goes there, not into the copy.`;
+}
+
+/** The notice of the first save of a system built here, whose title names the file. */
+export const NOW_THE_OPEN_CASE = 'It is the case you have open now, and Save writes to it.';
+
+/** What Save system as says it will do, for the case it is opened on. */
+export function whatSavingDoes(selection: CaseSelection | null): string {
+  return openCasePath(selection) === null
+    ? 'Writes the system you built to a file in the workspace. That file is then the case you have open, and Save writes to it. A PSS/E or a MATPOWER file is only a copy: it cannot hold all of the system.'
+    : 'Writes a copy of the system as it is now to the workspace, as a new file you can open later. The case file you opened is not changed, and it stays the one you are editing: open the copy from the Project tab to go on there.';
 }
 
 /** The button of that notice. The Project tab has one that names the file. */

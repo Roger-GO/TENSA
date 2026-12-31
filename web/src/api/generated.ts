@@ -8476,6 +8476,12 @@ export interface components {
              */
             dyr_notes?: string[];
             /**
+             * Opened
+             * @description Whether the file is the open case from now on: true for the first save of a system that was built from scratch, in a format that holds all of it (``tensa``, or ``xlsx`` and ``json`` when nothing was left out). A reload then goes back to the file and its edits are no longer undone. False when the file is a copy beside the open case.
+             * @default false
+             */
+            opened: boolean;
+            /**
              * Job Id
              * @description Job-registry id mirroring the case-save routine (kind ``case-save``). ``null`` on legacy responses.
              */

@@ -436,7 +436,7 @@ async def save_case(
             payload: Any = await mgr.invoke(
                 session_id,
                 "save_case",
-                {"format": body.format, "filename": str(canonical)},
+                {"format": body.format, "filename": str(canonical), "open_first": True},
             )
     except SessionExpiredError as exc:
         raise HTTPException(
@@ -459,6 +459,7 @@ async def save_case(
         bytes_written=bytes_written,
         dyr_filename=dyr_filename,
         dyr_notes=payload["notes"],
+        opened=payload.get("opened", False),
         job_id=job_id,
     )
 

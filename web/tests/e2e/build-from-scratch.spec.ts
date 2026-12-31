@@ -10,7 +10,7 @@
  *  - the DC and AC optimal power flow: MATPOWER's case9, 5216.03 and 5296.69 $/h;
  *  - the modes of the machines: example 3.2 of the book, 8.7 and 13.4 rad/s.
  */
-import { test, expect } from './fixtures';
+import { test, expect, reloadWithCase } from './fixtures';
 import type { Page } from './fixtures';
 import build from '../fixtures/wscc9-build.json' with { type: 'json' };
 import { openAnalysis } from './workbench';
@@ -200,15 +200,10 @@ test('the nine-bus system is built in the page, solved, saved and opened again',
   await page.getByTestId('save-confirm').click();
   await expect(page.getByText(file).first()).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('Escape');
-  const [opened] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname.endsWith('/case'),
-    ),
-    page.getByTestId(`saved-cases-row-${file}`).click(),
-  ]);
-  expect(opened.ok(), await opened.text()).toBe(true);
+  // It had no file, so that one is the open case now, and a reload of the page reads it.
+  await expect(page.getByTestId('case-nav-loaded-name')).toHaveText(file);
+  await reloadWithCase(page);
+  await expect(page.getByTestId('case-nav-loaded-name')).toHaveText(file);
   await expect(page.getByTestId(/^bus-node-\d+$/)).toHaveCount(9);
   await checkResults(page);
 });

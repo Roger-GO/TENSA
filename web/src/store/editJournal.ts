@@ -52,7 +52,7 @@
 import { create } from 'zustand';
 import type { ParamValue } from '@/api/types';
 import { pageIsLeaving } from '@/lib/pageLeaving';
-import { useCaseStore } from './case';
+import { isSameSystem, useCaseStore } from './case';
 import { useAnalysesStore } from './analyses';
 import { useAnalyzeStore } from './analyze';
 import { useStaleResultsStore } from './staleResults';
@@ -212,6 +212,11 @@ export interface EditJournalState {
    * twice.
    */
   markSavedInPlace: () => void;
+  /**
+   * The system was just written to a file that is the open case from now on: as
+   * ``markSavedInPlace``, and whatever the system was before, it is that file now.
+   */
+  markOpenedAsSaved: () => void;
   /** Keep only the entries recorded up to and including revision ``rev``. */
   truncateAfter: (rev: number) => void;
   reset: () => void;
@@ -290,6 +295,10 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
       const rev = s.revision + 1;
       return { entries: [], revision: rev, savedRevision: rev, fileSavedRevision: rev };
     }),
+  markOpenedAsSaved: () => {
+    get().markSavedInPlace();
+    set({ replayable: true, opaqueRevision: 0, replaced: false });
+  },
   truncateAfter: (rev) => {
     const held = get().entries;
     const entries = held.filter((e) => e.rev <= rev);
@@ -455,10 +464,11 @@ useEditJournalStore.subscribe((state) => {
 // A different case (or none) starts a fresh journal. Wired here, not in the store
 // cascade, so it holds wherever the journal is in use. A session recovery leaves the
 // selection alone, so the journal outlives it.
-let wiredSelection: unknown = useCaseStore.getState().selection;
+let wiredSelection = useCaseStore.getState().selection;
 useCaseStore.subscribe((state) => {
   if (state.selection !== wiredSelection) {
+    const same = isSameSystem(state, wiredSelection);
     wiredSelection = state.selection;
-    useEditJournalStore.getState().reset();
+    if (!same) useEditJournalStore.getState().reset();
   }
 });

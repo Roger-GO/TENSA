@@ -145,6 +145,11 @@ export interface CaseState {
    * says so until another case is opened (`setCase` and `clearCase` drop it).
    */
   savedCopy: string | null;
+  /**
+   * The selection the open one is the first save of (`openSavedFile`), or `null`. The system
+   * is the same one, now with a file, so what a store holds of it stays: see `isSameSystem`.
+   */
+  savedFrom: CaseSelection | null;
   /** Last sidecar layout read, if any. `null` if no sidecar exists yet. */
   layoutSidecar: SidecarLayout | null;
   /**
@@ -217,6 +222,8 @@ export interface CaseState {
   pendingDependents: TopologyEntry[];
   setCase: (selection: CaseSelection) => void;
   setSavedCopy: (filename: string | null) => void;
+  /** The first save of a system built here: `path` is the open case from now on. */
+  openSavedFile: (path: WorkspacePath) => void;
   setLoadingPath: (path: string | null) => void;
   setDragOverrides: (next: DragOverrides) => void;
   clearDragOverrides: () => void;
@@ -261,6 +268,7 @@ export const useCaseStore = create<CaseState>((set) => ({
   loadingPath: null,
   topology: null,
   savedCopy: null,
+  savedFrom: null,
   layoutSidecar: null,
   diagramLayout: null,
   selectedElement: null,
@@ -274,6 +282,12 @@ export const useCaseStore = create<CaseState>((set) => ({
   figureSettings: null,
   unitExpansion: {},
   pendingDependents: [],
+  openSavedFile: (path: WorkspacePath) =>
+    set((s) => ({
+      selection: { primaryPath: path, addfiles: [] },
+      savedFrom: s.selection,
+      savedCopy: null,
+    })),
   setCase: (selection: CaseSelection) =>
     // A new case wipes the old topology + sidecar + selection so
     // consumers don't see stale data while the new fetches are in flight.
@@ -281,6 +295,7 @@ export const useCaseStore = create<CaseState>((set) => ({
       selection,
       topology: null,
       savedCopy: null,
+      savedFrom: null,
       layoutSidecar: null,
       diagramLayout: null,
       selectedElement: null,
@@ -351,6 +366,7 @@ export const useCaseStore = create<CaseState>((set) => ({
       selection: null,
       topology: null,
       savedCopy: null,
+      savedFrom: null,
       layoutSidecar: null,
       diagramLayout: null,
       selectedElement: null,
@@ -366,3 +382,14 @@ export const useCaseStore = create<CaseState>((set) => ({
       pendingDependents: [],
     }),
 }));
+
+/**
+ * Whether the open case is the system `before` was the selection of, which has just been saved
+ * for the first time: a file to its name is all that changed.
+ */
+export function isSameSystem(
+  state: Pick<CaseState, 'savedFrom'>,
+  before: CaseSelection | null,
+): boolean {
+  return state.savedFrom !== null && state.savedFrom === before;
+}

@@ -12,7 +12,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 
-import { SAVE_CASE_MUTATION_KEY, usePutSidecar, useSaveCase } from '@/api/queries';
+import { SAVE_CASE_MUTATION_KEY, queryKeys, usePutSidecar, useSaveCase } from '@/api/queries';
 import { parseWorkspacePath } from '@/api/types';
 import { layoutForRenumberedCopy } from '@/components/sld/sidecarCore';
 import { diagramLayoutForSave } from '@/lib/diagramLayout';
@@ -40,6 +40,7 @@ import { describeError } from '@/lib/describeError';
  * and that is what a `.raw` name gets.
  */
 export function useWriteLayoutSidecar(): (caseFilename: string) => void {
+  const queryClient = useQueryClient();
   const { mutate: putSidecar } = usePutSidecar();
   return useCallback(
     (caseFilename: string) => {
@@ -48,13 +49,16 @@ export function useWriteLayoutSidecar(): (caseFilename: string) => void {
       const renumbered = extensionOf(caseFilename).toLowerCase() === '.raw';
       const layout = renumbered ? layoutForRenumberedCopy(drawn) : drawn;
       try {
-        putSidecar({ casePath: parseWorkspacePath(caseFilename), layout });
+        const casePath = parseWorkspacePath(caseFilename);
+        // Known to the page at once: a system saved for the first time is drawn from it.
+        queryClient.setQueryData(queryKeys.sidecar(casePath), layout);
+        putSidecar({ casePath, layout });
       } catch {
         // Only a file name with traversal segments fails to parse, which the server has
         // already refused, so the case file itself was not written either.
       }
     },
-    [putSidecar],
+    [putSidecar, queryClient],
   );
 }
 

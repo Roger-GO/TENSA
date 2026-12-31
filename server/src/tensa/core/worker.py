@@ -735,10 +735,14 @@ def _handle_create_blank(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    from tensa.core.first_save import named_after, open_what_was_saved
     from tensa.core.layout import carry_layout_sidecar
     from tensa.engines.file_numbers import numbered_for_files
 
-    path = wrapper.save_case(args["format"], args["filename"])
+    # Set for a save the user asked for; a file written for an export is no one's case.
+    keep = bool(args.get("open_first", False))
+    with named_after(wrapper, args["filename"]) if keep else contextlib.nullcontext():
+        path = wrapper.save_case(args["format"], args["filename"])
     # A case saved under a new name opens with the diagram the open one has.
     # (A client that shows the diagram writes its current layout afterwards;
     # this is what a save through the API alone gets.) A ``.raw`` or ``.m``
@@ -754,7 +758,8 @@ def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         if any(str(held.handles[bus.key][1]) != str(bus.number) for bus in written):
             source = None
     carry_layout_sidecar(source, path, renumbered=renumbered)
-    return {"path": str(path), "notes": wrapper.save_notes}
+    opened = keep and open_what_was_saved(wrapper, path, args["format"])
+    return {"path": str(path), "notes": wrapper.save_notes, "opened": opened}
 
 
 def _handle_fill_values(wrapper: Wrapper, args: dict[str, Any]) -> Any:

@@ -168,6 +168,16 @@ class SaveCaseResponse(BaseModel):
             "(TGOV1N as TGOV1). Empty when the file holds all of it."
         ),
     )
+    opened: bool = Field(
+        default=False,
+        description=(
+            "Whether the file is the open case from now on: true for the first save of a "
+            "system that was built from scratch, in a format that holds all of it (``tensa``, "
+            "or ``xlsx`` and ``json`` when nothing was left out). A reload then goes back to "
+            "the file and its edits are no longer undone. False when the file is a copy "
+            "beside the open case."
+        ),
+    )
     job_id: str | None = Field(
         default=None,
         description=(

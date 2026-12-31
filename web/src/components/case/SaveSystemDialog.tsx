@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSaveCase } from '@/api/queries';
+import { parseWorkspacePath } from '@/api/types';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { draftCaseKey, draftKeyOfPath, useDraftsStore } from '@/store/drafts';
@@ -22,11 +23,13 @@ import { useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
 import {
   NAME_OF_A_NEW_SYSTEM,
+  NOW_THE_OPEN_CASE,
   OPEN_THE_COPY,
   SAVED_COPY_TOAST_ID,
   openCasePath,
   stillEditing,
   suggestedCopyName,
+  whatSavingDoes,
 } from '@/lib/savedCopy';
 import { saveInPlaceTarget } from '@/lib/saveInPlace';
 import { toast } from '@/lib/toast';
@@ -43,7 +46,9 @@ import { useWriteLayoutSidecar } from '@/lib/useSaveOpenCase';
  * the Workspace menu keeps one for its menu item, the palette command and
  * Ctrl/Cmd+S.
  *
- * A copy is what it writes: the session goes on with the case it had open, which
+ * The first save of a system built here gives it its file: the server says so (`opened`),
+ * and the page goes on with that file as its open case. Any other save is a copy:
+ * the session goes on with the case it had open, which
  * a user who expects Save as to move them to the new file cannot tell from the
  * diagram. So a save says which file is still being edited, in a notice with a
  * button that opens the copy, and the Project tab keeps saying it under the
@@ -227,7 +232,13 @@ export function SaveSystemDialog({
           // Which file is being edited now is said whether or not the modal is
           // still open. A save over the open file itself made no copy.
           const openPath = openCasePath(useCaseStore.getState().selection);
-          if (openPath !== resp.filename) {
+          if (resp.opened === true) {
+            // The layout and the drafts are with the file by now (above).
+            useCaseStore.getState().openSavedFile(parseWorkspacePath(resp.filename));
+            toast.success(`Saved as ${baseName(resp.filename)}`, {
+              description: NOW_THE_OPEN_CASE,
+            });
+          } else if (openPath !== resp.filename) {
             const copy = resp.filename;
             useCaseStore.getState().setSavedCopy(copy);
             toast.success(`Saved as ${baseName(copy)}`, {
@@ -289,12 +300,9 @@ export function SaveSystemDialog({
         >
           <DialogTitle>Save system as</DialogTitle>
           <DialogDescription className="mt-2">
-            Writes a copy of the system as it is now to the workspace, as a new file you can open
-            later. The case file you opened is not changed, and it stays the one you are editing:
-            open the copy from the Project tab to go on there. The diagram&apos;s layout (where
-            everything is placed) is written with the copy as
-            <code> &lt;filename&gt;.layout.json</code>; the layout of the case you have open saves
-            by itself as you move things.
+            {whatSavingDoes(selection)} The diagram&apos;s layout (where everything is placed) is
+            written beside it as <code>&lt;filename&gt;.layout.json</code>; the layout of the case
+            you have open saves by itself as you move things.
           </DialogDescription>
           {whySaveAsks !== null ? (
             <p

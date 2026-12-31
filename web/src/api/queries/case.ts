@@ -179,8 +179,12 @@ export function useSaveCase(): UseMutationResult<SaveCaseResponse, Error, SaveCa
     onMutate: () => ({ jobId: registerJob('case-save') }),
     onSuccess: (data, { sessionId, body }, ctx) => {
       const journal = useEditJournalStore.getState();
-      if (body.filename === useCaseStore.getState().selection?.primaryPath) {
-        journal.markSavedInPlace();
+      const opened = data.opened === true;
+      if (opened || body.filename === useCaseStore.getState().selection?.primaryPath) {
+        // The dialog that saved it puts the file in the place of the system that had none,
+        // after the layout and the drafts are with it (`SaveSystemDialog`).
+        if (opened) journal.markOpenedAsSaved();
+        else journal.markSavedInPlace();
         // Until this read is back the cached `undo` and `redo` name edits the
         // substrate no longer holds, and Undo and Redo wait for it.
         void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
