@@ -94,7 +94,8 @@ def _sienna(document: CaseDocument, folder: Path) -> Any:
     from tensa.engines.sienna.state import SiennaState
 
     state = SiennaState(workspace=str(folder), session_id=f"l{id(document)}", owner_pid=None)
-    state.load_document(document, "drop")
+    state.load_document(document)
+    assert not state.left_out
     assert state.run_pflow().converged
     return state
 
@@ -113,8 +114,7 @@ def run(
         answer = state.run_tds(t_end=t_end, step=STEP, disturbances=told, load_model=load_model)
     else:
         state = _sienna(document, folder)
-        for event in told:
-            state.add_neutral_disturbance(event)
+        state.go_through(told)
         asked = {} if load_model is None else {"load_model": load_model}
         answer = state.run_tds(tf=t_end, h=STEP, **asked)
     assert answer["converged"], answer["message"]

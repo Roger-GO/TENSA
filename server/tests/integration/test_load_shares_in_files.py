@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -50,18 +49,20 @@ def _case() -> CaseDocument:
 def _by_engine(engine: str) -> Callable[[CaseDocument, Path], list[str]]:
     def write(document: CaseDocument, path: Path) -> list[str]:
         runtime = RUNTIMES[engine]()
-        state = runtime.make_state(str(path.parent), "files", None)
-        given = document.model_dump(mode="json", by_alias=True)
-        asked: dict[str, Any] = {"path": str(path)}
-        said: dict[str, Any] = {}
-        if engine == "sienna":
-            asked["document"] = given
-        else:
-            said = runtime.dispatch(state, "load_exchange", {"document": given}, None, None, None) or {}
-        answer = runtime.dispatch(state, "export_case", asked, None, None, None)
+        state = runtime.make_state(None, None, None)
+        given = {"document": document.model_dump(mode="json", by_alias=True)}
+        said = runtime.dispatch(state, "load_exchange", given, None, None, None) or {}
+        answer = runtime.dispatch(state, "export_case", {"path": str(path)}, None, None, None)
         return [*said.get("notes", []), *answer["notes"]]
 
     return write
+
+
+def _sienna(document: CaseDocument, path: Path) -> list[str]:
+    from tensa.engines.sienna.state import SiennaState
+
+    state = SiennaState(workspace=str(path.parent), session_id="files", owner_pid=None)
+    return state.write_system(document, path)
 
 
 def _andes(document: CaseDocument, path: Path) -> list[str]:
@@ -94,7 +95,7 @@ _FILES: dict[str, tuple[str, Callable[[CaseDocument, Path], list[str]], bool]] =
     "tensa-case": ("case.tensa.json", _document, True),
     "xlsx": ("case.xlsx", _andes, True),
     "andes-json": ("case.json", _andes, True),
-    "sienna": ("case.json", _by_engine("sienna"), True),
+    "sienna": ("case.json", _sienna, True),
     "psse": ("case.raw", _psse, False),
     "veragrid": ("case.veragrid", _by_engine("veragrid"), False),
     "pandapower": ("case.json", _by_engine("pandapower"), False),
