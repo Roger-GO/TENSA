@@ -782,31 +782,49 @@ the powers they are set to, too. The case's own values are kept the first time a
 asked for.
 """
 function _start_from_the_case!(s::Session)
-    first_time = isempty(s.start_voltages)
+    isempty(s.start_voltages) || return _put_case_values!(s, s.sys)
     for b in PSY.get_components(PSY.ACBus, s.sys)
-        number = PSY.get_number(b)
-        if first_time
-            s.start_voltages[number] = (PSY.get_magnitude(b), PSY.get_angle(b))
-        else
-            magnitude, angle = s.start_voltages[number]
-            PSY.set_magnitude!(b, magnitude)
-            PSY.set_angle!(b, angle)
-        end
+        s.start_voltages[PSY.get_number(b)] = (PSY.get_magnitude(b), PSY.get_angle(b))
     end
     PSY.with_units_base(s.sys, PSY.UnitSystem.SYSTEM_BASE) do
         for c in PSY.get_components(PSY.StaticInjection, s.sys)
             _is_generator(c) || continue
-            name = PSY.get_name(c)
-            if first_time
-                s.start_powers[name] = (_active_power(c), PSY.get_reactive_power(c))
-            else
-                p, q = s.start_powers[name]
-                c isa PSY.SynchronousCondenser || PSY.set_active_power!(c, p)
-                PSY.set_reactive_power!(c, q)
-            end
+            s.start_powers[PSY.get_name(c)] = (_active_power(c), PSY.get_reactive_power(c))
         end
     end
     return nothing
+end
+
+# Give `sys`, the session's System or a copy of it, the voltages and powers that were kept.
+function _put_case_values!(s::Session, sys)
+    for b in PSY.get_components(PSY.ACBus, sys)
+        magnitude, angle = s.start_voltages[PSY.get_number(b)]
+        PSY.set_magnitude!(b, magnitude)
+        PSY.set_angle!(b, angle)
+    end
+    PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
+        for c in PSY.get_components(PSY.StaticInjection, sys)
+            _is_generator(c) || continue
+            p, q = s.start_powers[PSY.get_name(c)]
+            c isa PSY.SynchronousCondenser || PSY.set_active_power!(c, p)
+            PSY.set_reactive_power!(c, q)
+        end
+    end
+    return nothing
+end
+
+"""
+    _case_copy(s) -> System
+
+A copy of the session's System with the voltages and powers of the case, for an operation that
+starts from the case and not from a power flow: what it answers is the same whether one ran before
+it or not.
+"""
+function _case_copy(s::Session)
+    sys = deepcopy(s.sys)
+    # Nothing is kept before the first power flow, and the System is the case as it was read.
+    isempty(s.start_voltages) || _put_case_values!(s, sys)
+    return sys
 end
 
 """
