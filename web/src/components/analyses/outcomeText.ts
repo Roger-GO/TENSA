@@ -25,14 +25,24 @@ export function whyItEnded(outcome: AnalysisOutcome): string | null {
   return outcome.ran && endOf(outcome) !== 'done' ? (outcome.notes[0] ?? null) : null;
 }
 
-/** Why an engine has no answer. */
-export function reasonOf(outcome: AnalysisOutcome, analysis: AnalysisReadiness | null): string {
+/** Why an engine has no answer, and what can be done about it where the page knows of a way. */
+export function reasonOf(
+  outcome: AnalysisOutcome,
+  analysis: AnalysisReadiness | null,
+): { text: string; after: string } {
   const engine = engineLabel(outcome.engine);
   const models = unsupportedModels(outcome.problem, engine);
   if (models !== null) {
-    return `${models}. Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`;
+    return {
+      text: `${models}.`,
+      after: `Tick "Leave out models ${engine} lacks" in the ${engine} options of the Analysis tab to run without them, or run the analysis on another engine.`,
+    };
   }
-  return outcome.problem === null
-    ? `${engine} did not return a result.`
-    : inFormWords(outcome.problem.detail, analysis);
+  return {
+    text:
+      outcome.problem === null
+        ? `${engine} did not return a result.`
+        : inFormWords(outcome.problem.detail, analysis),
+    after: '',
+  };
 }

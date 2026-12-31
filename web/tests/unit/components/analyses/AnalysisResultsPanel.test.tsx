@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisOutcome, RunAnalysisRequest } from '@/api/analysisTypes';
 import type { DocumentComparison } from '@/api/analysisTypes';
@@ -386,6 +387,23 @@ describe('AnalysisResultsPanel', () => {
     expect(failure).toHaveTextContent('EXDC2 at buses 1, 2; IEESGO at bus 3');
     expect(failure).toHaveTextContent('"Leave out models Sienna lacks"');
     expect(failure).not.toHaveTextContent('on_unsupported');
+  });
+
+  it('says a long reason of one engine of several in a sentence, with the rest behind More', async () => {
+    const values = Array.from({ length: 9 }, (_, at) => `REPCA1 K${at} = 1 (it takes 0)`);
+    const problem = {
+      detail: `Wind (gen:5-1) has values VeraGrid does not take: ${values.join(', ')}`,
+      category: 'CaseLoadError',
+    };
+    seed(runWith([outcome('andes'), outcome('veragrid', { ran: false, document: null, problem })]));
+    render(<AnalysisResultsPanel />);
+    const failures = screen.getByTestId('analysis-failures');
+    expect(failures.querySelector('p')!.textContent).toBe(
+      'VeraGrid failed: Wind (gen:5-1) has values VeraGrid does not take.',
+    );
+    expect(screen.queryByText(values[8]!)).toBeNull();
+    await userEvent.click(within(failures).getByRole('button', { name: 'More about VeraGrid' }));
+    expect(screen.getByText(values[8]!)).toBeInTheDocument();
   });
 
   it('says what a unit lacks beside its models, and does not call them models Sienna lacks', () => {

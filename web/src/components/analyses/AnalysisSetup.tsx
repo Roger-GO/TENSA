@@ -35,12 +35,15 @@ import {
   readOptions,
   asFilled,
   startingEngines,
+  unmetNeeds,
+  withoutWaiting,
   withTypical,
   type OptionDrafts,
 } from './options';
 import { RunFooter } from './RunFooter';
 import { RunFooterContext } from './runFooterContext';
 import { RunStatus } from './RunStatus';
+import { ShortText } from './ShortText';
 import { neutralDisturbances } from './studyDisturbances';
 import { inFormWords } from './wording';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
@@ -54,6 +57,7 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   const sessionEngine = useSessionStore((s) => s.engine);
   const engineList = useSessionStore((s) => s.engines);
   const remembered = useAnalysesStore((s) => s.engines[routine]);
+  const carried = useAnalysesStore((s) => s.carried.includes(routine));
   const setEngines = useAnalysesStore((s) => s.setEngines);
   const answered = useAnalysesStore((s) => s.answered.engines);
   const slow = useMemo(
@@ -61,9 +65,18 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
       (engineList?.engines ?? []).filter((entry) => entry.slow_start).map((entry) => entry.name),
     [engineList],
   );
+  const waiting = useMemo(() => unmetNeeds(analysis), [analysis]);
   const chosen = useMemo(
-    () => startingEngines(analysis.engines, remembered, sessionEngine, answered, slow),
-    [analysis.engines, remembered, sessionEngine, answered, slow],
+    () =>
+      startingEngines(
+        analysis.engines,
+        carried ? withoutWaiting(remembered, waiting) : remembered,
+        sessionEngine,
+        answered,
+        slow,
+        waiting,
+      ),
+    [analysis.engines, remembered, carried, sessionEngine, answered, slow, waiting],
   );
   const live = runsLive(
     routine,
@@ -106,6 +119,7 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
             engines={analysis.engines}
             chosen={chosen}
             sessionEngine={sessionEngine}
+            waiting={waiting}
             onChange={(engines) => setEngines(routine, engines)}
           />
         </div>
@@ -165,8 +179,11 @@ function MissingSentences({ analysis }: { analysis: AnalysisReadiness }) {
       <ul className="flex flex-col gap-1">
         {analysis.missing.map((entry) => (
           <li key={entry.id}>
-            <span className="text-foreground">{needLabel(entry.need)}: </span>
-            <span className="text-muted-foreground">{entry.detail}</span>
+            <ShortText
+              className="text-muted-foreground"
+              lead={<span className="text-foreground">{needLabel(entry.need)}: </span>}
+              text={entry.detail}
+            />
           </li>
         ))}
       </ul>

@@ -25,6 +25,7 @@ import { endOf, reasonOf, whyItEnded } from './outcomeText';
 import { ResultsTables } from './ResultsTables';
 import { noSolutionLines, solvedOutcomes } from './noSolution';
 import { RESULTS_VIEW } from './plotStyle';
+import { ShortText } from './ShortText';
 import { ResultsTds } from './ResultsTds';
 import { StudyDifferences } from './StudyDifferences';
 import { StudyResults } from './StudyResults';
@@ -89,13 +90,13 @@ function OutcomeBody({
   return (
     <div className="flex flex-col gap-3">
       {alone && ended !== null ? (
-        <p
+        <div
           role="alert"
           data-testid={`analysis-ended-${outcome.engine}`}
           className="text-danger text-xs"
         >
-          {inFormWords(ended, analysis)}
-        </p>
+          <ShortText text={inFormWords(ended, analysis)} />
+        </div>
       ) : null}
       {!outcome.ran || outcome.problem !== null ? (
         <div
@@ -103,7 +104,7 @@ function OutcomeBody({
           data-testid={`analysis-failure-${outcome.engine}`}
           className="text-danger flex flex-col gap-1 text-xs"
         >
-          <p>{reasonOf(outcome, analysis)}</p>
+          <ShortText {...reasonOf(outcome, analysis)} />
           {command !== null ? (
             <code className="text-foreground bg-muted w-fit rounded px-1 py-0.5">{command}</code>
           ) : null}
@@ -168,16 +169,19 @@ function EngineResults({ routine, run }: { routine: AnalysisRoutine; run: Analys
           ))}
           {failed.map((outcome) => (
             <li key={outcome.engine}>
-              {engineLabel(outcome.engine)}{' '}
-              {endOf(outcome) === 'stopped'
-                ? 'stopped'
-                : outcome.ran
-                  ? 'did not get through'
-                  : 'failed'}
-              :{' '}
-              {outcome.ran && outcome.problem === null
-                ? inFormWords(whyItEnded(outcome) ?? '', run.analysis)
-                : reasonOf(outcome, run.analysis)}
+              <ShortText
+                lead={`${engineLabel(outcome.engine)} ${
+                  endOf(outcome) === 'stopped'
+                    ? 'stopped'
+                    : outcome.ran
+                      ? 'did not get through'
+                      : 'failed'
+                }: `}
+                {...(outcome.ran && outcome.problem === null
+                  ? { text: inFormWords(whyItEnded(outcome) ?? '', run.analysis) }
+                  : reasonOf(outcome, run.analysis))}
+                moreLabel={`More about ${engineLabel(outcome.engine)}`}
+              />
             </li>
           ))}
         </ul>

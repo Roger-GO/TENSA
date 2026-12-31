@@ -281,8 +281,10 @@ function engineBlocks(
   const study = document?.tables?.study ?? null;
   const notes = [...new Set([...outcome.notes, ...(study?.notes ?? [])])];
   const blocks: ReportBlock[] = [];
-  if (!outcome.ran || outcome.problem !== null) blocks.push(text(reasonOf(outcome, analysis)));
-  else if (document === null) blocks.push(text('This engine returned no results.'));
+  if (!outcome.ran || outcome.problem !== null) {
+    const reason = reasonOf(outcome, analysis);
+    blocks.push(text(`${reason.text} ${reason.after}`.trim()));
+  } else if (document === null) blocks.push(text('This engine returned no results.'));
   else if (study !== null) blocks.push(...studyBlocks(study, analysis));
   else if (routine === 'matrices') blocks.push(...matrixBlocks(document.tables?.matrix));
   else {

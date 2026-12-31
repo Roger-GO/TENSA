@@ -378,7 +378,7 @@ describe('what only some wait for', () => {
 
   it('names the engine that waits when every other one is ready', async () => {
     current = opf([], { conditional: [POWER_FACTOR] });
-    useAnalysesStore.setState({ engines: { opf: ['sienna'] } });
+    useAnalysesStore.getState().setEngines('opf', ['sienna']);
     openPanel();
     expect(await screen.findByRole('heading', { name: 'Sienna still needs' })).toBeInTheDocument();
     expect(screen.getByTestId('analysis-option-opf')).toHaveTextContent('Ready');
@@ -440,11 +440,38 @@ describe('a long account of what is in the way', () => {
         /: Harbour wind \(gen:5-1\) has values VeraGrid does not take\.$/,
       ),
     );
-    const items = within(said).getAllByRole('listitem', { hidden: true });
+    await userEvent.click(within(said).getByRole('button', { name: /^More about/ }));
+    const items = screen
+      .getAllByRole('listitem')
+      .filter((item) => /^REPCA1/.test(item.textContent));
     expect(items.map((item) => item.textContent)).toEqual([
       ...listed,
       'REPCA1 Fflag = 1 by default (it takes 0)',
     ]);
+  });
+});
+
+describe('an engine that waits for something the case lacks', () => {
+  const lacks = { ...POWER_FACTOR, detail: 'The cost of Generator 1 is not convex.' };
+  const leftOut = () => screen.queryByTestId('analysis-engine-left-out-sienna');
+  const box = (engine: string) => screen.findByTestId(`analysis-engine-${engine}`);
+
+  it('is not ticked by itself, and one line says why', async () => {
+    current = opf([], { conditional: [lacks] });
+    // The choice was made on a case that had all of it.
+    act(() => {
+      useAnalysesStore.getState().setEngines('opf', ['pandapower', 'sienna']);
+      useAnalysesStore.getState().clear();
+    });
+    openPanel();
+    expect(await box('pandapower')).toBeChecked();
+    expect(await box('sienna')).not.toBeChecked();
+    expect(leftOut()).toHaveTextContent(`Left out: ${lacks.detail}`);
+    // Ticked on this case it stays, and its form takes what it needs.
+    await userEvent.click(await box('sienna'));
+    expect(await box('sienna')).toBeChecked();
+    expect(leftOut()).toBeNull();
+    expect(await screen.findByText('Sienna still needs')).toBeInTheDocument();
   });
 });
 
