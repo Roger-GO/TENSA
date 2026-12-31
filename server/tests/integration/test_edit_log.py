@@ -27,6 +27,7 @@ from tensa.core.errors import (
     SetupFailedError,
 )
 from tensa.core.wrapper import Wrapper
+from tensa.engines.andes.own_numbers import take_out
 from tensa.engines.andes.references import (
     _NOT_REFERENCES,
     _PAIRED_REFERENCES,
@@ -176,6 +177,9 @@ def test_a_system_with_a_device_removed_solves_like_one_read_without_it(
     solved = []
     for system in (w._ss, want):  # noqa: SLF001
         assert system.setup()
+        if system is want:
+            # TENSA solves with the impedances of the case, and ANDES adds 1e-8 to each.
+            take_out(system)
         system.PFlow.run()
         assert system.PFlow.converged
         system.TDS.config.tf = 1.5

@@ -438,16 +438,30 @@ def _tensa_system(path: Path) -> Any:
     return build_system(held.document, held.handles, str(path.parent)).system
 
 
+def dump_tensa_network(system: Any) -> dict[str, Any]:
+    """:func:`dump_network` of a System TENSA built, once it is set up.
+
+    TENSA takes the 1e-8 ANDES adds to an impedance off the value the System holds, so the
+    impedance of the case is the held one with it.
+    """
+    from tensa.engines.andes.own_numbers import impedances_of_the_equations
+
+    with impedances_of_the_equations(system):
+        return dump_network(system)
+
+
 def cmd_dump(args: argparse.Namespace) -> int:
     import andes
 
     path, _ = _find_case(args.target)
     if path.suffix.lower() in (".m", ".raw"):
         system = _tensa_system(path)
+        dump = dump_tensa_network
     else:
+        dump = dump_network
         system = andes.load(str(path), setup=False, no_output=True, default_config=True)
     system.setup()
-    network = dump_network(system)
+    network = dump(system)
     network["source"] = path.name
     Path(args.output).write_text(json.dumps(network, indent=1) + "\n", encoding="utf-8")
     print(

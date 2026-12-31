@@ -1191,7 +1191,7 @@ def test_the_dump_of_a_matpower_file_holds_the_shifts_tensa_applies(
     phase shift of the file, a ratio of 0 being 1."""
     system = script._tensa_system(_bundled(name))  # noqa: SLF001
     system.setup()
-    held = script.dump_network(system)["branch"]
+    held = script.dump_tensa_network(system)["branch"]
     expected = sorted(
         (round(row[8] or 1.0, 9), round(row[9], 6)) for row in _branch_rows(name)
     )
@@ -1303,7 +1303,7 @@ def _stored_mismatch(script: ModuleType, name: str) -> tuple[np.ndarray, dict[st
     )
     system = script._tensa_system(_bundled(name))  # noqa: SLF001
     system.setup()
-    network = script.dump_network(system)
+    network = script.dump_tensa_network(system)
     for i, idx in enumerate(network["bus_idx"]):
         system.Bus.v.v[i] = stored["bus_voltage"][str(idx)]
         system.Bus.a.v[i] = math.radians(stored["bus_angle"][str(idx)])

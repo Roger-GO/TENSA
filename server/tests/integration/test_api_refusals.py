@@ -99,7 +99,7 @@ def test_a_device_on_nothing_is_refused_and_leaves_the_case_as_it_was(
     base = f"/api/sessions/{session}"
     _refused(
         client.post(f"{base}/elements", json={"model": "PQ", "params": {"bus": 77, "p0": 1, "q0": 0}}),
-        422, "bus of the PQ names 77", "not in the system",
+        422, "PQ.bus: the case has no bus 77", "It has 1, 2,",
     )
     _refused(client.put(f"{base}/elements/PQ/PQ_1", json={"params": {"bus": 77}}), 422, "77")
     _refused(

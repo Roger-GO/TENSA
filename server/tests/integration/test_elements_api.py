@@ -543,7 +543,7 @@ async def test_edit_numeric_param_that_is_no_number_returns_422(
         json={"params": {"r": "abc"}},
     )
     assert resp.status_code == 422, resp.text
-    assert "'r' must be a number" in resp.json()["detail"]
+    assert "Line.r takes a number, not 'abc'" in resp.json()["detail"]
 
 
 # ---- replay buffer + blank-session reload ---------------------------------
