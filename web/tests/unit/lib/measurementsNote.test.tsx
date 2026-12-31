@@ -39,6 +39,7 @@ beforeEach(() => {
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath('small.xlsx'), addfiles: [] },
     selectedElement: { kind: 'bus', idx: '1' },
+    addPanelOpen: true,
   });
   useAnalyzeStore.getState().setSeMeasurementsCount(41);
 });
@@ -46,7 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useSessionStore.setState({ sessionId: null });
-  useCaseStore.setState({ selection: null, selectedElement: null });
+  useCaseStore.setState({ selection: null, selectedElement: null, addPanelOpen: false });
   useAnalyzeStore.getState().clearSeResult();
 });
 
