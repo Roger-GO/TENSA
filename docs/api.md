@@ -122,7 +122,7 @@ These act on the open session itself.
 
 | Route | What it does |
 | --- | --- |
-| `POST .../eig` | Eigenvalue analysis. Needs a converged power flow, and leaves the case needing a reload before a power flow runs again |
+| `POST .../eig` | Eigenvalue analysis around the solved power flow, which an ANDES session solves first if there is none. A Sienna session needs `POST .../pflow` before it |
 | `POST .../cpf`, `POST .../cpf/qv` | Continuation power flow: the nose curve and the QV curve of a bus |
 | `POST .../se/measurements/generate`, `POST .../se` | State estimation from generated measurements |
 | `POST .../sweep` | A parameter sweep over disturbance or simulation values, one time-domain run per value |
@@ -153,7 +153,7 @@ Every error the server raises itself is an RFC 7807 problem document:
 | --- | --- |
 | 400 | A path outside the workspace, an unsafe file name, or a bad `Host` or `Origin` header |
 | 404 | The session or the thing asked for does not exist (a session that was closed or went idle is gone) |
-| 409 | The call is out of order: no case loaded, or the case is `committed` and needs a reload first |
+| 409 | The call is out of order, as with no case loaded, or something else holds the session (`recovery.kind` is then `wait-for-job`) |
 | 413, 415 | A body that is too large, or of the wrong media type |
 | 422 | The request does not match its schema, or ANDES refused it. A JSON body sent without its content type is one |
 | 429 | The session cap is reached. Close a session and try again |
