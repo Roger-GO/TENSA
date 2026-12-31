@@ -108,9 +108,10 @@ test('no connector of IEEE 14 runs through another symbol, drawn straight or at 
     stubs.filter(
       (id) => Math.abs(drawn.edges[id]!.points[0]![0] - drawn.edges[id]!.points[1]![0]) > NEAR,
     );
-  // As the diagram places them, every device stands over its bar, or over a
-  // bar that reaches out under it: each connector drops square.
-  expect(diagonals(asSaved)).toEqual([]);
+  // In the layout the case ships with, every device stands over its bar, or over a
+  // bar that reaches out under it, and its connector drops square: all but the
+  // generator of bus 6, whose bar has no room to reach out beside that of bus 7.
+  expect(diagonals(asSaved)).toEqual(['stub-generator-4']);
 
   // A layout placed by hand: the load of bus 2 beyond the generator beside
   // it and clear past the end of the bar, so that the generator stands
