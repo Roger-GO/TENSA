@@ -185,6 +185,10 @@ describe('the form', () => {
     expect(told).toHaveTextContent('Filled in 4 values. Optimal power flow has all it needs.');
     expect(told).toHaveFocus();
     await waitFor(() => expect(screen.queryByTestId('analysis-missing')).toBeNull());
+    // In the case and not in its file, with the way to put them there.
+    const kept = screen.getByTestId('analysis-filled-kept');
+    expect(kept).toHaveTextContent('in the open case and not yet in ring.xlsx');
+    expect(within(kept).getByRole('button')).toHaveTextContent('Save ring.xlsx');
 
     // Taken back, it is not said any more.
     current = opf([COSTS]);

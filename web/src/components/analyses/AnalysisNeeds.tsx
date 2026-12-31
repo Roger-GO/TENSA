@@ -22,6 +22,9 @@ import { toast } from '@/lib/toast';
 import { UNDO } from '@/lib/undoWording';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { whereEditIsKept } from '@/lib/announceEdit';
+import { useSaveOpenCase } from '@/lib/useSaveOpenCase';
+import { hasEditsNotInFile, useEditJournalStore } from '@/store/editJournal';
+import { __requestPaletteDialog } from '@/lib/commands';
 import { useAnalysesStore } from '@/store/analyses';
 import { NeedTableForm } from './NeedTableForm';
 import { needLabel } from './options';
@@ -190,6 +193,7 @@ export function AnalysisNeeds({
       <p role="status" className="text-foreground empty:hidden">
         {done ?? ''}
       </p>
+      {done !== null ? <WhereTheyAre /> : null}
       {query.isError ? (
         <p role="alert" className="text-danger">
           What the case needs could not be read: {describeError(query.error)}
@@ -289,6 +293,30 @@ export function AnalysisNeeds({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** That the values are not in the file of the case yet, and how to put them there. */
+function WhereTheyAre() {
+  const { target, save } = useSaveOpenCase();
+  const unsaved = useEditJournalStore((s) => s.replaced || hasEditsNotInFile());
+  const file = target.ok ? target.filename : 'a file';
+  if (!unsaved) return null;
+  return (
+    <div data-testid="analysis-filled-kept" className="flex flex-wrap items-center gap-2">
+      <p className="text-muted-foreground">
+        The values are in the open case and not yet in {file}.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="analysis-filled-save"
+        onClick={() => (target.ok ? save() : __requestPaletteDialog('save-system'))}
+      >
+        {target.ok ? `Save ${file}` : 'Save system as…'}
+      </Button>
     </div>
   );
 }
