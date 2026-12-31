@@ -67,7 +67,8 @@ runs on any engine that has it: TENSA translates the case, so there is nothing t
 1b. GET  /sessions/{id}/analyses?routine=opf → that one analysis with every value it waits for. "missing" stops it on every
                                              engine; "conditional" stops only its "engines", or only what "when" says; "assumed" is what
                                              is taken where the case says nothing. Each is {need, id, detail, enough: one|all, values (the
-                                             least number that meets it), engines, when, count, places}, and a place is {key, field, name,
+                                             least number that meets it), engines, when, settled_by (the option of those engines that lets
+                                             them run all the same, sent as true), count, places}, and a place is {key, field, name,
                                              label, unit, sheet, column (of the workbook), why, suggestion: {value, source}|null, now,
                                              choice}. The list without "routine" has "count" and leaves "places" empty. "can_fill" says
                                              whether the next route works on this session. A suggestion is a choice for the user: never

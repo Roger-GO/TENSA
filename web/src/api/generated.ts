@@ -2531,6 +2531,11 @@ export interface components {
              */
             when: string;
             /**
+             * Settled By
+             * @description The option of its engines that lets them run all the same once it is turned on; empty when there is none.
+             */
+            settled_by: string;
+            /**
              * Count
              * @description How many places there are to fill in.
              */

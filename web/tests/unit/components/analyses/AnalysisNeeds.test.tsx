@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { andesClient, ProblemDetailsError } from '@/api/client';
 import type { AnalysisMissing, AnalysisReadiness } from '@/api/analysisTypes';
 import { replayJournal } from '@/api/replayJournal';
@@ -115,6 +115,12 @@ function takeFill(after: AnalysisReadiness, reset = false) {
     return { filled, reset, readiness: readiness(after), job_id: null } as never;
   });
 }
+
+// The form is fetched when it is first needed. Reading its code is no part of what a test waits
+// for, and takes longer than a test waits where the machine is busy.
+beforeAll(async () => {
+  await import('@/components/analyses/AnalysisNeeds');
+});
 
 beforeEach(() => {
   current = opf([COSTS], { conditional: [VOLTAGE, POWER_FACTOR], assumed: [TAKEN] });
@@ -453,7 +459,7 @@ describe('a long account of what is in the way', () => {
 
 describe('an engine that waits for something the case lacks', () => {
   const lacks = { ...POWER_FACTOR, detail: 'The cost of Generator 1 is not convex.' };
-  const leftOut = () => screen.queryByTestId('analysis-engine-left-out-sienna');
+  const leftOut = () => screen.queryByTestId('analysis-engine-waits-sienna');
   const box = (engine: string) => screen.findByTestId(`analysis-engine-${engine}`);
 
   it('is not ticked by itself, and one line says why', async () => {
@@ -466,7 +472,7 @@ describe('an engine that waits for something the case lacks', () => {
     openPanel();
     expect(await box('pandapower')).toBeChecked();
     expect(await box('sienna')).not.toBeChecked();
-    expect(leftOut()).toHaveTextContent(`Left out: ${lacks.detail}`);
+    expect(leftOut()).toHaveTextContent(`Not chosen: ${lacks.detail}`);
     // Ticked on this case it stays, and its form takes what it needs.
     await userEvent.click(await box('sienna'));
     expect(await box('sienna')).toBeChecked();

@@ -3,7 +3,7 @@
  * for TDS streaming:
  *
  *   load IEEE 14 → switch to DisturbancePanel → add a fault → switch to
- *   TdsConfigPanel → set tf=2 + vars=[bus_v, gen_state] → click Run TDS →
+ *   TdsConfigPanel → set tf=2 + vars=[bus_v, gen_state] → click Run time domain →
  *   watch frames stream into the plot → click abort mid-run → verify
  *   aborted state.
  *
@@ -57,7 +57,7 @@ test.fixme('flagship: load IEEE 14 → fault at t=1 → run TDS → abort mid-ru
   await tfField.fill('2');
   await page.getByTestId('tds-config-var-gen_state').check();
 
-  // Click Run TDS.
+  // Click Run time domain.
   await page.getByTestId('run-tds-button').click();
 
   // App auto-switches to the Plot panel when the run starts.

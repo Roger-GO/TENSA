@@ -600,7 +600,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
           className,
         )}
       >
-        Run EIG to see eigenvalues.
+        No eigenvalues yet: run the analysis to see them.
       </div>
     );
   }

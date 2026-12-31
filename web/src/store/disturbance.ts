@@ -48,7 +48,7 @@
  *   posts them again with the rest.
  *
  * NO commit happens in this slice. Unit 7 wires the actual
- * ``POST /sessions/{id}/disturbances`` call when "Run TDS" fires; this
+ * ``POST /sessions/{id}/disturbances`` call when "Run time domain" fires; this
  * slice exposes ``markCommitted`` so Unit 7 can report success back.
  *
  * Sorting + ties: the timeline + the panel list both display

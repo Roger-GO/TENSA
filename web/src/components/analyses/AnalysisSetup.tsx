@@ -19,9 +19,11 @@ import { cn } from '@/lib/cn';
 import { useElementsByKey } from '@/lib/useElementsByKey';
 import { useChosenEngines } from '@/lib/chosenEngines';
 import { useRunUnderWay } from '@/lib/runUnderWay';
+import { RUNNING } from '@/lib/runWords';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import type { RunRoutine } from '@/lib/useRunReadiness';
 import { engineLabel } from '@/lib/engines';
+import { CHOICE_FIRST, settledNeeds, useWaitsForChoice } from '@/lib/leaveOutUnsupported';
 import { unmetNeeds } from '@/lib/startingEngines';
 import { EMPTY_FORM, useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
@@ -44,6 +46,7 @@ import {
 import { RunFooter } from './RunFooter';
 import { RunFooterContext } from './runFooterContext';
 import { RunStatus } from './RunStatus';
+import { SettledNeeds } from './SettledNeeds';
 import { ShortText } from './ShortText';
 import { neutralDisturbances } from './studyDisturbances';
 import { inFormWords } from './wording';
@@ -78,8 +81,8 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
   useStartEngines(running || analysis.missing.length > 0 || cold.length === 0 ? null : cold);
 
   const [foot, setFoot] = useState<HTMLElement | null>(null);
-  const needs = [analysis.missing, analysis.conditional, analysis.assumed].some(
-    (entries) => entries.length > 0,
+  const needs = [analysis.missing, analysis.conditional, analysis.assumed].some((entries) =>
+    entries.some((need) => need.settled_by === ''),
   );
 
   return (
@@ -103,6 +106,7 @@ export function AnalysisSetup({ analysis }: { analysis: AnalysisReadiness }) {
         </div>
         {/* Under the engines: what one still needs comes and goes with its box, and over the
             list it would move the next box out from under the pointer. */}
+        <SettledNeeds analysis={analysis} engines={chosen} />
         <LazyMount when={needs} fallback={<MissingSentences analysis={analysis} />}>
           <AnalysisNeeds
             routine={routine}
@@ -176,11 +180,18 @@ function GenericSetup({
 
   const chosenEngines = analysis.engines.filter((entry) => engines.includes(entry.engine));
   const own = chosenEngines
-    .filter((entry) => entry.options.length > 0)
     .map((entry) => {
       const drafts = form.engineOptions[entry.engine] ?? NO_DRAFTS;
       return { ...entry, options: asFilled(entry.options, drafts), drafts };
-    });
+    })
+    .filter((entry) => entry.options.length > 0);
+  // An option that settles what the engine lacks is asked beside that (`SettledNeeds`).
+  const ownShown = own
+    .map((entry) => {
+      const asked = new Set(settledNeeds(analysis, entry.engine).map((need) => need.settled_by));
+      return { ...entry, options: entry.options.filter((option) => !asked.has(option.name)) };
+    })
+    .filter((entry) => entry.options.length > 0);
   const options = asFilled(analysis.options, form.options);
   const read = readOptions(options, form.options);
   Object.assign(
@@ -219,13 +230,16 @@ function GenericSetup({
   const usualCount = usualOwn.reduce((sum, entry) => sum + entry.filled, usual.filled);
   const running = activity?.state === 'running';
   const underWay = useRunUnderWay();
+  const waitsForChoice = useWaitsForChoice(routine);
   const held = !analysis.ready
     ? 'Fill in what the case still needs first.'
     : engines.length === 0
       ? analysis.engines.some((entry) => entry.available)
         ? 'Choose an engine to run it on.'
         : 'None of its engines can run it here.'
-      : underWay;
+      : waitsForChoice
+        ? CHOICE_FIRST
+        : underWay;
 
   const onRun = () => {
     setTried(true);
@@ -316,7 +330,7 @@ function GenericSetup({
           </select>
         </Field>
       ) : null}
-      {own.map((entry) => (
+      {ownShown.map((entry) => (
         <fieldset
           key={entry.engine}
           data-testid={`analysis-engine-options-${entry.engine}`}
@@ -406,7 +420,7 @@ function GenericSetup({
           aria-describedby={held === null ? undefined : `${loadModelId}-held`}
           onClick={onRun}
         >
-          {running ? 'Running…' : `Run ${midSentence(analysis.label)}`}
+          {running ? RUNNING : `Run ${midSentence(analysis.label)}`}
         </Button>
         {held !== null ? (
           <p id={`${loadModelId}-held`} className="text-muted-foreground text-xs">

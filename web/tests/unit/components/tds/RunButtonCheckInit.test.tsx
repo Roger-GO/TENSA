@@ -168,7 +168,7 @@ describe('Check initialisation against the substrate', () => {
     await waitFor(() => expect(useCaseStore.getState().topology?.state).toBe('committed'));
     expect(screen.getByTestId('edit-probe')).toHaveTextContent('open');
     expect(screen.getByTestId('tds-init-session-note')).toHaveTextContent(
-      'Run TDS initialises afresh and starts at 0 s.',
+      'The next run initialises afresh and starts at 0 s.',
     );
 
     await userEvent.click(screen.getByTestId('tds-init-close'));

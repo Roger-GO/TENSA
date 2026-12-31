@@ -6,6 +6,7 @@ import { useAnalysesStore } from '@/store/analyses';
 import { useAnalyzeStore } from '@/store/analyze';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
+import { useLayoutStore } from '@/store/layout';
 import { useRunsStore } from '@/store/runs';
 
 const outcome = (engine: string, over: object) =>
@@ -109,6 +110,23 @@ describe('shareAnswers', () => {
       converged: false,
       endMessage: 'The machines fell out of step.',
     });
+  });
+
+  it('opens the plot on a time-domain study', () => {
+    useLayoutStore.getState().showResultsTab('pf');
+    answer('tds', [outcome('andes', { document: series('andes') }), outcome('veragrid', {})]);
+    shareAnswers();
+    expect(useLayoutStore.getState().activeResultsTab).toBe('plot');
+  });
+
+  it('opens the reasons once where no engine has an answer', () => {
+    useLayoutStore.getState().showResultsTab('pf');
+    answer('eig', [outcome('andes', { ran: false }), outcome('veragrid', { ran: false })]);
+    shareAnswers();
+    expect(useLayoutStore.getState().activeResultsTab).toBe('engines');
+    useLayoutStore.getState().showResultsTab('pf');
+    shareAnswers();
+    expect(useLayoutStore.getState().activeResultsTab).toBe('pf');
   });
 
   it('leaves the answers of a run on another case where they are', () => {

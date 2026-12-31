@@ -455,7 +455,7 @@ describe('store cascade — session clear', () => {
       expect(activeRunId).toBeNull();
     });
 
-    it('leave Run PF free on the recovered session', () => {
+    it('leave Run power flow free on the recovered session', () => {
       useAnalyzeStore.getState().clearEigResult();
       useRunsStore.getState().markRunDone('run-1', 1, true);
       useSessionStore.getState().resetSession();

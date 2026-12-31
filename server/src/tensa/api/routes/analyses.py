@@ -237,6 +237,7 @@ def missing_out(row: Missing, engines: tuple[str, ...], *, places: bool) -> Anal
         values=row.values,
         engines=[engine for engine in engines if engine in row.engines],
         when=row.when,
+        settled_by=row.settled_by,
         count=len(row.places),
         places=[_place_out(place) for place in row.places] if places else [],
     )

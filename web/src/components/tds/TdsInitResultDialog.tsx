@@ -60,9 +60,9 @@ function verdictLines(result: TdsInitResult, residualRows: number): string[] {
   return lines;
 }
 
-/** What the next Run TDS does after this check. */
+/** What the next run does after this check. */
 function nextRunNote(result: TdsInitResult): string {
-  const base = 'Run TDS initialises afresh and starts at 0 s.';
+  const base = 'The next run initialises afresh and starts at 0 s.';
   return result.test_ok === false
     ? `${base} Since the check failed, that run is reported as not converged.`
     : base;

@@ -4,7 +4,7 @@
  * What is pinned: what a field commits to the options store (and what it does
  * not, when the text is not a valid value), that the form follows the store when
  * something else changes it (a retry on the non-convergence banner, a case change),
- * and that its Run PF button sends the options the form holds.
+ * and that its Run power flow button sends the options the form holds.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
@@ -558,15 +558,15 @@ describe('<PflowOptionsForm /> a case that sets the switches itself', () => {
     expect(usePflowOptionsStore.getState().options.enforceQLimits).toBeNull();
   });
 
-  it("tells that a time-domain run that solves the power flow itself keeps the case's own settings", () => {
+  it('tells that the settings are also those of the power flow another analysis starts from', () => {
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     expect(screen.getByTestId('pflow-options-form')).toHaveTextContent(
-      /run PF first.*uses the case's own settings/i,
+      'also the one another analysis starts from',
     );
   });
 });
 
-describe('<PflowOptionsForm /> Run PF', () => {
+describe('<PflowOptionsForm /> Run power flow', () => {
   it('is disabled with the reason while no case is open', () => {
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     expect(screen.getByTestId('pflow-options-run')).toBeDisabled();
@@ -729,6 +729,6 @@ describe('<PflowOptionsForm /> Run PF', () => {
     usePflowStore.setState({ isRunning: true });
     render(<PflowOptionsForm />, { wrapper: Wrapper });
     expect(screen.getByTestId('pflow-options-run')).toBeDisabled();
-    expect(screen.getByTestId('pflow-options-run')).toHaveTextContent('Running PF…');
+    expect(screen.getByTestId('pflow-options-run')).toHaveTextContent('Running…');
   });
 });

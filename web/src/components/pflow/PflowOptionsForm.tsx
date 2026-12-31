@@ -6,6 +6,7 @@ import { RunReadinessNote } from '@/components/analyze/RunReadinessNote';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
 import { useSessionStore } from '@/store/session';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { useRunReadiness } from '@/lib/useRunReadiness';
 import { usePflowRunAction } from '@/lib/usePflowRunAction';
 import { useRunEngine } from '@/lib/chosenEngines';
@@ -375,7 +376,7 @@ export function PflowOptionsForm({ className, runButton = true }: PflowOptionsFo
               data-testid="pflow-options-run"
               aria-describedby={readiness.disabledReason ? 'pflow-options-run-hint' : undefined}
             >
-              {isRunning ? 'Running PF…' : 'Run PF'}
+              {isRunning ? RUNNING : RUN_WORDS.pflow}
             </Button>
           </div>
           <RunReadinessNote routine="pflow" testId="pflow-options-run" />

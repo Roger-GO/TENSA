@@ -44,7 +44,10 @@ function fallbackProblem(status: number): { title: string; detail: string | null
     };
   }
   if (status === 409) {
-    return { title: 'EIG has not been run', detail: 'Run EIG, then export the state matrix.' };
+    return {
+      title: 'There are no eigenvalues yet',
+      detail: 'Run the eigenvalue analysis, then export the state matrix.',
+    };
   }
   return { title: `HTTP ${status}`, detail: null };
 }

@@ -247,7 +247,7 @@ test('the figure is the diagram as it is drawn, and each file is what it says', 
     );
   }
   await expect(page.getByTestId('sld-figure-no-pflow')).toContainText(
-    'come from a power flow, and none has run yet. Close this, press Run PF',
+    'come from a power flow, and none has run yet. Close this, press Run power flow',
   );
   expect(plain.texts.some((text) => / (pu|MW|MVAr)$/.test(text))).toBe(false);
   // Nothing is picked, so there is no part to make a figure of, and it says how to pick one.

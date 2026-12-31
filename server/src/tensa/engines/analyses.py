@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.lacking import lacking_in
+from tensa.engines.lacking import LEAVE_OUT
 from tensa.engines.language.workbook import AnalysisReadiness
 from tensa.engines.matrix_answer import KINDS, check_kind, kinds_of
 from tensa.engines.needs import Missing, met, needs_of, view_of
@@ -27,7 +27,6 @@ from tensa.engines.routines import (
     cost_pieces_option,
     kinds_text,
 )
-from tensa.engines.sienna.dyr_models import lacking_models, unfinished_units
 
 
 @dataclass(frozen=True)
@@ -189,20 +188,6 @@ ANALYSES: tuple[Analysis, ...] = _BUILT_IN + tuple(
 )
 
 #: What only one engine can be asked, beside the options every engine of a routine takes.
-def _models_sienna_lacks(document: CaseDocument) -> str:
-    unfinished = unfinished_units(document)
-    told = {key for one in unfinished for key, _ in one.models}
-    named = lacking_models(record.model for record in document.dynamics if record.key not in told)
-    said = [f"Sienna does not have {', '.join(named)}, which this case has"] if named else []
-    said += [one.said for one in unfinished]
-    return f"{'. '.join(said)}." if said else ""
-
-
-def _models_andes_lacks(document: CaseDocument) -> str:
-    named = sorted({row["model"] for row in lacking_in("andes", document)})
-    return f"ANDES does not have {', '.join(named)}, which this case has." if named else ""
-
-
 ENGINE_OPTIONS: dict[tuple[str, str], tuple[Option, ...]] = {
     (engine, "pflow"): (
         Option("method", "Solution method", "choice", default=methods[0], choices=methods),
@@ -268,17 +253,14 @@ ENGINE_OPTIONS.update(
     {
         (engine, routine): (
             Option(
-                "leave_out_unsupported",
+                LEAVE_OUT,
                 f"Leave out models {ENGINE_LABELS[engine]} lacks",
                 "flag",
                 default=False,
-                help=f"Off, a case with a dynamic model {ENGINE_LABELS[engine]} cannot simulate is "
-                     "refused by name. On, a generator left without any gives in the run the power "
-                     "it starts from.",
-                case_help=told_of,
+                help="A generator left without a model gives in the run the power it starts from.",
             ),
         )
-        for engine, told_of in (("andes", _models_andes_lacks), ("sienna", _models_sienna_lacks))
+        for engine in ("andes", "sienna")
         for routine in ("eig", "tds")
     }
 )

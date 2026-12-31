@@ -520,7 +520,7 @@ describe('<MessagesPanel /> generators past a limit that no warning names', () =
     powerFlow(false);
     render(<MessagesPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Run PF with Q limits enforced' }));
+    await user.click(screen.getByRole('button', { name: 'Run power flow with Q limits enforced' }));
     expect(usePflowOptionsStore.getState().options.enforceQLimits).toBe(true);
     expect(power.run).toHaveBeenCalledTimes(1);
   });
@@ -548,11 +548,11 @@ describe('<MessagesPanel /> generators past a limit that no warning names', () =
     };
     render(<MessagesPanel />);
 
-    const run = screen.getByRole('button', { name: 'Run PF with Q limits enforced' });
+    const run = screen.getByRole('button', { name: 'Run power flow with Q limits enforced' });
     expect(run).toBeDisabled();
     expect(run).toHaveAttribute('title', 'Wait for the time-domain run to finish, or stop it.');
     expect(screen.getByTestId('messages-qlimit-disabled')).toHaveTextContent(
-      'Run PF is not available: Wait for the time-domain run to finish, or stop it.',
+      'Run power flow is not available: Wait for the time-domain run to finish, or stop it.',
     );
     await user.click(run);
     expect(power.run).not.toHaveBeenCalled();

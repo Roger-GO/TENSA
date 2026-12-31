@@ -28,7 +28,7 @@
  *   Cleared on case change and when PFlow is cleared.
  * - ``seMeasurementsCount`` — measurement count returned by the
  *   ``/se/measurements/generate`` endpoint. ``null`` until the user
- *   clicks "Generate Measurements"; once populated, the "Run SE"
+ *   clicks "Generate Measurements"; once populated, the "Run state estimation"
  *   button is enabled. Cleared with ``seResult``.
  * - ``seForm`` — the options shared by the SE setup and its results.
  * - ``seRunStatus`` and ``seLastRunOptions`` — which run the bad-data
@@ -178,7 +178,7 @@ export interface AnalyzeState {
   /**
    * Measurement count from the most recent
    * ``/se/measurements/generate`` call (Unit 13). ``null`` until the
-   * user clicks "Generate Measurements"; once populated, the "Run SE"
+   * user clicks "Generate Measurements"; once populated, the "Run state estimation"
    * button is enabled. Cleared alongside ``seResult``.
    */
   seMeasurementsCount: number | null;

@@ -52,12 +52,12 @@ export function usePflowRunAction(): () => void {
       onError: (err) => {
         if (err instanceof ServerError) return;
         if (err instanceof ProblemDetailsError) {
-          toast.error('Run PF failed', {
+          toast.error('The power flow failed', {
             description: err.detail ?? err.title ?? `HTTP ${err.status}`,
           });
         } else {
-          toast.error('Run PF failed', {
-            description: err.message ?? 'Run PF failed',
+          toast.error('The power flow failed', {
+            description: err.message ?? 'The power flow failed',
           });
         }
       },

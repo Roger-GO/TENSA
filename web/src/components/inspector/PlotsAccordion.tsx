@@ -33,7 +33,7 @@ import { InlineSparkline } from './InlineSparkline';
  *      static generator are one unit there.
  *   2. PF result (no active TDS) → static scalar badge from the
  *      ``pflow.lastRun`` summary.
- *   3. Neither → ``<EmptyState />`` ("Run PF or TDS to populate plots.")
+ *   3. Neither → ``<EmptyState />`` ("Run power flow or TDS to populate plots.")
  *
  * Voltage and speed read in pu or in kV and Hz with the display units
  * (``lib/units.ts``); angles read in degrees. A run's samples convert with the

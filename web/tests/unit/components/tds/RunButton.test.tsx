@@ -670,7 +670,7 @@ describe('<RunButton /> v0.2 — PF branch (legacy v0.1 flow still works)', () =
     await userEvent.click(screen.getByTestId('run-pflow-button'));
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(
-        'Run PF failed',
+        'The power flow failed',
         expect.objectContaining({ description: 'bad case' }),
       ),
     );
@@ -783,7 +783,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
     expect(useDisturbanceStore.getState().committed).toBe(true);
     // After done, the button offers the next run at once.
     await waitFor(() => {
-      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run TDS');
+      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run time domain');
     });
     expect(screen.getByTestId('run-tds-button')).toBeEnabled();
   });
@@ -1370,7 +1370,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
   });
 
   /**
-   * Run TDS with a disturbance on a pre-setup case, with the topology query
+   * Run time domain with a disturbance on a pre-setup case, with the topology query
    * mounted the way the app mounts it. The substrate commits setup() when a run
    * starts, as the worker does, and returns no topology for the stream, so only
    * the client's refresh at the end of the run can tell the topology about it.
@@ -2411,7 +2411,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     });
     // The button offers the next run.
     await waitFor(() => {
-      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run TDS');
+      expect(screen.getByTestId('run-tds-button')).toHaveTextContent('Run time domain');
     });
   });
 
@@ -2671,7 +2671,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
     expect(await screen.findByTestId('tds-init-dialog')).toBeInTheDocument();
   });
 
-  it('a successful check opens the dialog with the result and leaves Run TDS enabled', async () => {
+  it('a successful check opens the dialog with the result and leaves Run time domain enabled', async () => {
     seedReady();
     const { Wrapper } = makeWrapper();
     render(<RunButton />, { wrapper: Wrapper });

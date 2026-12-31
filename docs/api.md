@@ -103,7 +103,7 @@ A request that cannot run is refused with a 422 before any engine starts. The an
 
 ### Filling in what an analysis needs
 
-`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
+`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`; `settled_by` names the option of the engine that lets it run all the same, as `leave_out_unsupported` does for a dynamic model it has no equations for), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
 
 The values go back in one request, for as many elements as needed:
 

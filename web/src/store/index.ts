@@ -34,6 +34,7 @@
  * enabling the new case's Run buttons). Tests that exercise cascade
  * behavior should `import './'` to ensure the wiring is live.
  */
+import { HAS_OWN_PLACE } from '@/lib/sharedAnswers';
 import { isSameSystem, useCaseStore } from './case';
 import { useSessionStore } from './session';
 import { usePflowStore } from './pflow';
@@ -203,15 +204,15 @@ export function wireStoreCascade(): void {
     if (state.seResult !== prev.seResult && state.seResult !== null) markFresh('se');
   });
 
-  // A multi-engine analysis opens on its first answer. The analysis setup and the
-  // Run button both record their runs here. The answers that come after it, and
-  // marking runs stale after an edit, also replace this object, but they are of the
-  // same run and open nothing.
+  // An analysis with no place of its own opens the Analyses tab on its first answer.
+  // The answers that come after it, and marking runs stale after an edit, also
+  // replace this object, but they are of the same run and open nothing.
   let previousAnalysisRuns = useAnalysesStore.getState().runs;
   useAnalysesStore.subscribe((state) => {
     const answered = Object.entries(state.runs).some(
       ([routine, run]) =>
         run !== undefined &&
+        !HAS_OWN_PLACE.has(routine) &&
         previousAnalysisRuns[routine as keyof typeof state.runs]?.id !== run.id,
     );
     if (answered) useLayoutStore.getState().showResultsTab('engines');

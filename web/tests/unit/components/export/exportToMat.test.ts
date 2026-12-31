@@ -62,14 +62,14 @@ describe('fetchEigStateMatrixMat', () => {
     await expect(fetchEigStateMatrixMat('sess-1')).rejects.toBeInstanceOf(ProblemDetailsError);
   });
 
-  it('says EIG has not been run on a 409 with no body', async () => {
+  it('says there are no eigenvalues yet on a 409 with no body', async () => {
     globalThis.fetch = vi
       .fn()
       .mockResolvedValue(new Response('not json', { status: 409 })) as typeof fetch;
     await expect(fetchEigStateMatrixMat('sess-1')).rejects.toMatchObject({
       status: 409,
-      title: 'EIG has not been run',
-      detail: 'Run EIG, then export the state matrix.',
+      title: 'There are no eigenvalues yet',
+      detail: 'Run the eigenvalue analysis, then export the state matrix.',
     });
   });
 
@@ -78,7 +78,7 @@ describe('fetchEigStateMatrixMat', () => {
       type: 'about:blank',
       title: 'Conflict',
       status: 409,
-      detail: 'Run EIG first',
+      detail: 'Run eigenvalues first',
     };
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify(body), {
@@ -89,7 +89,7 @@ describe('fetchEigStateMatrixMat', () => {
     await expect(fetchEigStateMatrixMat('sess-1')).rejects.toMatchObject({
       status: 409,
       title: 'Conflict',
-      detail: 'Run EIG first',
+      detail: 'Run eigenvalues first',
     });
   });
 

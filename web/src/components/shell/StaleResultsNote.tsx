@@ -2,18 +2,11 @@ import { Button } from '@/components/ui/button';
 import { RunAllAgain } from '@/components/shell/RunAllAgain';
 import { chooseRoutine, startRoutine } from '@/lib/startRoutine';
 import { staleResultsText } from '@/lib/staleWording';
+import { RUN_WORDS } from '@/lib/runWords';
 import { useHasResult } from '@/lib/useOldResults';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useRerunStore } from '@/store/rerun';
 import { useStaleResultsStore, type ResultRoutine } from '@/store/staleResults';
-
-const RUN_LABEL: Record<ResultRoutine, string> = {
-  pflow: 'Run PF',
-  tds: 'Run TDS',
-  eig: 'Run EIG',
-  cpf: 'Run CPF',
-  se: 'Run SE',
-};
 
 /**
  * One line over a result of another case than the open one: which change is between the two,
@@ -45,7 +38,7 @@ export function StaleResultsNote({ routine }: { routine: ResultRoutine }) {
           data-testid={`stale-results-run-${routine}`}
           className="h-6 px-2 text-[11px]"
         >
-          {qv ? 'QV curve…' : RUN_LABEL[routine]}
+          {qv ? 'QV curve…' : RUN_WORDS[routine]}
         </Button>
       )}
       <RunAllAgain />

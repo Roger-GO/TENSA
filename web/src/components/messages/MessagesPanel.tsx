@@ -225,7 +225,7 @@ function QLimitNoteBody({ settings }: { settings: PflowSettings }) {
           data-testid="messages-qlimit-run"
           className="h-6 px-2"
         >
-          {isRunning ? 'Running PF…' : 'Run PF with Q limits enforced'}
+          {isRunning ? 'Running…' : 'Run power flow with Q limits enforced'}
         </Button>
         <Button
           type="button"
@@ -240,7 +240,7 @@ function QLimitNoteBody({ settings }: { settings: PflowSettings }) {
       </span>
       {readiness.disabledReason !== null && !isRunning ? (
         <span data-testid="messages-qlimit-disabled" className="basis-full">
-          Run PF is not available: {readiness.disabledReason}
+          Run power flow is not available: {readiness.disabledReason}
         </span>
       ) : null}
     </div>

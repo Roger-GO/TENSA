@@ -339,7 +339,7 @@ export interface SeGenerateMeasurementsVars {
  *
  * On success: writes the count through to
  * ``useAnalyzeStore.setSeMeasurementsCount`` so the AnalyzePanel can
- * enable the "Run SE" button and show the headline count; seeds the
+ * enable the "Run state estimation" button and show the headline count; seeds the
  * TanStack Query cache so consumers reading via ``queryKeys.seMeasurements``
  * see the same value.
  *

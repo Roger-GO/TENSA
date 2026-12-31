@@ -120,7 +120,7 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await page.getByTestId(`history-run-row-pin-${firstRunId}`).click();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('history-drawer')).toBeHidden();
-  await expect(page.getByTestId('run-tds-button')).toHaveText('Run TDS');
+  await expect(page.getByTestId('run-tds-button')).toHaveText('Run time domain');
   await page.getByLabel('End time (tf, s)').fill('3');
   await runTds(page, 3);
 

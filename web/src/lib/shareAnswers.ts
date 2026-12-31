@@ -2,7 +2,8 @@
  * The answers of a run on chosen engines, put where those of a run on one engine are: a power
  * flow on the diagram and in the tables, the modes in the Eigenvalues tab, a time-domain run
  * in the plot. The first engine that answers is shown and the others are kept beside it, for
- * the person to pick from (`components/results/ShownEngine.tsx`).
+ * the person to pick from (`components/results/ResultSource.tsx`). Where none has an answer,
+ * the Analyses tab opens, which says why.
  *
  * Its own chunk: nothing on the first screen has such an answer.
  */
@@ -11,10 +12,11 @@ import { parseRunId, type EigResult, type PflowResult } from '@/api/types';
 import { elementNamesOf } from '@/lib/elementNames';
 import { aboutOf, recordKeys, runAboutNow } from '@/lib/runAbout';
 import { endOfRun } from '@/lib/runEnd';
-import { markShared } from '@/lib/sharedAnswers';
+import { HAS_OWN_PLACE, markShared } from '@/lib/sharedAnswers';
 import { useAnalysesStore, type AnalysisRun } from '@/store/analyses';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
+import { useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { seriesName } from '@/store/plot';
@@ -22,7 +24,7 @@ import { useRunsStore, type AppendFramePayload } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 
 /** By analysis: the run its answers were last taken of, and the engines taken. */
-const taken = new Map<string, { id: number; engines: Set<string> }>();
+const taken = new Map<string, { id: number; engines: Set<string>; told: boolean }>();
 
 function sharePflow(result: PflowResult, first: boolean): void {
   const solved = markShared({ ...result, run_id: parseRunId(result.run_id) });
@@ -72,6 +74,7 @@ function shareTds(outcome: AnalysisOutcome, run: AnalysisRun, first: boolean): b
   });
   const { sessionId } = useSessionStore.getState();
   if (sessionId !== null) recordKeys(sessionId, runId);
+  if (first) useLayoutStore.getState().showResultsTab('plot');
   const ended = useRunsStore.getState().runs[runId];
   const end =
     first && ended !== undefined ? endOfRun(ended, useCaseStore.getState().topology) : null;
@@ -96,12 +99,15 @@ export function shareAnswers(): void {
     if (run === undefined || run.stale) continue;
     let of = taken.get(routine);
     if (of?.id !== run.id) {
-      of = { id: run.id, engines: new Set() };
+      of = { id: run.id, engines: new Set(), told: false };
       taken.set(routine, of);
     }
     for (const outcome of run.response.outcomes) {
       if (of.engines.has(outcome.engine)) continue;
       if (share(outcome, run, of.engines.size === 0)) of.engines.add(outcome.engine);
     }
+    if (of.told || of.engines.size > 0 || run.waiting.length > 0) continue;
+    of.told = true;
+    if (HAS_OWN_PLACE.has(routine)) useLayoutStore.getState().showResultsTab('engines');
   }
 }

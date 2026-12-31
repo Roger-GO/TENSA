@@ -311,7 +311,7 @@ describe('what the figure is made of', () => {
       expect(screen.getByTestId(`sld-figure-${id}`)).not.toBeChecked();
     }
     expect(screen.getByTestId('sld-figure-no-pflow')).toHaveTextContent(
-      'The five below come from a power flow, and none has run yet. Close this, press Run PF, and open the figure again to choose them.',
+      'The five below come from a power flow, and none has run yet. Close this, press Run power flow, and open the figure again to choose them.',
     );
     expect(said().some((text) => / pu$/.test(text))).toBe(false);
     await user.click(screen.getByTestId('sld-figure-close'));

@@ -80,7 +80,7 @@ beforeEach(() => {
     hideLabels: false,
     tdsConfig: { ...DEFAULT_TDS_CONFIG },
   });
-  // The registry gates "Run EIG" on PF having converged. Seed a converged
+  // The registry gates "Run eigenvalues" on PF having converged. Seed a converged
   // PF result so every routine can be chosen by default; what the menu
   // shows without one is in the "eigenvalue entry" block below.
   usePflowStore.setState({

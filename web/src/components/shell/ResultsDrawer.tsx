@@ -10,6 +10,7 @@ import { LazyMount, LoadingPanel } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
 import type { ResultRoutine } from '@/store/staleResults';
 import { DrawerStrip } from './DrawerStrip';
+import { CompareEngines } from '@/components/results/CompareEngines';
 import { ResultSource } from '@/components/results/ResultSource';
 import { StaleResultsNote } from './StaleResultsNote';
 
@@ -202,8 +203,12 @@ function ResultContent({
       className={cn('flex min-h-0 flex-1 flex-col', scrolls && 'overflow-auto')}
     >
       {routine === undefined || active !== tab ? null : <StaleResultsNote routine={routine} />}
-      {routine === undefined || routine === 'tds' || active !== tab ? null : (
-        <ResultSource routine={routine} className="shrink-0 px-3 pt-2" />
+      {routine === undefined || active !== tab ? null : (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 px-3 pt-1 empty:hidden">
+          {/* The plot names the engine of each of its runs. */}
+          {routine === 'tds' ? null : <ResultSource routine={routine} />}
+          <CompareEngines routine={routine} />
+        </div>
       )}
       <LazyMount when={active === tab} fallback={<LoadingPanel />}>
         {children}

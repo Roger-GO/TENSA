@@ -14,6 +14,8 @@ import { useEditJournalStore } from '@/store/editJournal';
 import { useAnalysesStore } from '@/store/analyses';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
+import { CHOICE_FIRST } from '@/lib/leaveOutUnsupported';
+import { usePflowStore } from '@/store/pflow';
 import { useRunSlotStore } from '@/store/runSlot';
 import { useRunModeStore } from '@/store/runMode';
 import { useSessionStore } from '@/store/session';
@@ -22,10 +24,12 @@ import {
   CONTINGENCY,
   RING,
   THREE_PHASE,
+  analysis,
   answerOf,
   engineOf,
   option,
 } from '../../helpers/analyses';
+import { need } from '../../helpers/analysisNeeds';
 import { engineEntry, engineList } from '../../helpers/engines';
 
 const get = vi.spyOn(andesClient, 'get');
@@ -348,6 +352,69 @@ describe('the engines', () => {
     await userEvent.click(screen.getByTestId('analysis-engine-sienna'));
     expect(runButton()).toBeDisabled();
     expect(runButton()).toHaveAccessibleDescription('Choose an engine to run it on.');
+  });
+
+  it('holds the run while another is under way', async () => {
+    renderPanel();
+    await pick('contingency');
+    act(() => usePflowStore.setState({ isRunning: true }));
+    expect(runButton()).toBeDisabled();
+    act(() => usePflowStore.setState({ isRunning: false }));
+    expect(runButton()).toBeEnabled();
+  });
+});
+
+describe('an engine that lacks models of the case', () => {
+  const leaveOut = option('leave_out_unsupported', 'Leave out models full lacks', 'flag', {
+    default: false,
+  });
+  const lacks = need('models-lacking', [], {
+    detail: 'full has no model for ESST3A (4 devices).',
+    engines: ['full'],
+    when: 'unless those models are left out',
+    settled_by: 'leave_out_unsupported',
+  });
+  const entry = analysis(
+    'contingency',
+    'Contingency analysis',
+    'Power flow',
+    [engineOf('plain'), engineOf('full', { options: [leaveOut] })],
+    { conditional: [lacks] },
+  );
+  const said = () => screen.queryByTestId('analysis-settled-needs-full');
+
+  it('is not chosen by itself, and runs once its models are left out', async () => {
+    serve([entry]);
+    renderPanel();
+    await pick('contingency');
+    expect(screen.getByTestId('analysis-engine-plain')).toBeChecked();
+    expect(screen.getByTestId('analysis-engine-waits-full')).toHaveTextContent(lacks.detail);
+    expect(said()).toBeNull();
+    expect(runButton()).toBeEnabled();
+
+    await userEvent.click(screen.getByTestId('analysis-engine-plain'));
+    await userEvent.click(screen.getByTestId('analysis-engine-full'));
+    // Once, with what can be done about it, and the switch that does it.
+    expect(screen.getAllByText(/has no model for ESST3A/)).toHaveLength(1);
+    expect(said()).toHaveTextContent(`${lacks.detail} Leave them out or choose another engine.`);
+    expect(screen.getAllByLabelText('Leave out models full lacks')).toHaveLength(1);
+    expect(runButton()).toBeDisabled();
+    expect(runButton()).toHaveAccessibleDescription(CHOICE_FIRST);
+
+    await userEvent.click(within(said()!).getByLabelText('Leave out models full lacks'));
+    expect(said()).toHaveTextContent('The run goes without them.');
+    await userEvent.click(runButton());
+    expect(sent().engine_options).toEqual({ full: { leave_out_unsupported: true } });
+  });
+
+  it('is offered to be left out where the server knows of nothing it lacks', async () => {
+    serve([{ ...entry, conditional: [] }]);
+    useAnalysesStore.setState({ engines: { contingency: ['full'] } });
+    renderPanel();
+    await pick('contingency');
+    expect(said()).toBeNull();
+    expect(screen.getByLabelText('Leave out models full lacks')).not.toBeChecked();
+    expect(runButton()).toBeEnabled();
   });
 });
 

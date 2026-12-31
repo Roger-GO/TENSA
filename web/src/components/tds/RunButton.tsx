@@ -36,6 +36,7 @@ import { runBatch } from '@/streaming/batchRun';
 import { buildRunStreamWsUrl } from '@/streaming/wsUrl';
 import { useRunReadiness, type RunRoutine } from '@/lib/useRunReadiness';
 import { PFLOW_UNDER_WAY, TDS_UNDER_WAY } from '@/lib/runUnderWay';
+import { RUN_WORDS, RUNNING } from '@/lib/runWords';
 import { useRequestedRun } from '@/lib/useRequestedRun';
 import { engineForOpNow, runsAsStudy, useChosenEngines } from '@/lib/chosenEngines';
 import { leavesOutUnsupportedNow } from '@/lib/leaveOutUnsupported';
@@ -74,7 +75,7 @@ const TdsInitResultDialog = lazyNamed(
  *
  * State machine:
  *
- * - **Idle**: button enabled, label is "Run TDS" / "Run PF". Disabled if
+ * - **Idle**: button enabled, label is "Run time domain" / "Run power flow". Disabled if
  *   no case is loaded or no session is active (mirrors v0.1's behaviour
  *   so the same disabled-tooltip cause story applies).
  * - **Running (TDS)**: label is "Streaming…" with a spinner; the button
@@ -82,7 +83,7 @@ const TdsInitResultDialog = lazyNamed(
  *   asks the substrate to halt, and the WS keeps streaming until the
  *   terminal ``done`` arrives. After the click the label becomes
  *   "Aborting…" + disabled until ``done``.
- * - **Running (PF)**: label is "Running PF…" + disabled (the PF wrapper
+ * - **Running (PF)**: label is "Running…" + disabled (the PF wrapper
  *   has no abort path; mirrors v0.1).
  * - **Done / Error / Aborted (TDS)**: back to Idle. The next run starts at
  *   0 s from the case as it stands, and the one that ended stays in History as
@@ -240,7 +241,7 @@ export function RunButton({
   // it; cleaned up on unmount + on terminal events.
   const streamRef = useRef<RunStream | null>(null);
   // Track in-flight TDS attempts so the disabled state is correct between
-  // "user clicked Run TDS" and "stream_start landed". Without this, the
+  // "user clicked Run time domain" and "stream_start landed". Without this, the
   // button would briefly re-enable while the WS is still in handshake.
   const [tdsStarting, setTdsStarting] = useState(false);
   // Once the user clicks Abort we lock the button to "Aborting…" until
@@ -558,11 +559,11 @@ export function RunButton({
   if (mode === 'pf') {
     primaryTestId = 'run-pflow-button';
     if (isPfRunning) {
-      primaryLabel = 'Running PF…';
+      primaryLabel = RUNNING;
       primaryDisabled = true;
       primaryShowSpinner = true;
     } else {
-      primaryLabel = 'Run PF';
+      primaryLabel = RUN_WORDS.pflow;
     }
   } else {
     primaryTestId = 'run-tds-button';
@@ -583,7 +584,7 @@ export function RunButton({
       primaryDisabled = true;
       primaryShowSpinner = true;
     } else {
-      primaryLabel = 'Run TDS';
+      primaryLabel = RUN_WORDS.tds;
     }
   }
 

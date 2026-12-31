@@ -661,7 +661,7 @@ function useCommandSets(): CommandSets {
       // one that is greyed out instead, with the reason under its name
       // (`eigBlocked`): it needs a case with dynamic-model data.
       // Per-routine sequence shortcuts: `r p` (Run PFlow), `r t` (Run
-      // TDS), `r e` (Run EIG), `r c` (Run CPF), `r s` (Run SE),
+      // TDS), `r e` (Run eigenvalues), `r c` (Run continuation power flow), `r s` (Run state estimation),
       // `r w` (Run sWeep — `w` since `s` is already taken). Each one
       // starts its routine (`startRoutine`); the sweep and the QV curve
       // need something picked first, so theirs open the dialog and the
