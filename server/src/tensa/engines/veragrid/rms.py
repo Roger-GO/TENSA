@@ -112,7 +112,7 @@ def _check_machines(keys: KeyMap) -> None:
     """
     devices = {**keys.generators, **keys.loads}
     reasons = [
-        f"it could not take the models of {key} ({said})"
+        said
         for key, said in keys.left_out.items()
         if key not in devices or devices[key].active
     ]

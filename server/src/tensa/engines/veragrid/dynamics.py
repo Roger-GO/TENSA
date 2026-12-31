@@ -23,8 +23,14 @@ from typing import Any
 from tensa.engines.case_doc import BusRecord, CaseDocument, GeneratorRecord
 from tensa.engines.doc_raw import with_raw_ids
 from tensa.engines.keys import named
-from tensa.engines.language import kinds, references
+from tensa.engines.language import kinds
 from tensa.engines.language.psse import write_records
+from tensa.engines.veragrid.beside import (
+    CONVERTERS,
+    carriers,
+    incomplete_units,
+    with_own_values,
+)
 from tensa.engines.veragrid.keymap import KeyMap
 
 #: The releases whose records the reader knows, in the order they are tried.
@@ -66,11 +72,13 @@ class _Constant:
 
 @dataclass
 class _Record:
-    """One device as a record: what it is on, and the releases it can be offered in, each with
-    the header of a user model where the release has it as one."""
+    """One device as a record: what it is on, the name of its model in the record, and the
+    releases it can be offered in, each with the header of a user model where the release has it
+    as one."""
 
     device: str
     kind: str
+    name: str
     bus: str
     ident: str
     values: str
@@ -84,14 +92,14 @@ class _Record:
         """What comes before the values, in each way the release has it."""
         schema = self.releases[0][1] if self.releases else None
         if schema is None:
-            return [f"{self.bus} '{self.kind}' {self.ident}"]
+            return [f"{self.bus} '{self.name}' {self.ident}"]
         integers = len(schema.layout.icon_names)
         first = f"{int(schema.model_type)} {schema.call_type}"
         rest = f"{len(schema.layout.parameters)} {schema.state_count} {schema.variable_count}"
         if schema.reserved_icon_count is not None:
             rest += f" {schema.reserved_icon_count}"
         keyword = "USRLOD" if schema.model_type.name.startswith("LOAD") else "USRMDL"
-        name = f"{self.bus} '{keyword}' {self.ident} '{self.kind}'"
+        name = f"{self.bus} '{keyword}' {self.ident} '{self.name}'"
         # Some models of release 33 leave the number of integers out where they have none.
         return [
             f"{name} {first} {integers} {rest}",
@@ -110,9 +118,9 @@ def _find_releases(record: _Record, documents: dict[int, Any]) -> None:
     count = len(re.findall(r"'[^']*'|[^\s']+", record.values))
     orders = set()
     for version in _RELEASES:
-        layout, user = documents[version].get_model_schema(record.kind), None
+        layout, user = documents[version].get_model_schema(record.name), None
         if layout is None:
-            user = documents[version].get_user_model_schema(record.kind)
+            user = documents[version].get_user_model_schema(record.name)
             layout = user and user.layout
         if layout is not None and count - len(layout.icon_names) in (
             len(layout.parameters),
@@ -310,31 +318,13 @@ def _groups() -> set[str]:
     }
 
 
-def _carriers(document: CaseDocument) -> dict[str, str]:
-    """The unit or the load each device acts on, along what it is connected to."""
-    units = {unit.key for unit in document.generators}
-    at = {(unit.bus, str(unit.id).strip()): unit.key for unit in document.generators}
-    loads = {(load.bus, str(load.id).strip()): load.key for load in document.loads}
-    numbers = {bus.key: bus.number for bus in document.buses}
-    devices = {record.key: record for record in document.devices}
+def _name_beside(kind: str, others: set[str]) -> str:
+    """The name the record of a model of ``kind`` goes by beside the ``others`` of its unit.
 
-    def carrier(key: str, seen: frozenset[str] = frozenset()) -> str | None:
-        if key in units:
-            return key
-        if key not in devices or key in seen:
-            return None
-        record = devices[key]
-        given = [record.refs.get(name) for name in references(record.kind)]
-        for other in given:
-            if isinstance(other, str) and (found := carrier(other, seen | {key})) is not None:
-                return found
-        bus = numbers.get(str(record.refs.get("bus")))
-        # A motor is on a load of its bus, and everything else on a unit.
-        there = loads if kinds()[record.kind]["group"] == "Motor" else at
-        return None if bus is None else there.get((bus, str(record.params.get("id", "1")).strip()))
-
-    found = {key: carrier(key) for key in devices}
-    return {key: on for key, on in found.items() if on is not None}
+    REPCA1 and REPCAU1 are one model with one list of constants, under the names of two releases.
+    Beside a REECB1 the reader looks for the second name alone.
+    """
+    return "REPCAU1" if kind == "REPCA1" and others & {"REECB1", "REECBU1"} else kind
 
 
 def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str]:
@@ -348,7 +338,7 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
     document = with_raw_ids(document)
     written = write_records(document)
     notes = written.said()
-    on = _carriers(document)
+    on = carriers(document)
     devices = {record.key: record for record in document.devices}
     records: dict[int, _Record] = {}
     refused: dict[str, dict[str, list[str]]] = {}
@@ -360,7 +350,11 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
         if named_only.key not in devices:
             on[named_only.key] = named_only.unit
             refuse(named_only.key, named_only.model, "the case has its name and not its constants")
+    beside: dict[str, set[str]] = {}
+    for device in document.devices:
+        beside.setdefault(on.get(device.key, device.key), set()).add(device.kind)
     without: dict[str, dict[str, str]] = {}
+    alike: dict[str, list[str]] = {}
     for key, reason in written.left_out.items():
         record = devices[key]
         if not record.in_service or not _acts(record.kind):
@@ -382,13 +376,30 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
             without.setdefault(on.get(key, key), {})[kind] = why
             notes.append(f"{key}: not in the study, since {why}.")
             continue
-        one = records[line] = _Record(key, kind, bus, ident, " ".join(values.split()))
+        name = _name_beside(kind, beside.get(on.get(key, key), set()))
+        given, own = with_own_values(devices[key], re.findall(r"'[^']*'|[^\s']+", values))
+        if own:
+            alike.setdefault(", ".join(own), []).append(key)
+        one = records[line] = _Record(key, kind, name, bus, ident, " ".join(given))
         _find_releases(one, documents)
         _parse(one, line)
         if one.parsed is None:
             refuse(key, kind, one.unread)
     records = {
         n: one for n, one in records.items() if on.get(one.device, one.device) not in refused
+    }
+    notes += [
+        f"{named(who)}: the case gives no {what}, which VeraGrid has in no equation, and its own "
+        "value is in the record."
+        for what, who in alike.items()
+    ]
+    incomplete = {
+        place: unit.detail
+        for place, unit in incomplete_units(document).items()
+        if place not in refused
+    }
+    records = {
+        n: one for n, one in records.items() if on.get(one.device, one.device) not in incomplete
     }
     if records:
         _choose_releases(document, records)
@@ -404,8 +415,12 @@ def attach_dynamics(document: CaseDocument, grid: Any, keys: KeyMap) -> list[str
         if unit is not None and unit.rms_model.empty():
             refused[place] = {why: [kind] for kind, why in whys.items()} | refused.get(place, {})
     for place, reasons in refused.items():
-        keys.left_out[place] = "; ".join(f"{', '.join(who)}: {why}" for why, who in reasons.items())
-        notes.append(f"VeraGrid left out the dynamic models of {place} ({keys.left_out[place]}).")
+        said = "; ".join(f"{', '.join(who)}: {why}" for why, who in reasons.items())
+        keys.left_out[place] = f"it could not take the models of {place} ({said})"
+        notes.append(f"VeraGrid left out the dynamic models of {place} ({said}).")
+    for place, said in incomplete.items():
+        keys.left_out[place] = said
+        notes.append(f"VeraGrid left out the dynamic models of {place}: {said}.")
     return notes
 
 
@@ -530,6 +545,50 @@ def _hold_open_inputs(models: list[Any]) -> None:
                 given.add(variable.uid)
 
 
+def _build_converters_alone(converter: Any, records: dict[int, _Record]) -> None:
+    """Build the converters that have no model beside them.
+
+    VeraGrid has the model whole: its current orders stay what they are in the power flow until
+    a control gives others. Its reader takes a converter with an electrical control only.
+    """
+    from VeraGridEngine.IO.raw.dyr_to_veragrid import named_parameter, validate_dynamic_parameters
+    from VeraGridEngine.IO.raw.psse_conversion_report import PsseConversionStatus
+    from VeraGridEngine.IO.raw.psse_file_type import PsseFileType
+    from VeraGridEngine.Templates.Rms.renewable_controls.regca1_low_voltage import (
+        Regca1LowVoltageSettings,
+        build_regca1_low_voltage_template,
+    )
+
+    at: dict[tuple[int, str], list[int]] = {}
+    for line, record in records.items():
+        at.setdefault((int(record.bus), record.ident.strip("' ")), []).append(line)
+    for place, lines in at.items():
+        line, record = lines[0], records[lines[0]]
+        if len(lines) > 1 or record.kind not in CONVERTERS or record.parsed is None:
+            continue
+        said, status = "", PsseConversionStatus.UNRESOLVED
+        hosts: tuple[Any, ...] = ()
+        generator = converter.generators[place]
+        try:
+            validate_dynamic_parameters(record.parsed)
+            values = {
+                name: named_parameter(record.parsed, name.upper())
+                for name in Regca1LowVoltageSettings.__slots__
+                if name != "lvplsw"
+            }
+            template = build_regca1_low_voltage_template(
+                vf=converter.grid.var_factory,
+                name=f"PSSE_{place[0]}_{place[1]}_{record.kind}",
+                settings=Regca1LowVoltageSettings(**values, lvplsw=bool(record.parsed.icons[0])),
+            )
+            generator.rms_template = template
+            converter.grid.add_rms_model(template)
+            status, hosts = PsseConversionStatus.CONVERTED, (generator, template)
+        except ValueError as exc:
+            said = str(exc)
+        converter.record("", line, PsseFileType.DYR, status, hosts, said)
+
+
 def _convert(converter: Any, records: dict[int, _Record], refuse: Any) -> list[str]:
     """Have the models of ``records`` put together. ``refuse`` takes each that was not."""
     from VeraGridEngine.IO.raw.dyr_to_veragrid import validate_dynamic_parameters
@@ -546,6 +605,7 @@ def _convert(converter: Any, records: dict[int, _Record], refuse: Any) -> list[s
         converter.convert()
     except Exception as exc:  # noqa: BLE001 - whatever stops the assembler is said of the units it left
         failure = f"VeraGrid stopped on it with {type(exc).__name__} ({exc})"
+    _build_converters_alone(converter, records)
     given = {host for entry in converter.entries for host in entry.target_ids}
     unsolvable: dict[str, str] = {}
     units, loads = (
