@@ -80,22 +80,7 @@ class SideMixin(RegistryMixin):
                     return existing
                 await self._drop_side_session_locked(key)
 
-            await self._make_side_room(key)
-            # Reserve a slot while the subprocess starts. Without the reservation,
-            # creations for different engines could all pass the cap together.
-            with self._registry_lock:
-                running = sum(
-                    1
-                    for sess in self._sessions.values()
-                    if sess.home_id is not None and not sess.closed
-                )
-                if running + self._side_starting >= self._max_side_sessions:
-                    raise SideSessionsFullError(
-                        f"{running} analyses are running at once, which is as many as this "
-                        "server takes; run this one again when one of them has ended"
-                    )
-                self._side_starting += 1
-
+            await self._take_side_slot(key)
             try:
                 session_id = uuid.uuid4().hex
                 new_sess = self._spawn_session(session_id, engine)
@@ -121,20 +106,34 @@ class SideMixin(RegistryMixin):
                 with self._registry_lock:
                     self._side_starting -= 1
 
-    async def _make_side_room(self, wanted: tuple[str, str]) -> None:
-        """Close the side session idle longest when there is room for no other."""
-        with self._registry_lock:
-            running = sum(
-                1 for sess in self._sessions.values() if sess.home_id is not None and not sess.closed
-            )
-        if running + self._side_starting < self._max_side_sessions:
-            return
-        idle = [
-            (side.used, key)
-            for key, side in self._side_sessions.items()
-            if key != wanted and not side.lock.locked()
-        ]
-        if idle:
+    async def _take_side_slot(self, wanted: tuple[str, str]) -> None:
+        """Reserve the place of a side session that starts, closing the one idle longest
+        for it when all are taken.
+
+        The count and the reservation are one step under the lock, and the count is made
+        again after a close: engines of one run start together, and the place one of them
+        made must not be the place another took.
+        """
+        while True:
+            with self._registry_lock:
+                running = sum(
+                    1
+                    for sess in self._sessions.values()
+                    if sess.home_id is not None and not sess.closed
+                )
+                if running + self._side_starting < self._max_side_sessions:
+                    self._side_starting += 1
+                    return
+                idle = [
+                    (side.used, key)
+                    for key, side in self._side_sessions.items()
+                    if key != wanted and not side.lock.locked()
+                ]
+            if not idle:
+                raise SideSessionsFullError(
+                    f"{running} analyses are running at once, which is as many as this "
+                    "server takes; run this one again when one of them has ended"
+                )
             await self._drop_side_session_locked(min(idle)[1])
 
     async def stop_side_session(self, home_id: str, engine: str, *, cooperative: bool) -> None:
