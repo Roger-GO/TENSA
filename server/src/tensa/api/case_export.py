@@ -11,13 +11,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
+from tensa.api.analysis_runs import run_on_engine
 from tensa.core.layout import carry_layout_sidecar
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import SESSIONS_DIRNAME, remove_tree, write_owner_marker
+from tensa.engines.balance_written import STATE_EVERY_OUTPUT, open_beside_stated, with_outputs
 from tensa.engines.case_doc import DYNAMICS_NOTE, CaseDocument, validate_case_document
 from tensa.engines.doc_raw import RAW_HOLDS_NO, beyond_the_network
 from tensa.engines.exchange import held_case_of
@@ -25,6 +28,7 @@ from tensa.engines.export_formats import EXPORT_PARTS, ExportFormat
 from tensa.engines.language.held import open_case
 from tensa.engines.language.psse import write_records
 from tensa.engines.left_out import dynamic_kinds
+from tensa.engines.study_doc import Disturbance
 
 #: Reading a large case into another engine and writing it can take minutes.
 EXPORT_TIMEOUT = 1800.0
@@ -59,13 +63,47 @@ async def export_case(
     scratch.mkdir(parents=True)
     try:
         write_owner_marker(session_root)
+        exchange, balance = await _with_every_output(manager, session_id, fmt, exchange)
         made, notes = await _write(manager, session_id, fmt, exchange, scratch, targets[0].name)
+        notes = [*balance, *notes]
         put_in_place(list(zip(made, targets, strict=False)))
         if fmt.format in ("tensa", "xlsx", "andes-json", "psse"):
             carry_layout_sidecar(source, targets[0], renumbered=fmt.format == "psse")
         return targets[: len(made)], list(dict.fromkeys(notes))
     finally:
         remove_tree(scratch)
+
+
+@dataclass
+class _PowerFlow:
+    """The power flow of the case, as :func:`run_on_engine` is asked for one."""
+
+    routine: str = "pflow"
+    options: dict[str, Any] = field(default_factory=dict)
+    engine_options: dict[str, dict[str, Any]] = field(default_factory=dict)
+    load_model: Literal["impedance", "power"] | None = None
+    disturbances: list[Disturbance] | None = None
+
+
+async def _with_every_output(
+    manager: SessionManager, session_id: str, fmt: ExportFormat, exchange: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """The case with the outputs a file of ``fmt`` cannot leave open, and what is said of them."""
+    document = validate_case_document(exchange["document"])
+    if fmt.format not in STATE_EVERY_OUTPUT or not open_beside_stated(document):
+        return exchange, []
+    engine = fmt.written_by or "andes"
+    answer = await run_on_engine(manager, session_id, engine, _PowerFlow(), exchange)
+    table = answer.document.tables.pflow if answer.document is not None else None
+    given = (
+        {unit.key: unit.p_mw for unit in table.generators}
+        if table is not None and table.converged
+        else None
+    )
+    document, notes = with_outputs(document, given)
+    changed = document.model_dump(mode="json", by_alias=True)
+    # Another case to an engine that writes the file, so it does not take it for the open one.
+    return {**exchange, "document": changed, "fingerprint": f"{exchange['fingerprint']}-outputs"}, notes
 
 
 async def _write(

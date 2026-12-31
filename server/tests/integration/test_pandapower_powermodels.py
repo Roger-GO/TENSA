@@ -165,7 +165,9 @@ def test_least_cost_with_a_line_at_its_limit(curve: str) -> None:
     answer = study(open_case(document), "opf_aims", aim="cost", formulation="dc")
     assert answer["summary"]["objective"] == pytest.approx(1500.0, abs=1e-3)
     assert table(answer, "branches")["branch:1-2-1"] == {
-        "key": "branch:1-2-1", "p_mw": pytest.approx(50.0), "loading_pct": pytest.approx(100.0)
+        "key": "branch:1-2-1", "p_mw": pytest.approx(50.0), "loading_pct": pytest.approx(100.0),
+        # The run on the engine fills it in, for every engine alike.
+        "at_limit": None,
     }
 
 
@@ -319,7 +321,8 @@ def test_the_cheapest_candidate_that_can_carry_its_share() -> None:
     assert [name for name, row in rows.items() if row["built"]] == ["good"]
     assert rows["good"]["p_mw"] == pytest.approx(75.0, abs=1e-3)
     assert rows["good"]["loading_pct"] == pytest.approx(75.0, abs=1e-3)
-    assert rows["thin"] == {"name": "thin", "built": False, "p_mw": 0.0, "loading_pct": None}
+    thin = {"name": "thin", "built": False, "p_mw": 0.0, "loading_pct": None, "at_limit": None}
+    assert rows["thin"] == thin
     assert table(answer, "branches")["branch:1-2-1"]["p_mw"] == pytest.approx(75.0, abs=1e-3)
     none = study(state, "expansion", candidates=offers[:1])
     assert none["converged"] is False
