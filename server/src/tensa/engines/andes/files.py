@@ -9,10 +9,17 @@ that varies with the voltage has its power at 1 pu in the case, and in the file 
 the power flow finds, where ANDES takes it to be. ANDES has no id of a circuit, a unit, a load
 or a shunt either, so another sheet has the key of each: the file read again has every element
 under the name it had.
+
+What else ANDES has no column for, or has a value of its own for where the case gives none, goes
+in one more sheet (:func:`write_the_rest`): the file is read back once it is written, and every
+value that came back as another is a row, with what the case has and what the file reads as. A
+row counts for as long as the file still reads as that, so a value changed in the file is taken.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,12 +31,16 @@ from tensa.engines.andes.bases import numbers_of_andes
 from tensa.engines.andes.keys import is_transformer_row
 from tensa.engines.andes.loads import VoltageLoads, voltage_loads
 from tensa.engines.keys import KeyEntry
+from tensa.engines.language.differences import SECTIONS, differences, same
 
 #: The sheet, or the key of a JSON file, with the units that hold no voltage. ANDES skips it.
 SHEET = f"{PREFIX}FixedQ"
 
 #: The same with the key of each element of the network, by the model and the idx that has it.
 KEYS_SHEET = f"{PREFIX}Keys"
+
+#: The same with the values of the case that ANDES's own sheets read back as another.
+REST_SHEET = f"{PREFIX}Case"
 
 #: What a key of each model is made of: the kind it begins with, the bucket of the book of the
 #: keys, and the params with the buses it names.
@@ -149,7 +160,8 @@ def write_andes_file(
 ) -> list[str]:
     """Write ``ss``, which was built from ``document``, as the ``.xlsx`` or ``.json`` ``path``.
     Answers what the file says that the case does not."""
-    from andes.io import json, xlsx
+    from andes.io import json as andes_json
+    from andes.io import xlsx
 
     loads, fixed = voltage_loads(ss), fixed_q(ss)
     solved = _solved(document, handles) if loads is not None or fixed else None
@@ -165,7 +177,7 @@ def write_andes_file(
             )
         )
     with _saying(ss, _found(solved, loads) if solved is not None else {}), numbers_of_andes(ss):
-        (xlsx if path.suffix == ".xlsx" else json).write(ss, str(path), overwrite=True)
+        (xlsx if path.suffix == ".xlsx" else andes_json).write(ss, str(path), overwrite=True)
     units = {handles[unit.key]: unit for unit in document.generators if unit.key in handles}
     types = {bus.number: bus.type for bus in document.buses}
     write_sheet(
@@ -189,4 +201,63 @@ def write_andes_file(
     return notes
 
 
-__all__ = ["write_andes_file"]
+@contextmanager
+def _in_silence() -> Iterator[None]:
+    """Without the messages of a file that is read back: they are of no case that was opened."""
+    before = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        yield
+    finally:
+        logging.disable(before)
+
+
+def write_the_rest(path: Path, document: CaseDocument) -> None:
+    """Read the file at ``path`` back and put beside it what it says otherwise than ``document``.
+
+    To be called when everything else is in the file.
+    """
+    from tensa.engines.andes.read import read_with_andes
+
+    with _in_silence():
+        read = read_with_andes(path).held.document
+    write_sheet(
+        path,
+        REST_SHEET,
+        [
+            {
+                "key": found.key,
+                "field": found.field,
+                "case": json.dumps(found.case),
+                "file": json.dumps(found.file),
+            }
+            for found in differences(document, read)
+            if found.field
+        ],
+    )
+
+
+def with_the_rest_of(document: CaseDocument, path: Path) -> CaseDocument:
+    """``document``, read from ``path``, with what :func:`write_the_rest` put beside it."""
+    rows: dict[str, list[tuple[str, Any, Any]]] = {}
+    for row in read_sheet(path, REST_SHEET):
+        said = (str(row["field"]), json.loads(str(row["case"])), json.loads(str(row["file"])))
+        rows.setdefault(str(row["key"]), []).append(said)
+    if not rows:
+        return document
+    changed: dict[str, Any] = {}
+    for section in SECTIONS:
+        records = []
+        for record in getattr(document, section):
+            held = record.model_dump(mode="json", by_alias=True) if record.key in rows else {}
+            given = {
+                field: case
+                for field, case, file in rows.get(record.key, ())
+                if field in held and same(held[field], file)
+            }
+            records.append(type(record).model_validate(held | given) if given else record)
+        changed[section] = records
+    return document.model_copy(update=changed)
+
+
+__all__ = ["with_the_rest_of", "write_andes_file", "write_the_rest"]

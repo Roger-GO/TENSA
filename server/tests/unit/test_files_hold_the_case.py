@@ -278,3 +278,12 @@ def test_a_case_document_is_opened_from_its_file(tmp_path: Path) -> None:
     read = read_case_file(path).held
     assert read.document == document
     assert read.handles["bus:1"] == ("Bus", 1)
+
+
+def test_a_raw_file_has_the_reactance_of_a_unit_in_a_fault(tmp_path: Path) -> None:
+    unit = {"key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 10.0, "v_set_pu": 1.01}
+    path, _notes = _written(_case(generators=[unit | {"x_subtransient_pu": 0.21}]), tmp_path)
+    assert read_case_file(path).held.document.generators[0].x_subtransient_pu == 0.21
+    # 1 pu is what the format has for a unit nothing was given of.
+    path, _notes = _written(_case(generators=[unit]), tmp_path)
+    assert read_case_file(path).held.document.generators[0].x_subtransient_pu is None
