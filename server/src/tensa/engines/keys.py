@@ -88,6 +88,12 @@ def named(keys: Sequence[str]) -> str:
 _KEY_PATTERN = re.compile(r"^[a-z][a-z0-9]*:.+$")
 
 
+def in_order(key: str) -> list[str | int]:
+    """A sort key that has ``bus:2`` before ``bus:10``."""
+    # Text and digits alternate, text first, so two of these compare like with like.
+    return [int(part) if at % 2 else part for at, part in enumerate(re.split(r"(\d+)", key))]
+
+
 def is_key(text: str) -> bool:
     """Whether ``text`` has the shape of a key: a lower-case kind, a colon,
     something after it."""
