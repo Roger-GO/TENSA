@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from tensa.api.schemas.compare import Tolerances
+from tensa.engines.in_step import OutOfStep
 from tensa.engines.ops import ENGINE_NAMES
 from tensa.engines.results_doc import ResultsDocument
 from tensa.engines.study_doc import Disturbance
@@ -407,7 +408,12 @@ class AnalysisOutcome(BaseModel):
     )
     notes: list[str] = Field(
         description="Everything the exchange or run could not represent. Where the status of the "
-        "document is not completed, the first says why the run ended."
+        "document is not completed, or out_of_step is given, the first says so in words."
+    )
+    out_of_step: OutOfStep | None = Field(
+        default=None,
+        description="Where the rotors of two machines of one network were first half a turn apart "
+        "in a time-domain run, by one rule for every engine. Null where they stayed in step.",
     )
 
 

@@ -844,6 +844,7 @@ def _answer(
             result=outcome.result,
             problem=outcome.problem,
             notes=outcome.notes,
+            out_of_step=outcome.out_of_step,
         )
         for outcome in raw_outcomes
     ]
