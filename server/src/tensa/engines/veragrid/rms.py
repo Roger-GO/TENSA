@@ -112,7 +112,7 @@ def _check_machines(keys: KeyMap) -> None:
     """
     devices = {**keys.generators, **keys.loads}
     reasons = [
-        f"it could not take the models of {key} ({said})"
+        said
         for key, said in keys.left_out.items()
         if key not in devices or devices[key].active
     ]
@@ -145,25 +145,12 @@ def _logger_errors(driver: Any) -> list[str]:
 
 
 def _model_refusal(keys: KeyMap, reason: str) -> AndesAppError:
-    """Tie VeraGrid's reason to the generator and model that caused it."""
-    candidates = list(keys.generators.items())
-    selected: tuple[str, Any] | None = None
-    for key, generator in candidates:
+    """VeraGrid's reason with the generator its model belongs to, where the reason names one."""
+    for key, generator in keys.generators.items():
         model = _machine_model(generator)
-        bus_code = str(getattr(getattr(generator, "bus", None), "code", ""))
-        if (model != "unnamed dynamic model" and model in reason) or (
-            bus_code and bus_code in reason
-        ):
-            selected = (key, generator)
-            break
-    if selected is None and candidates:
-        selected = candidates[0]
-    if selected is None:
-        return AndesAppError(f"VeraGrid refused the RMS dynamic models: {reason}")
-    key, generator = selected
-    return AndesAppError(
-        f"VeraGrid refused generator {key}, model {_machine_model(generator)!r}: {reason}"
-    )
+        if model in reason:
+            return AndesAppError(f"VeraGrid refused generator {key}, model {model!r}: {reason}")
+    return AndesAppError(f"VeraGrid refused the dynamic models of the case: {reason}")
 
 
 def _drop_apart(grid: Any, keys: KeyMap) -> list[str]:
@@ -234,13 +221,13 @@ def run_eig(grid: Any, keys: KeyMap, *, load_model: str) -> dict[str, Any]:
     pf_results = _solved_power_flow(grid)
     driver: Any = None
     try:
-        driver = SmallSignalStabilityRmsDriver(
-            grid,
-            rms_options=RmsOptions(),
-            sss_options=RmsSmallSignalStabilityOptions(),
-            pf_results=pf_results,
-        )
         with shared_parts():
+            driver = SmallSignalStabilityRmsDriver(
+                grid,
+                rms_options=RmsOptions(),
+                sss_options=RmsSmallSignalStabilityOptions(),
+                pf_results=pf_results,
+            )
             driver.run()
     except Exception as exc:  # noqa: BLE001 - VeraGrid reports model errors in its logger
         errors = _logger_errors(driver) if driver is not None else []

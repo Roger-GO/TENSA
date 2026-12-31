@@ -1129,10 +1129,11 @@
      "help": "The exciter it acts on."
     }
    },
-   "engines": {
-    "veragrid": "CCOMP4A"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid starts the units one after the other, and this compensator needs the current of another unit before that one has started"
+   }
   },
   "CCOMP4U1": {
    "group": "VoltComp",
@@ -1145,10 +1146,11 @@
      "help": "The exciter it acts on."
     }
    },
-   "engines": {
-    "veragrid": "CCOMP4U1"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid starts the units one after the other, and this compensator needs the current of another unit before that one has started"
+   }
   },
   "CIM5AL": {
    "group": "Motor",
@@ -1161,10 +1163,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM5AL"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of the case, and a case holds one motor at one bus; give each load its own with CIM5BL"
+   }
   },
   "CIM5AR": {
    "group": "Motor",
@@ -1177,10 +1180,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM5AR"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of an area, and a case holds one motor at one bus; give each load its own with CIM5BL"
+   }
   },
   "CIM5BL": {
    "group": "Motor",
@@ -1209,10 +1213,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM5OW"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of an owner, and a case holds one motor at one bus; give each load its own with CIM5BL"
+   }
   },
   "CIM5ZN": {
    "group": "Motor",
@@ -1225,10 +1230,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM5ZN"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of a zone, and a case holds one motor at one bus; give each load its own with CIM5BL"
+   }
   },
   "CIM6AL": {
    "group": "Motor",
@@ -1241,10 +1247,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM6AL"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of the case, and a case holds one motor at one bus; give each load its own with CIM6BL"
+   }
   },
   "CIM6AR": {
    "group": "Motor",
@@ -1257,10 +1264,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM6AR"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of an area, and a case holds one motor at one bus; give each load its own with CIM6BL"
+   }
   },
   "CIM6BL": {
    "group": "Motor",
@@ -1289,10 +1297,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM6OW"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of an owner, and a case holds one motor at one bus; give each load its own with CIM6BL"
+   }
   },
   "CIM6ZN": {
    "group": "Motor",
@@ -1305,10 +1314,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIM6ZN"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of a zone, and a case holds one motor at one bus; give each load its own with CIM6BL"
+   }
   },
   "CIMTR1": {
    "group": "SynGen",
@@ -1328,10 +1338,11 @@
      "help": "The generator of the power flow that it takes the place of in a dynamic study."
     }
    },
-   "engines": {
-    "veragrid": "CIMTR1"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid's equations have the voltage across the stator of this machine with the wrong sign, so it does not stand still with nothing acting"
+   }
   },
   "CIMTR2": {
    "group": "SynGen",
@@ -1351,10 +1362,11 @@
      "help": "The generator of the power flow that it takes the place of in a dynamic study."
     }
    },
-   "engines": {
-    "veragrid": "CIMTR2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid's equations have the voltage across the stator of this machine with the wrong sign, so it does not stand still with nothing acting; CIM5BL and CIM6BL are motors it runs"
+   }
   },
   "CIMTR3": {
    "group": "SynGen",
@@ -1374,10 +1386,11 @@
      "help": "The generator of the power flow that it takes the place of in a dynamic study."
     }
    },
-   "engines": {
-    "veragrid": "CIMTR3"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid's equations have the voltage across the stator of this machine with the wrong sign, so it does not stand still with nothing acting"
+   }
   },
   "CIMTR4": {
    "group": "SynGen",
@@ -1397,10 +1410,11 @@
      "help": "The generator of the power flow that it takes the place of in a dynamic study."
     }
    },
-   "engines": {
-    "veragrid": "CIMTR4"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid's equations have the voltage across the stator of this machine with the wrong sign, so it does not stand still with nothing acting; CIM5BL and CIM6BL are motors it runs"
+   }
   },
   "CIMWAL": {
    "group": "Motor",
@@ -1413,10 +1427,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIMWAL"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of the case, and a case holds one motor at one bus; give each load its own with CIMWBL"
+   }
   },
   "CIMWAR": {
    "group": "Motor",
@@ -1429,10 +1444,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIMWAR"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of an area, and a case holds one motor at one bus; give each load its own with CIMWBL"
+   }
   },
   "CIMWBL": {
    "group": "Motor",
@@ -1461,10 +1477,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIMWOW"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of an owner, and a case holds one motor at one bus; give each load its own with CIMWBL"
+   }
   },
   "CIMWZN": {
    "group": "Motor",
@@ -1477,10 +1494,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CIMWZN"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "the record stands for all loads of a zone, and a case holds one motor at one bus; give each load its own with CIMWBL"
+   }
   },
   "CMLDALU2": {
    "group": "Motor",
@@ -1493,10 +1511,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CMLDALU2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid takes this composite load only without its motors, its electronic loads and its feeder, which leaves no dynamics of it"
+   }
   },
   "CMLDARU2": {
    "group": "Motor",
@@ -1509,10 +1528,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CMLDARU2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid takes this composite load only without its motors, its electronic loads and its feeder, which leaves no dynamics of it"
+   }
   },
   "CMLDBLU2": {
    "group": "Motor",
@@ -1525,10 +1545,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CMLDBLU2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid takes this composite load only without its motors, its electronic loads and its feeder, which leaves no dynamics of it"
+   }
   },
   "CMLDOWU2": {
    "group": "Motor",
@@ -1541,10 +1562,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CMLDOWU2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid takes this composite load only without its motors, its electronic loads and its feeder, which leaves no dynamics of it"
+   }
   },
   "CMLDZNU2": {
    "group": "Motor",
@@ -1557,10 +1579,11 @@
      "help": "The bus it is connected to."
     }
    },
-   "engines": {
-    "veragrid": "CMLDZNU2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid takes this composite load only without its motors, its electronic loads and its feeder, which leaves no dynamics of it"
+   }
   },
   "COI": {
    "group": "Calculation",
@@ -1618,10 +1641,11 @@
      "help": "The exciter it acts on."
     }
    },
-   "engines": {
-    "veragrid": "COMPCC"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid starts the units one after the other, and this compensator needs the current of another unit before that one has started"
+   }
   },
   "CSVGN1": {
    "group": "SynGen",
@@ -14124,10 +14148,11 @@
      "help": "The exciter it acts on."
     }
    },
-   "engines": {
-    "veragrid": "OEL2C"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid leaves the field current the limiter measures without a value"
+   }
   },
   "OSTB2T": {
    "group": "PSS",
@@ -21167,10 +21192,11 @@
      "help": "The exciter it acts on."
     }
    },
-   "engines": {
-    "veragrid": "STBSVC"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "a case holds a stabiliser at the exciter of a machine, and VeraGrid takes this one only beside a static var compensator"
+   }
   },
   "Shunt": {
    "group": "StaticShunt",
@@ -22202,10 +22228,11 @@
      "help": "The synchronous machine it belongs to."
     }
    },
-   "engines": {
-    "veragrid": "TGOV2"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid shuts the fast valve of this turbine at the start of every study"
+   }
   },
   "TGOV3": {
    "group": "TurbineGov",
@@ -22397,10 +22424,11 @@
      "help": "The exciter it acts on."
     }
    },
-   "engines": {
-    "veragrid": "UEL2C"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid leaves the active and the reactive power the limiter measures without a value"
+   }
   },
   "URST5T": {
    "group": "Exciter",
@@ -22601,10 +22629,11 @@
      "help": "The synchronous machine it belongs to."
     }
    },
-   "engines": {
-    "veragrid": "WESGOV"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid starts the valve of this governor closed, whatever power the unit gives"
+   }
   },
   "WESGOVD": {
    "group": "TurbineGov",
@@ -22617,10 +22646,11 @@
      "help": "The synchronous machine it belongs to."
     }
    },
-   "engines": {
-    "veragrid": "WESGOVD"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid starts the valve of this governor closed, whatever power the unit gives"
+   }
   },
   "WESGOVDU": {
    "group": "TurbineGov",
@@ -22633,10 +22663,11 @@
      "help": "The synchronous machine it belongs to."
     }
    },
-   "engines": {
-    "veragrid": "WESGOVDU"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "VeraGrid starts the valve of this governor closed, whatever power the unit gives"
+   }
   },
   "WPIDHY": {
    "group": "TurbineGov",
@@ -22946,10 +22977,11 @@
      "help": "The converter model it controls."
     }
    },
-   "engines": {
-    "veragrid": "WT4E1"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "when a deep fault is cleared, VeraGrid's converter lets go at once all the active current it was held back from during the fault, and the network has no solution"
+   }
   },
   "WT4G1": {
    "group": "RenGen",
@@ -22969,10 +23001,11 @@
      "help": "The generator of the power flow that it takes the place of in a dynamic study."
     }
    },
-   "engines": {
-    "veragrid": "WT4G1"
-   },
-   "psse": null
+   "engines": {},
+   "psse": null,
+   "not_run": {
+    "veragrid": "when a deep fault is cleared, VeraGrid's converter lets go at once all the active current it was held back from during the fault, and the network has no solution"
+   }
   },
   "WTARA1": {
    "group": "RenAerodynamics",

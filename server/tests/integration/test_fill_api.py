@@ -230,7 +230,7 @@ def test_an_agent_asks_what_is_missing_and_fills_it_in(
     listed = {row["routine"]: row for row in mcp_server.list_analyses(name)}
     assert listed["opf"]["values_to_fill"] == 6
     assert any(said.startswith("with an AC network: ") for said in listed["opf"]["some_wait"])
-    assert any(said.startswith("veragrid: ") for said in listed["tds"]["some_wait"])
+    assert any("veragrid" in said.partition(": ")[0] for said in listed["tds"]["some_wait"])
 
     told = mcp_server.analysis_needs(name, "opf")
     assert not told["ready"] and told["can_fill"]
