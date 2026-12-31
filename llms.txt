@@ -427,7 +427,7 @@ Examples:        GET /examples  → {"examples": [...]}: the catalog of example 
                  all the same, for a value their only engine does not take), "holds" (the data in the file:
                  network, dynamics, every-machine, costs, limits, machine-impedance, every-impedance, ratings, areas), "ready_for" (the analyses that is enough
                  for, by name), "default", "provenance" (kind
-                 andes | bundled | external, file path, sha256, source URL), "extra_files", "citations" ({role, text, bibtex,
+                 andes | bundled | external, file path, sha256, source URL), "extra_files", "layout" (its diagram, written beside the case), "citations" ({role, text, bibtex,
                  doi, url}; role is system, data, software or model: the publication of the system, where the data comes
                  from, the program, or a dynamic model), "licence", "modifications", "caveats", "verification", "links" (for
                  an external entry, which has no file), and for this server "in_workspace", "differs" (the file in the

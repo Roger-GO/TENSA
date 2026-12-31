@@ -27,9 +27,9 @@ To give the diagram room, `Ctrl+B` hides the left sidebar, `Ctrl+\` the right si
 
 **Edit** has **Undo** and **Redo** for the changes of the case and for the arrangement of the diagram, and **Go back to the file**, which reads the case from its file again. That drops what you changed since it was opened, and it asks first when there is something to lose.
 
-**Run** starts a routine in the open session. Each entry that says Run runs: **Run power flow (PF)**, **Run time-domain simulation (TDS)**, **Run eigenvalue analysis (EIG)**, **Run continuation power flow (CPF)** and **Run state estimation (SE)** open the Analysis tab on that analysis and start it, as its own Run button does. One that cannot run yet says why in a notice. An analysis that starts from a power flow solves it by itself. The eigenvalue analysis is greyed out, with the reason under its name, on a case with no dynamic models; the command palette lists it the same way. **Parameter sweep…** and **CPF QV curve of a bus…** need something picked first, and open the place where that is done. **Run again** (`Ctrl+Enter`) names the routine that ran last and starts it once more. **Clear run from view** takes the last time-domain run off the diagram and the plot and leaves it in the run history, which the menu also opens.
+**Run** starts an analysis of the open case, on the engine or engines last chosen for it in the Analysis tab. Each entry that says Run runs: **Run power flow (PF)**, **Run time-domain simulation (TDS)**, **Run eigenvalue analysis (EIG)**, **Run continuation power flow (CPF)** and **Run state estimation (SE)** open the Analysis tab on that analysis and start it, as its own Run button does. One that cannot run yet says why in a notice. An analysis that starts from a power flow solves it by itself. The eigenvalue analysis is greyed out, with the reason under its name, on a case with no dynamic models; the command palette lists it the same way. **Parameter sweep…** and **CPF QV curve of a bus…** need something picked first, and open the place where that is done. **Run again** (`Ctrl+Enter`) names the routine that ran last and starts it once more. **Clear run from view** takes the last time-domain run off the diagram and the plot and leaves it in the run history, which the menu also opens.
 
-While a time-domain run goes, the middle of the bar has a red **Stop run** button and a badge with the simulated time. `Esc` stops the run too. Afterwards the badge says how it ended (`Done at t=10.00`).
+While a time-domain run goes, the middle of the bar has a red **Stop run** button and a badge with the simulated time. `Esc` stops the run too. Afterwards the badge says how it ended (`Done at t=10.00`, or `Lost step at t=1.76` when machines of one network fell out of step).
 
 **Export** saves a bundle, a snapshot or an HTML report, opens the figure of the diagram (see [A figure for a paper](#a-figure-for-a-paper)) and the admittance matrix of the network (**Admittance matrix (Ybus)**), and shows the text **Reports** ANDES writes, with a button that copies one as LaTeX. Plots have an export menu of their own: CSV and PNG, COMTRADE for a time-domain run, and a MATLAB `.mat` file of the state matrix and eigenvalues for the eigenvalue plot.
 
@@ -178,11 +178,11 @@ Pick an analysis and its setup opens under the list. If the case lacks something
 What comes under the engines depends on the choice:
 
 - **One engine.** For a power flow, a time-domain simulation, eigenvalues, a continuation power flow or a state estimation, the results go on the diagram where they belong there, into the tables and into the matching tab of the Results bar, and the case can be changed as soon as the run has ended. [Runs shown on the diagram](#runs-shown-on-the-diagram) goes through these five.
-- **Several engines, or another analysis.** The engines get a translated copy of the case as it is now, with your edits, and the open case is left as it was. The form has the options every ticked engine takes, then a box for each engine with options of its own (**pandapower only**, **VeraGrid only**). An option left alone keeps the value shown in grey, or the engine's own. A time-domain simulation takes the disturbances of the open case here too. With two or more engines, **Tolerances of the comparison** says how far apart two values may be before they count as different.
+- **Several engines, or another analysis.** Every engine gets the case as it is now, with your edits, in its own format. The answers go to the same places as those of one engine: a power flow on the diagram and in the tables, a time-domain run in the Plot tab, eigenvalues in theirs. **Power flow from**, over the diagram, names the engine the values are from and lets you pick another one that answered. The **Analyses** tab has the differences between them. The form has the options every ticked engine takes, then a box for each engine with options of its own (**pandapower only**, **VeraGrid only**). An option left alone keeps the value shown in grey, or the engine's own. A time-domain simulation goes through the same disturbances in every engine. With two or more engines, **Tolerances of the comparison** says how far apart two values may be before they count as different.
 
 ### Running it
 
-The button at the foot of the tab starts the run, and is named for it (**Run power flow**, **Run short circuit**). While it goes, the lines under it say what each engine is doing and for how long, and **Stop** ends it. An engine that had already answered keeps its answer. If a field does not fit, nothing starts and the first such field gets the focus.
+The button at the foot of the tab starts the run, and is named for it (**Run power flow**, **Run short circuit**). While it goes, the lines under it say what each engine is doing and for how long, and **Stop** ends it. An engine that had already answered keeps its answer. If a field does not fit, nothing starts: a line names the field and the cursor goes to it.
 
 ## Results
 
@@ -200,7 +200,7 @@ The **Results** bar has a tab for each kind of answer:
 
 ### After a change of the case
 
-A change of the case takes no result away. The tabs of the Results bar show what they showed, with one line over it that names the change: **Results of the case before you changed active power of PQ_1**, or **before your last 3 changes** when there were several. The button beside the line (**Run PF**, **Run TDS**, **Run EIG**) runs that analysis on the case as it is now, and the line goes with the new result. It goes as well when **Undo** has brought back the case the result was made from.
+A change of the case takes no result away. The tabs of the Results bar show what they showed, with one line over it that names the change: **Results of the case before you changed active power of PQ_1**, or **before your last 3 changes** when there were several. The button beside the line (**Run power flow**, **Run time domain**, **Run eigenvalues**) runs that analysis on the case as it is now, and the line goes with the new result. It goes as well when **Undo** has brought back the case the result was made from.
 
 When more than one result is of an earlier case, **Run all again** runs those analyses one after the other, the power flow first, and says how far it is. **Stop** ends it after the one that is running. A run that fails is said as always, and the next one starts.
 
@@ -218,21 +218,23 @@ An engine that failed or was stopped says why above the differences, and the oth
 
 Under that there is a tab for each engine, with the time it took. It holds a summary, the curves the analysis gives, and its tables, which can be filtered and copied. A click on a row that names an element selects it on the diagram. A table the engine did not fill says so, and **Notes** has what the engine or the translation of the case wants you to know.
 
-To compare two runs of the open session, such as one before and one after a change, use **Compare results** in the command palette or in the export menu of the plot. It takes any two finished runs the browser keeps, or two results documents from files, and shows the largest difference of each series and the pairs of modes.
+To compare two runs of the open case, such as one before and one after a change, use **Compare results** in the command palette or in the export menu of the plot. It takes any two finished runs the browser keeps, or two results documents from files, and shows the largest difference of each series and the pairs of modes.
 
 ## Runs shown on the diagram
 
 These five have a setup of their own when one engine is ticked. 
 
-**Power flow** sets the tolerance and iteration limit, the solver, a flat start, and whether generators are held at their reactive limits. Press **Run PF**. A power flow that does not converge offers adjusted retries.
+**Power flow** sets the tolerance and iteration limit, the solver, a flat start, and whether generators are held at their reactive limits. Press **Run power flow**. A power flow that does not converge offers adjusted retries.
 
-**Time domain** starts with the **Disturbances**: the faults, trips and parameter changes the next run applies, plus any the case file itself holds. **Add disturbance** opens a form for a fault on a bus, a trip or reconnection of a line or a device, or a change of a parameter at a set time. The list belongs to the case, and every engine you run goes through it. Under **TDS configuration** you set the end time (10 s by default), the step, the load model, the groups of variables to stream, the integrator (a fixed-step trapezoidal one, or the adaptive QNDF) and, optionally, any ANDES variable by name. **Frequency control** adds a droop or a fast frequency response on a battery or another distributed generator. **Run TDS** starts it, and **Check initialisation**, in the menu beside that button, tests the start of the run without making one. A run always starts at 0 s from the case as it stands, with the disturbances of the list.
+**Time domain** starts with the **Disturbances**: the faults, trips and parameter changes the next run applies, plus any the case file itself holds. **Add disturbance** opens a form for a fault at a bus, a trip or reconnection, a change of a load in MW and MVAr, a change of the reference of a generator, or a change of a parameter at a set time. The list belongs to the case, and every engine you run goes through it. Under **TDS configuration** you set the end time (10 s by default), the step, the load model, the groups of variables to stream, the integrator (a fixed-step trapezoidal one, or the adaptive QNDF) and, optionally, any ANDES variable by name. **Frequency control** adds a droop or a fast frequency response on a battery or another distributed generator. **Run time domain** starts it, and **Check initialisation**, in the menu beside that button, tests the start of the run without making one. A run always starts at 0 s from the case as it stands, with the disturbances of the list.
 
 The results stream into the **Plot** tab while the run goes: bus voltage, bus angle, generator speed and generator angle, with two cursors that read values and differences between two instants, a scrub bar to replay the run, and a table of response metrics (nadir, rate of change, settling time, overshoot, damping). The metrics describe the whole run, or the stretch between the two cursors; **From the first disturbance** puts the cursors on the earliest thing that disturbs the run (a fault, a trip or a parameter change you scheduled, or an event the case file holds) and on its end, and **Whole run** takes them off again. A signal that only rises reads **no dip** where its nadir would be the start value, and **What the columns mean**, under the table, defines each column.
 
+When machines of one network lose step, a warning over the plot says at what time, and names the two units whose rotors were more than half a turn apart. It is the same for every engine. Some engines end the run there, which is an answer and not a failure; others go on to the end time.
+
 ![Time-domain run with a fault on bus 4 in the results view](img/ui-tds.jpg)
 
-**Eigenvalues** runs the small-signal analysis around the solved power flow (**Run EIG**), which it solves first if need be, and plots the eigenvalues. Click a point to see its participation factors. The plot opens on the poorly damped modes (a damping ratio under 0.05 with a real part under 5 in size), and **All modes** shows the rest; a system with no such mode opens on all of them, with a line that says so. A zero eigenvalue, which a system with no fixed angle reference has, is not one of them: it neither oscillates nor grows. **Parameter sweep**, in the setup, follows the eigenvalues as one parameter changes.
+**Eigenvalues** runs the small-signal analysis around the solved power flow (**Run eigenvalues**), which it solves first if need be, and plots the eigenvalues. Click a point to see its participation factors. The plot opens on the poorly damped modes (a damping ratio under 0.05 with a real part under 5 in size), and **All modes** shows the rest; a system with no such mode opens on all of them, with a line that says so. A zero eigenvalue, which a system with no fixed angle reference has, is not one of them: it neither oscillates nor grows. **Parameter sweep**, in the setup, follows the eigenvalues as one parameter changes.
 
 ![Eigenvalue scatter of the Kundur case](img/ui-eig.jpg)
 
@@ -240,7 +242,7 @@ The results stream into the **Plot** tab while the run goes: bus voltage, bus an
 
 ![Continuation power flow curve of IEEE 14](img/ui-cpf.jpg)
 
-**State estimation** has two steps: **Generate Measurements** builds a measurement set from the power flow, solving it first if need be, and **Run SE** estimates the state from it and plots the residuals. The measurements are of the case they were made from, so a change of the case drops them. While there are some, the form, the tables and the Inspector say so, and the form says afterwards what took them away.
+**State estimation** has two steps: **Generate Measurements** builds a measurement set from the power flow, solving it first if need be, and **Run state estimation** estimates the state from it and plots the residuals. The measurements are of the case they were made from, so a change of the case drops them. While there are some, the form, the tables and the Inspector say so, and the form says afterwards what took them away.
 
 A parameter sweep of time-domain runs is started from the **Run** menu and is shown with its progress.
 
@@ -252,7 +254,7 @@ A parameter sweep of time-domain runs is started from the **Run** menu and is sh
 - The **HTML report** is one self-contained file with the power flow tables, the limits it breaks, the comparison of two power flows, a chart of each plotted quantity, the eigenvalues, the analyses run on chosen engines with how the engines differ, and ANDES's own reports. It opens in any browser and prints.
 - A time-domain run exports as **COMTRADE** (IEEE C37.111): a `.cfg` and an ASCII `.dat` in one `.zip`.
 
-Finished runs of the open session and the kept power flows are stored in the browser, so a reload does not lose them. They are back in the run history and in the Power flow tab the next time the page opens. The case itself is opened again by a reload, with the edits made to it (see [Left sidebar](#left-sidebar)).
+Finished runs and the kept power flows are stored in the browser, so a reload does not lose them. They are back in the run history and in the Power flow tab the next time the page opens. The case itself is opened again by a reload, with the edits made to it (see [Left sidebar](#left-sidebar)).
 
 ### Exporting the case
 

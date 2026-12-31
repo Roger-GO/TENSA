@@ -592,7 +592,6 @@
         "source_url": "https://github.com/CURENT/andes/blob/v2.0.0/andes/cases/ieee39/ieee39_full.xlsx",
         "retrieved": "2026-11-17"
       },
-      "layout": "ieee39.layout.json",
       "citations": [
         {
           "role": "system",

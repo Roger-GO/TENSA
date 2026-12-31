@@ -12,7 +12,7 @@
  *   topology.
  * - The skeleton renders while ELK is in flight.
  * - Click on a node sets the case store's `selectedElement`.
- * - The >30-buses banner shows with no curated layout + no sidecar.
+ * - The >30-buses banner shows with no layout beside the case.
  * - The drift banner shows when `mergeWithDrift` reports drift.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
@@ -959,7 +959,7 @@ describe('SldCanvas', () => {
     expect(screen.getAllByTestId(/^generator-values-/)).toHaveLength(1);
   });
 
-  it('shows the >30-buses banner with no curated layout + no sidecar', async () => {
+  it('shows the >30-buses banner with no layout beside the case', async () => {
     const buses = Array.from({ length: 35 }, (_, i) => bus(i + 1));
     mockTopology = makeTopology(buses);
     act(() => {
@@ -1215,24 +1215,6 @@ describe('SldCanvas', () => {
     expect(screen.queryByTestId('sld-too-large')).not.toBeInTheDocument();
   });
 
-  it('does NOT show the >30-buses banner for a curated case', async () => {
-    const buses = Array.from({ length: 39 }, (_, i) => bus(i + 1));
-    mockTopology = makeTopology(buses);
-    act(() => {
-      useCaseStore.setState({
-        selection: {
-          primaryPath: parseWorkspacePath('ieee39.raw'),
-          addfiles: [],
-        },
-      });
-    });
-    render(withQueryClient(<SldCanvas />));
-    await waitFor(() => {
-      expect(screen.getByTestId('bus-node-1')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('sld-large-banner')).not.toBeInTheDocument();
-  });
-
   // ---- ELK runs only when it can change the drawing -------------------------
 
   /** ELK passes per layout: one, for the places of the buses. The routes are made here. */
@@ -1317,22 +1299,22 @@ describe('SldCanvas', () => {
     expect(screen.getByTestId('sld-drift-banner')).toBeInTheDocument();
   });
 
-  it('skips ELK for a curated case whose layout places every bus', async () => {
-    mockTopology = makeTopology(Array.from({ length: 39 }, (_, i) => bus(i + 1)));
+  it('says nothing of a large case that has a layout, and goes by no name of a file', async () => {
+    const numbers = Array.from({ length: 39 }, (_, i) => i + 1);
+    mockTopology = makeTopology(numbers.map((n) => bus(n)));
+    mockSidecar = sidecarFor(numbers);
     selectCase('ieee39.raw');
-    render(withQueryClient(<SldCanvas />));
+    const view = render(withQueryClient(<SldCanvas />));
     await waitFor(() => {
       expect(screen.getByTestId('bus-node-39')).toBeInTheDocument();
     });
+    expect(screen.queryByTestId('sld-large-banner')).not.toBeInTheDocument();
     expect(elkLayout).not.toHaveBeenCalled();
-  });
-
-  it('runs ELK for a curated case that has a bus the curated layout lacks', async () => {
-    mockTopology = makeTopology(Array.from({ length: 40 }, (_, i) => bus(i + 1)));
-    selectCase('ieee39.raw');
+    view.unmount();
+    mockSidecar = null;
     render(withQueryClient(<SldCanvas />));
     await waitFor(() => {
-      expect(screen.getByTestId('bus-node-40')).toBeInTheDocument();
+      expect(screen.getByTestId('sld-large-banner')).toBeInTheDocument();
     });
     expect(elkLayout).toHaveBeenCalled();
   });

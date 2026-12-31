@@ -73,7 +73,7 @@ export const BRANCH_BUCKETS: ReadonlySet<string> = new Set(['line', 'transformer
  * True when `layout` places anything: a bus, a device or a controller. A sidecar
  * with no position at all is what Reset to auto-layout leaves behind (the server
  * cannot delete one), and the canvas treats it as no saved layout, so the case
- * shows as it did before anything was moved: its curated layout, or auto-layout.
+ * shows as it did before anything was moved: in auto-layout.
  */
 export function hasSavedPositions(layout: SidecarLayout | null): layout is SidecarLayout {
   if (layout === null) return false;
@@ -84,8 +84,7 @@ export function hasSavedPositions(layout: SidecarLayout | null): layout is Sidec
 }
 
 /**
- * Build a fresh sidecar payload from the current coordinate map. Used by
- * `captureLayout` and by curated-layout-export tooling.
+ * Build a fresh sidecar payload from the current coordinate map, for `captureLayout`.
  *
  * Pass `nonBusCoords` to persist generator/load/shunt positions alongside
  * the bus coords, and `sections` for anything version 2 added. Whatever is

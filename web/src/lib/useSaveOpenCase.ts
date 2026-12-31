@@ -27,9 +27,8 @@ import { describeError } from '@/lib/describeError';
 /**
  * Returns a function that writes the layout sidecar of a case file just saved, from
  * the diagram as it is drawn at the time it is called. Not only what was dragged: a
- * case opened in its curated or automatic layout and saved under a new name would
- * otherwise come back laid out differently, since the curated layout goes by the
- * file's name and the automatic one is worked out again. The case file is on disk
+ * case opened in its automatic layout and saved under a new name would otherwise be
+ * worked out again. The case file is on disk
  * whether or not this succeeds, so a failure is not reported. With no diagram drawn
  * there is nothing to write, and the copy the server made of the open case's layout
  * stands.
