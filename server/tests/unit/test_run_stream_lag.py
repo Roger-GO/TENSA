@@ -161,7 +161,7 @@ async def test_a_client_that_keeps_up_gets_every_frame_in_order_and_the_result()
     await asyncio.wait_for(reader, 1)
 
     assert [e["seq"] for e in received if e["type"] == "frame"] == list(range(1, total + 1))
-    assert received[-1] == {"type": "done", "result": {"converged": True}}
+    assert received[-1] == {"type": "done", "result": {"converged": True}, "engine": "andes"}
 
 
 async def test_the_driver_does_not_wait_for_a_client_that_reads_nothing() -> None:
@@ -177,14 +177,14 @@ async def test_the_driver_does_not_wait_for_a_client_that_reads_nothing() -> Non
         *,
         on_metadata: Any,
         on_frame: Any,
-        timeout: float,
+        **_which: Any,
     ) -> dict[str, Any]:
         await on_metadata({"var_columns": ["Bus_1_v"]})
         for _ in range(RUN_CONSUMER_QUEUE_SIZE + 10):
             await on_frame(b"x")
         return {"converged": True, "final_t": 1.0, "callpert_count": 1}
 
-    mgr.invoke_streaming = worker_stream  # type: ignore[method-assign]
+    mgr.calculate_streaming = worker_stream  # type: ignore[method-assign]
     events, first = await _attach(mgr, run_buf)
 
     await asyncio.wait_for(mgr._drive_streaming_run(run_buf, "run_tds", {}), 5)

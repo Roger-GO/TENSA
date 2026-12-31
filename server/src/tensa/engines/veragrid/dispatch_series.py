@@ -97,6 +97,8 @@ class Series:
     dispatch: dict[str, list[float]]
     on: dict[str, list[bool]]
     unserved_mw: list[float]
+    #: The same by the bus of the load: its key, the step and the MW of it.
+    unserved: list[tuple[str | None, int, float]]
     overload_mw: list[float]
     s_from: Any
     s_to: Any
@@ -246,13 +248,21 @@ def solve_series(
         on[key] = [bool(value) for value in runs]
         dispatch[key] = [float(value) + 0.0 for value in np.where(runs, line, 0.0)]
     mine = {id(load) for load in own_loads}
-    columns = [i for i, load in enumerate(grid.get_load_like_devices()) if id(load) in mine]
-    shed = np.abs(np.asarray(result.load_shedding, dtype=float))[1:, columns].sum(axis=1)
+    held = [(i, load) for i, load in enumerate(grid.get_load_like_devices()) if id(load) in mine]
+    by_load = np.abs(np.asarray(result.load_shedding, dtype=float))[1:, [i for i, _ in held]]
+    shed = by_load.sum(axis=1)
+    names = {id(bus): key for key, bus in keys.buses.items()}
     over = np.abs(np.asarray(result.overloads, dtype=float))[1:]
     return Series(
         dispatch=dispatch,
         on=on,
         unserved_mw=[float(value) for value in shed],
+        unserved=[
+            (names.get(id(load.bus)), step, float(by_load[step, at]))
+            for step in range(steps)
+            for at, (_, load) in enumerate(held)
+            if by_load[step, at] > 0.0
+        ],
         overload_mw=[float(value) for value in over.max(axis=1, initial=0.0)],
         s_from=np.real(np.asarray(result.Sf))[1:],
         s_to=np.real(np.asarray(result.St))[1:],

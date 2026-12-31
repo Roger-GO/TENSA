@@ -144,6 +144,30 @@ def _as_phase_shifter(line: LineRecord, shift_deg: float) -> TransformerRecord:
     )
 
 
+def _without_what_andes_puts_in(
+    document: CaseDocument, found: dict[str, Any], bases: dict[tuple[int, str], float]
+) -> dict[str, Any]:
+    """The elements of a MATPOWER file but its buses, with what the file says of them alone.
+
+    ANDES names every element, takes a rating of its own for a unit and gives it a source
+    impedance, none of which such a file has. ``mBase`` is the rating.
+    """
+    told: dict[str, Any] = {}
+    others = (*branches_of(document), *document.loads, *document.shunts)
+    for record in others:
+        told[record.key] = found.get(record.key, record).model_copy(update={"name": None})
+    for unit in document.generators:
+        told[unit.key] = unit.model_copy(
+            update={
+                "name": None,
+                "mbase_mva": bases.get((unit.bus, unit.id)),
+                "r_source_pu": None,
+                "x_source_pu": None,
+            }
+        )
+    return told
+
+
 def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
     """``read`` with what the file says of its buses, branches and loads and ANDES does not.
 
@@ -172,8 +196,9 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
         return records.get(entry.key) if entry is not None else None
 
     limits = facts.voltage_limits if path.suffix.lower() == ".raw" else {}
+    matpower = path.suffix.lower() == ".m"
     for bus in document.buses:
-        changed: dict[str, Any] = {}
+        changed: dict[str, Any] = {"name": facts.bus_names.get(bus.number)} if matpower else {}
         if bus.type == "pv" and bus.number in facts.load_buses:
             changed["type"] = "pq"
         if bus.number in limits:
@@ -234,6 +259,8 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             }
         )
 
+    if matpower:
+        found |= _without_what_andes_puts_in(document, found, facts.machine_bases)
     shifters = {
         line.key: _as_phase_shifter(line, shift)
         for branch, shift in facts.shifts_of_no_ratio.items()
@@ -254,7 +281,9 @@ def _with_what_is_left_out(read: ReadCase, path: Path) -> ReadCase:
             "buses": put_back(document.buses),
             "lines": [line for line in put_back(document.lines) if line.key not in shifters],
             "transformers": [*put_back(document.transformers), *shifters.values()],
+            "generators": put_back(document.generators),
             "loads": put_back(document.loads),
+            "shunts": put_back(document.shunts),
         }
     )
     held = open_case(document, read.held.handles)

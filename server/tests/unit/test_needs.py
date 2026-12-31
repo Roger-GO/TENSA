@@ -18,7 +18,15 @@ from tensa.engines.case_doc import CaseDocument, CostCurveRecord, DynamicRecord
 from tensa.engines.language.fill import FIELDS, field_text, fill
 from tensa.engines.language.held import open_case
 from tensa.engines.language.workbook import write_workbook
-from tensa.engines.needs import ASSUMED, KNOWN, RULES, Missing, needs_of, view_of
+from tensa.engines.needs import (
+    ASSUMED,
+    KNOWN,
+    RULES,
+    Missing,
+    needs_of,
+    too_little_power,
+    view_of,
+)
 from tests._bare_cases import bare_case, whole_case, with_operation_of, with_values, without_machine
 
 _ENGINES = {item.routine: item.engines for item in ANALYSES}
@@ -124,6 +132,39 @@ def test_costs_in_pieces_beside_a_quadratic_one_stop_pandapower_alone() -> None:
     assert _needs(document, "opf")["mixed-costs"].engines == ("pandapower",)
     straight = with_operation_of(whole_case(), "gen:2-1", cost=pieces)
     assert "mixed-costs" not in _needs(straight, "opf")
+
+
+def test_a_part_of_the_network_that_cannot_carry_its_loads_is_told_before_a_dispatch() -> None:
+    """The units of the whole give enough, and the ones of the part that stands alone do not."""
+    from tests._sienna import document_of
+
+    def case(most: float | None, joined: bool = False, zip_p: list[float] | None = None) -> CaseDocument:
+        load: dict[str, Any] = {"p_mw": 10.0, "q_mvar": 0.0}
+        if zip_p is not None:
+            load["zip"] = {"p": zip_p, "q": [0.0, 0.0, 1.0]}
+        given = document_of(
+            "ref pv ref pq", [(1, 2), (3, 4), (2, 3)],
+            [(1, {"p_mw": 5.0}), (2, {"p_mw": 5.0}), (3, {"p_mw": 5.0})],
+            [(2, {"p_mw": 20.0, "q_mvar": 0.0}), (4, load)],
+        )
+        given["lines"][2]["in_service"] = joined
+        for unit, limit in zip(given["generators"], (100.0, 100.0, most), strict=True):
+            unit["op"] = {"p_min_mw": 0.0, "p_max_mw": limit}
+        return CaseDocument.model_validate(given)
+
+    found = _needs(case(9.0), "opf")["too-little-power"]
+    assert "draw 10 MW and it gives 9 MW at most" in found.detail
+    assert [(place.key, place.field, place.now) for place in found.places] == [("gen:3-1", "p_max_mw", 9.0)]
+    assert found.when == "unless the network is left out (copper plate)"
+    assert too_little_power(case(9.0)) == found.detail
+    # One that is given the power, is joined to the rest or has a limit that is not known.
+    for enough in (case(10.0), case(9.0, joined=True), case(None)):
+        assert too_little_power(enough) is None
+    # A load that falls with the voltage can be carried by less than it draws at 1 pu.
+    assert too_little_power(case(9.0, zip_p=[0.5, 0.0, 0.5])) is None
+    assert too_little_power(case(4.0, zip_p=[0.5, 0.0, 0.5])) is not None
+    # A commitment and a series answer with what is not served, so they are not stopped.
+    assert "too-little-power" not in _needs(case(9.0), "uc")
 
 
 def test_crossed_reactive_limits_are_shown_with_what_they_are() -> None:

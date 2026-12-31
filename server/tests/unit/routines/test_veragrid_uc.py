@@ -165,7 +165,7 @@ def test_a_full_line_and_the_price_of_load_not_served(tmp_path: Path) -> None:
     assert _lines(answer)["gen:2-1"] == pytest.approx([0.0, 20.0, 25.0], abs=1e-6)
     assert answer["summary"]["unserved_mwh"] == pytest.approx(5.0, abs=1e-6)
     assert answer["summary"]["cost_usd"] == pytest.approx(800.0 + 300.0 * 45.0, rel=1e-6)
-    assert any("5 MWh of load are not served, at 3000 $/MWh" in note for note in answer["notes"])
+    assert any("5 MWh of load are not served at bus:2 at hour 2, at 3000 $/MWh" in note for note in answer["notes"])
     plate = _run(
         tmp_path / "b", document, load_profile=[0.4, 1.0, 1.2], network_model="copper_plate"
     )

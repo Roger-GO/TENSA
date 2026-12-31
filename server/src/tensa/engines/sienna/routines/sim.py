@@ -16,6 +16,7 @@ from tensa.engines.sienna.operations import (
     said,
 )
 from tensa.engines.sienna.sim import PROFILE_STEPS, SimResult, SimStageResult
+from tensa.engines.sienna.unmet import unmet
 
 
 def _stage(result: SimResult, name: str) -> SimStageResult:
@@ -82,15 +83,23 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         *said(result.notes),
     ]
     hours = real_time.resolution_minutes / 60.0
+    buses = {bus.number: bus.key for bus in document.buses}
+    planned = [row for row in result.slacks if row.get("stage") == "DA"]
+    notes += [f"In the day-ahead plan, {text}" for text in unmet(planned, 1.0, buses)[2]]
     short, over = (
-        math.fsum(row["value"] for row in result.slacks if way in str(row["variable"])) * hours
+        math.fsum(
+            row["value"]
+            for row in result.slacks
+            if row.get("stage") != "DA" and way in str(row["variable"])
+        )
+        * hours
         for way in ("BalanceSlackUp", "BalanceSlackDown")
     )
     if short or over:
         notes.append(
             f"In real time {short:.4g} MWh of load are not served and {over:.4g} MWh are generated "
-            "beyond the load: the units that are on were chosen for the mean load of their hour, "
-            "and a quarter-hour asks for more than they give or less than they can go down to. "
+            "beyond the load: a quarter-hour asks for more than the units that are on give, or "
+            "for less than they can go down to, and they were chosen for the mean of the hour. "
             "The real-time cost does not have these in it."
         )
     return Answer(

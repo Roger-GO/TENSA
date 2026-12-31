@@ -194,6 +194,35 @@ def test_values_an_engine_does_not_take_are_refused_before_it_starts() -> None:
         refuse_unfit("veragrid", "eig", document, leave_out=False)
 
 
+class _FindsNoSolution:
+    async def side_session(self, *_args: Any) -> Any:
+        raise WorkerError("SiennaError", "it did not solve")
+
+
+@pytest.mark.parametrize("engine", ["sienna", "pandapower", "veragrid"])
+def test_a_dispatch_without_a_solution_says_which_units_give_too_little(engine: str) -> None:
+    """The reason is of the case, so it is the same whichever engine did not find one."""
+    whole = whole_case(machines=True)
+    small = [
+        with_op.model_copy(update={"op": with_op.op.model_copy(update={"p_max_mw": 0.5})})
+        for with_op in whole.generators if with_op.op is not None
+    ]
+    assert len(small) == len(whole.generators)
+
+    def detail(document: CaseDocument, **options: Any) -> str:
+        request = SimpleNamespace(routine="opf", engine_options={engine: options}, options={})
+        exchange = {"document": document.model_dump(mode="json", by_alias=True)}
+        outcome = asyncio.run(run_on_engine(_FindsNoSolution(), "one", engine, request, exchange))  # type: ignore[arg-type]
+        assert not outcome.ran and outcome.problem is not None
+        return str(outcome.problem["detail"])
+
+    short = whole.model_copy(update={"generators": small})
+    assert "cannot carry its loads" in detail(short) and detail(short).endswith("(it did not solve)")
+    # With no network the parts share, and a case that gives enough has another reason.
+    assert detail(short, network_model="copper_plate") == "it did not solve"
+    assert detail(whole) == "it did not solve"
+
+
 def test_what_an_engine_can_run_without_refuses_nothing() -> None:
     document = whole_case(machines=True).model_dump(mode="json", by_alias=True)
     refuse_unfit("veragrid", "eig", document, leave_out=False)

@@ -15,6 +15,7 @@ from tensa.engines.sienna.operations import (
     running_case,
     said,
 )
+from tensa.engines.sienna.unmet import unmet
 
 
 def _request(options: dict[str, Any]) -> tuple[list[float], int, int, str]:
@@ -93,12 +94,10 @@ def run(state: Any, options: dict[str, Any]) -> Answer:
         if unit is not None:
             lines[record.key] = power
 
-    unserved_mwh = sum(
-        max(load + result.total_shunt_mw - sum(line[step] for line in lines.values()), 0.0) * step_h
-        for step, load in enumerate(result.total_load_mw)
+    unserved_mwh, _, short = unmet(
+        result.slacks, step_h, {bus.number: bus.key for bus in document.buses}
     )
-    if unserved_mwh < 1e-6 * step_h * max(1.0, *result.total_load_mw):
-        unserved_mwh = 0.0  # the solver's tolerance
+    notes.extend(short)
     return Answer(
         method=method,
         status="solved",

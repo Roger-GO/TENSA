@@ -150,7 +150,7 @@ def _named_losses(document: CaseDocument, base_mva: float) -> list[str]:
         )
     holds = {
         "bus_names", "areas", "zones", "emergency_ratings", "angle_limits", "earth", "voltage_dependence",
-        "machine_base", "source_reactance", "costs", "switching_costs", "ramps",
+        "machine_base", "source_reactance", "unit_angle", "costs", "switching_costs", "ramps",
     }
     notes += left_out(document, "A MATPOWER file", holds)
     if dynamic := dynamic_kinds(document):

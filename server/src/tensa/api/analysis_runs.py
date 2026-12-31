@@ -36,6 +36,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import model_notes
+from tensa.engines.needs import too_little_power
 from tensa.engines.ops import ENGINE_LABELS, engines_with_op
 from tensa.engines.results_doc import (
     EngineBlock,
@@ -770,6 +771,12 @@ async def run_on_engine(
         }
     except Exception as exc:  # noqa: BLE001 - one engine's failure is an outcome beside the others
         problem = _problem(exc)
+        if request.routine == "opf":
+            # Each engine says that it found no solution in words of its own, and none says why.
+            asked = {**request.options, **request.engine_options.get(engine, {})}
+            alone = asked.get("network_model") != "copper_plate"
+            why = too_little_power(CaseDocument.model_validate(exchange["document"])) if alone else None
+            problem |= {"detail": f"{why} ({problem['detail']})"} if why else {}
     return EngineAnalysisOutcome(
         engine=engine,
         ran=document is not None,

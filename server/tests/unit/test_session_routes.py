@@ -1,7 +1,7 @@
 """What the session routes answer, driven against synthesized sessions (no worker,
 no ANDES), the way ``test_session_idle.py`` drives ``GET /sessions/{id}``.
 
-Each session reports the engine it was created for, ``GET /sessions`` lists them in
+No session says an engine, since it holds a case and none, ``GET /sessions`` lists them in
 the order they were created, and an app whose session manager is not in place yet
 says so with a 500 on every route instead of failing on the missing manager.
 """
@@ -57,18 +57,15 @@ def _manager_with(sessions: list[tuple[str, str]]) -> SessionManager:
     return mgr
 
 
-def test_each_session_reports_its_own_engine(tmp_path: Path) -> None:
-    mgr = _manager_with([("s-andes", "andes"), ("s-sienna", "sienna")])
+def test_no_session_says_an_engine(tmp_path: Path) -> None:
+    mgr = _manager_with([("s-one", "andes"), ("s-other", "andes")])
     with TestClient(_app(tmp_path)) as client:
         client.app.state.session_manager = mgr  # type: ignore[attr-defined]
 
-        assert client.get("/api/sessions/s-sienna").json()["engine"] == "sienna"
-        assert client.get("/api/sessions/s-andes").json()["engine"] == "andes"
+        assert "engine" not in client.get("/api/sessions/s-one").json()
         listed = client.get("/api/sessions").json()["sessions"]
-        assert {s["session_id"]: s["engine"] for s in listed} == {
-            "s-andes": "andes",
-            "s-sienna": "sienna",
-        }
+        assert [s["session_id"] for s in listed] == ["s-one", "s-other"]
+        assert not any("engine" in session for session in listed)
 
 
 def test_sessions_are_listed_in_the_order_they_were_created(tmp_path: Path) -> None:

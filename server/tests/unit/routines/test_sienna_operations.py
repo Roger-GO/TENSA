@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import ElementValidationError, SiennaError
+from tensa.core.open_case import OpenCase
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.routines import run_routine
@@ -21,6 +22,7 @@ from tensa.engines.sienna.dispatch import dispatch_result
 from tensa.engines.sienna.operations import check_case
 from tensa.engines.sienna.sim import sim_result
 from tensa.engines.sienna.uc import uc_result
+from tests._sienna import as_it_stands
 
 # Unit A at bus 1 gives 50 to 200 MW and costs 500 $ to start, unit B at bus 2 up to 200 MW. A
 # third unit, beside B, is off. The three reactances are equal and the line 1-3 takes 60 MVA.
@@ -232,6 +234,12 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
             {"name": "gen-2", "bus": 2, "id": "2", "on": [False, True], "p_mw": [0.0, 40.0]},
         ],
         "cost": {"energy": 1.0, "startup": 2.0, "shutdown": 0.0, "fixed": 3.0, "total": 6.0}, "notes": [],
+        "slacks": [
+            {"variable": "SystemBalanceSlackUp__ACBus", "element": "2", "bus": 2,
+             "time": "2026-01-01T00:00:00", "value": 30.0},
+            {"variable": "SystemBalanceSlackDown__ACBus", "element": "1", "bus": 1,
+             "time": "2026-01-01T00:30:00", "value": 8.0},
+        ],
     }
     answer = _study(monkeypatch, "uc", [payload], load_profile=[1.0, 1.0], step_min=30.0)
     assert answer["summary"] == {"cost_usd": 6.0, "unserved_mwh": 15.0}
@@ -242,6 +250,10 @@ def test_load_that_is_not_served_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
     assert answer["notes"] == [
         "The case gives gen:1-1, gen:2-1 no ramp rate up and no ramp rate down and no minimum "
         "time on and no minimum time off, so none holds there.",
+        "15 MWh of load are not served at bus:2 at hour 0: the units, or the branches that lead "
+        "there, cannot give more. The cost does not have them in it.",
+        "4 MWh are generated beyond the load at bus:1 at hour 0.5: the units that must run cannot "
+        "go down further.",
     ]
     failed = _study(monkeypatch, "uc", ["unit commitment did not solve: RunStatus.FAILED = 2"], load_profile=[9.0])
     assert failed["converged"] is False
@@ -333,7 +345,9 @@ def julia(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
         (folder / f"{name}.m").write_text(text, encoding="utf-8")
         bridge = {"bridge": opened[0]._require_bridge()} if opened else {}
         state = SiennaState(workspace=str(folder), session_id=name, owner_pid=None, **bridge)
-        state.load_case(folder / f"{name}.m")
+        case = OpenCase(workspace=folder)
+        case.load_case(folder / f"{name}.m")
+        as_it_stands(case, state)
         opened.append(state)
         return state
 
@@ -403,7 +417,11 @@ def test_commitment_by_hand(julia: Any) -> None:
           for key in ("gen:1-1", "gen:2-1", "gen:2-2")}
     assert on == {"gen:1-1": [False, True, True, False], "gen:2-1": [True, False, False, True],
                   "gen:2-2": [False] * 4}
-    assert _real(state, "uc", load_profile=[0.4, 5.0])["converged"] is False
+    # The two units give 400 MW between them and the last hour asks for 500.
+    short = _real(state, "uc", load_profile=[0.4, 5.0], network_model="copper_plate")
+    assert short["converged"] is True
+    assert short["summary"]["unserved_mwh"] == pytest.approx(100.0, abs=1e-3)
+    assert any("100 MWh of load are not served" in note and "at hour 1" in note for note in short["notes"])
 
 
 @pytest.mark.sienna
@@ -492,7 +510,9 @@ def test_a_day_by_hand(julia: Any) -> None:
     assert curve["lines"]["gen:1-1"] == pytest.approx([0] * 4 + [120] * 4 + [150] * 4 + [0] * 84,
                                                       abs=1e-3)
     late = _real(state, "sim", load_profile=[1.0] * 90 + [5.0] * 6)
-    assert late["converged"] is False
+    # From 22:30 on 500 MW are asked of units that give 400: six quarters of 100 MW.
+    assert late["converged"] is True
+    assert late["summary"]["unserved_mwh"] == pytest.approx(150.0, abs=1e-3)
 
 
 @pytest.mark.sienna

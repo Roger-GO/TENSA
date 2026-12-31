@@ -13,6 +13,7 @@ import asyncio
 from typing import Any
 
 from tensa.api.routes.studies import _run_status, _run_study
+from tensa.core.session import Calculated
 from tensa.engines.study_doc import StudyDocument
 
 
@@ -39,11 +40,18 @@ class _FakeManager:
     ) -> Any:
         return self._payloads[op]
 
-    async def invoke_streaming(
+    async def calculate(
+        self, sid: str, op: str, args: dict[str, Any], *, engine: str, timeout: float
+    ) -> Calculated:
+        return Calculated(engine, self._payloads[op])
+
+    async def calculate_streaming(
         self,
         sid: str,
         op: str,
         args: dict[str, Any],
+        *,
+        engine: str,
         on_metadata: Any,
         on_frame: Any,
         timeout: float,
