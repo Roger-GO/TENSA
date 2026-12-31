@@ -52,14 +52,33 @@ def _same(left: Any, right: Any) -> bool:
     return both_open or math.isclose(left, right, rel_tol=1e-9, abs_tol=1e-11)
 
 
+def _machine_numbers(system: Any) -> dict[str, dict[str, float]]:
+    """The rating and the source impedance of the machine on each static generator, by the names
+    the static generator has them under."""
+    found: dict[str, dict[str, float]] = {}
+    for model in system.models.values():
+        if model.group != "SynGen":
+            continue
+        source = next((x for x in ("xd2", "xd1") if x in model.params), None)
+        for place, gen in enumerate(model.gen.v):
+            found[str(gen)] = {
+                "Sn": _plain(model.Sn.v[place]), "ra": _plain(model.ra.v[place]),
+                **({} if source is None else {"xs": _plain(getattr(model, source).v[place])}),
+            }
+    return found
+
+
 def differences(want: Any, got: Any) -> Iterator[str]:
     """What ``got`` has otherwise than ``want``: a device more or fewer, a param of one.
 
     The name of a device is left out, since ANDES gives one to a device that has none, and so
-    are the params a device takes from another one when the System is set up.
+    are the params a device takes from another one when the System is set up. A unit has one
+    rating and one impedance, those of its machine, so a static generator that has them has what
+    the case says, whatever the file has beside.
     """
     from andes.core.param import ExtParam
 
+    machines = _machine_numbers(got)
     for name, model in want.models.items():
         other = got.models[name]
         if name in _NOT_THE_CASE:
@@ -77,5 +96,6 @@ def differences(want: Any, got: Any) -> Iterator[str]:
                     continue
                 left = _plain(param.v[position])
                 right = _plain(other.params[own].v[at[str(idx)]])
-                if not _same(left, right):
+                of_machine = (machines.get(str(idx)) or {}).get(own) if name in ("PV", "Slack") else None
+                if not _same(left, right) and (of_machine is None or not _same(of_machine, right)):
                     yield f"{name} {idx}: {own} is {left!r}, not {right!r}"

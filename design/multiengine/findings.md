@@ -139,7 +139,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | E131 | A pandapower file gives its external grid a short-circuit power, and the short circuit was refused for want of a machine reactance. | Short circuit, protection, unbalanced fault | Done: the grid has the impedance of that power, and a unit can be given its rated power factor (1 for a grid). To add: let a person give a grid connection its short-circuit power and R/X in the element form, instead of a reactance. | M |
 | E132 | The optimal power flow in pandapower held a transformer to its rating without its charging, so its loading came out up to 5 % over. | Optimal power flow | Done: the limit is on the power at the ends of the branch, charging included. | S |
 | E133 | A pandapower file with no highest loading runs without branch limits in pandapower and with them in TENSA, and the costs differ. | Optimal power flow | Done: said when the file is opened. To add: a choice to run without the ratings. | S |
-| E134 | A load of constant power has no solution beside a short that takes nearly all the voltage. ANDES and Sienna then end the run and say only that the simulation did not converge. | Time domain | When a run ends in a fault and a load has a share of constant power, say so and offer to run those loads as constant impedance. | S |
+| E134 | A load of constant power has no solution beside a short that takes nearly all the voltage. ANDES and Sienna then end the run and said only that the simulation did not converge. | Time domain | Done: the answer names the fault and the loads, and says to run them as constant impedance. To add: a button that does it. | S |
 
 ## Faster
 

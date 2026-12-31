@@ -130,12 +130,13 @@ def test_the_swing_modes_of_classical_machines_are_those_of_andes(seed: int, fol
     _held(0, folder)
     document = as_it_runs(whole_system(seed))
     document.devices = []
-    state = SiennaState(workspace=str(folder), session_id=f"m{seed}", owner_pid=None)
-    state.load_document(document)
+    case = OpenCase(workspace=folder)
+    case.load_document(document)
     units = [unit.key for unit in document.generators if unit.in_service]
-    state.fill_values({key: {"GENCLS.M": 6.0 + i, "GENCLS.xd1": 0.3} for i, key in enumerate(units)})
+    case.fill_values({key: {"GENCLS.M": 6.0 + i, "GENCLS.xd1": 0.3} for i, key in enumerate(units)})
+    state = as_it_stands(case, SiennaState(workspace=str(folder), session_id=f"m{seed}", owner_pid=None))
     wrapper = Wrapper(workspace=folder)
-    wrapper.load_document(state.case_document())
+    wrapper.load_document(case.case_document())
     modes = []
     for session in (state, wrapper):
         assert session.run_pflow().converged

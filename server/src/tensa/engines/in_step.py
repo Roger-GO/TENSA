@@ -127,9 +127,43 @@ def what_to_say(found: OutOfStep, case: CaseDocument, *, ended: bool = False) ->
     )
 
 
+#: How long after the last step a solver reached the event it could not pass may be, in seconds.
+_A_STEP = 0.05
+
+
+def beside_a_short(
+    case: CaseDocument, acting: Iterable[Disturbance], load_model: str | None, at: float
+) -> str | None:
+    """Why a run may have ended at ``at``: a fault is on there, and loads draw constant power.
+
+    Beside a short that takes most of the voltage such a load wants a current no network gives,
+    so the equations have no solution, whatever the solver.
+    """
+    fault = next(
+        (
+            item for item in acting
+            if item.kind == "bus_fault" and item.t_on is not None and item.t_clear is not None
+            and item.t_on - _A_STEP <= at <= item.t_clear + _A_STEP
+        ),
+        None,
+    )
+    if fault is None or load_model == "impedance":
+        return None
+    if load_model != "power" and not any(
+        load.in_service and load.zip is not None and (load.zip.p[2] or load.zip.q[2])
+        for load in case.loads
+    ):
+        return None
+    return (
+        f"The fault at {fault.bus} was on then, and loads of the case draw constant power, which "
+        "can have no solution at the low voltage beside a fault. Run it with the loads as "
+        "constant impedance, or with a larger reactance of the fault."
+    )
+
+
 def _name(key: str, case: CaseDocument) -> str:
     name = next((unit.name for unit in case.generators if unit.key == key), None)
     return f"{name} ({key})" if name else key
 
 
-__all__: Sequence[str] = ["OutOfStep", "out_of_step", "what_to_say"]
+__all__: Sequence[str] = ["OutOfStep", "beside_a_short", "out_of_step", "what_to_say"]

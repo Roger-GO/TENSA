@@ -36,7 +36,7 @@ from tensa.engines.angle_limits import angle_limit_notes
 from tensa.engines.capabilities import engine_capabilities
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.fidelity import UNSUPPORTED, model_notes
-from tensa.engines.in_step import OutOfStep, out_of_step, what_to_say
+from tensa.engines.in_step import OutOfStep, beside_a_short, out_of_step, what_to_say
 from tensa.engines.lacking import LEAVE_OUT
 from tensa.engines.left_without import said_of_units, units_left_without
 from tensa.engines.needs import too_little_power
@@ -621,6 +621,9 @@ async def _document_for_run(
             # An engine that ends its run there says so in words of its own, first of its notes.
             ended = outcome == "failed" and "out of step" in str(payload.get("message"))
             notes = [what_to_say(apart, case, ended=ended), *notes[1 if ended else 0 :]]
+        elif outcome == "failed":
+            why = beside_a_short(case, acting, request.load_model, float(payload.get("final_t") or 0.0))
+            notes[1:1] = [why] if why else []
         return _Answered(document, notes, out_of_step=apart)
     if request.routine == "opf":
         dispatch = _sienna_opf_wire(payload) if engine == "sienna" else payload

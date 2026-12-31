@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from tensa.engines.case_doc import CaseDocument
-from tensa.engines.in_step import OutOfStep, out_of_step, what_to_say
+from tensa.engines.in_step import OutOfStep, beside_a_short, out_of_step, what_to_say
 from tensa.engines.results_doc import EngineBlock, ResultsDocument, Series
 from tensa.engines.study_doc import Disturbance
 
@@ -114,3 +114,34 @@ def test_the_answer_holds_it() -> None:
         engine="any", ran=True, seconds=1.0, document=None, problem=None, notes=[], out_of_step=apart
     )
     assert outcome.model_dump()["out_of_step"]["t"] == 1.0
+
+
+_SHORT = {"kind": "bus_fault", "bus": "bus:1", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0.0, "x_pu": 0.01}
+_POWER, _IMPEDANCE = [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("law", "share", "at", "said"),
+    [
+        (None, _POWER, 1.0, True),
+        (None, [0.7, 0.0, 0.3], 1.1, True),
+        ("power", _IMPEDANCE, 1.05, True),
+        ("impedance", _POWER, 1.0, False),
+        (None, _IMPEDANCE, 1.0, False),
+        (None, None, 1.0, False),
+        (None, _POWER, 2.0, False),
+        (None, _POWER, 0.5, False),
+    ],
+)
+def test_a_run_that_ends_beside_a_short_with_constant_power_says_what_can_be_done(
+    law: str | None, share: list[float] | None, at: float, said: bool
+) -> None:
+    load: dict[str, object] = {"key": "load:2-1", "bus": 2, "id": "1", "p_mw": 10.0}
+    if share is not None:
+        load["zip"] = {"p": share, "q": _IMPEDANCE}
+    case = _case().model_dump(by_alias=True) | {"loads": [load]}
+    why = beside_a_short(
+        CaseDocument.model_validate(case), [Disturbance.model_validate(_SHORT)], law, at
+    )
+    assert (why is not None) is said
+    assert why is None or ("bus:1" in why and "constant impedance" in why)
