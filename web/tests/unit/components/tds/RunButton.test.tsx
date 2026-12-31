@@ -64,7 +64,8 @@ import { useRunsStore, DEFAULT_MEMORY_BUDGET_BYTES } from '@/store/runs';
 import { useRunModeStore } from '@/store/runMode';
 import { runLabel } from '@/lib/runLabel';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
-import type { CaseEvent, FaultSpec } from '@/api/types';
+import type { CaseEvent } from '@/api/types';
+import { blankFault } from '@/lib/disturbances';
 import { arrowFrame } from '../../helpers/frames';
 import { chooseEngines, engineEntry, forgetEngines } from '../../helpers/engines';
 
@@ -167,7 +168,7 @@ function seedReady(
       : { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
     topology: {
       state: opts.topologyState ?? 'pre-setup',
-      buses: [],
+      buses: [{ idx: 4, name: '4', kind: 'Bus', key: 'bus:4', params: {} }],
       lines: [],
       transformers: [],
       generators: [],
@@ -181,14 +182,7 @@ function seedReady(
   });
   useSessionStore.setState({ sessionId: parseSessionId(SESSION_ID) });
   if (opts.withDisturbances) {
-    const spec: FaultSpec = {
-      kind: 'fault',
-      bus_idx: '4',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.0001,
-      rf: 0,
-    };
+    const spec = blankFault('bus:4');
     useDisturbanceStore.setState({
       disturbances: [{ id: 'd-1', spec }],
       dirty: true,
@@ -605,9 +599,7 @@ describe('<RunButton /> v0.2 — PF branch (legacy v0.1 flow still works)', () =
   it('runs the power flow a command asked for, and goes to PF mode for it', async () => {
     // "Run power flow (PF)" in the Run menu and the palette.
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: 1, tf: 1, tc: 1.1 } as unknown as FaultSpec },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:1') }],
       dirty: true,
       committed: false,
     });
@@ -1107,12 +1099,12 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
 
       expect(toastInfoMock).toHaveBeenCalledTimes(1);
       const [title, opts] = toastInfoMock.mock.calls[0] as [string, { description: string }];
-      expect(title).toBe('No fault is set');
+      expect(title).toBe('Nothing is scheduled');
       expect(opts.description).toMatch(
-        /Neither the list of disturbances nor the case schedules.*Disturbances in the time-domain setup \(Analysis tab\)/,
+        /Nothing disturbs this run, here or in the case.*Disturbances in the time-domain setup \(Analysis tab\)/,
       );
       // It claims nothing about the curves.
-      expect(opts.description).not.toMatch(/flat/);
+      expect(opts.description).not.toMatch(/flat|stays/);
     });
 
     it('says nothing of the kind when the case defines an event of its own', async () => {
@@ -1139,7 +1131,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         expect(useRunsStore.getState().runs['run-case-event']?.state).toBe('done');
       });
 
-      expect(toastInfoMock).not.toHaveBeenCalledWith('No fault is set', expect.anything());
+      expect(toastInfoMock).not.toHaveBeenCalledWith('Nothing is scheduled', expect.anything());
     });
 
     it('says nothing of the kind when a bundle or snapshot replayed a disturbance', async () => {
@@ -1156,7 +1148,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         expect(useRunsStore.getState().runs['run-restored']?.state).toBe('done');
       });
 
-      expect(toastInfoMock).not.toHaveBeenCalledWith('No fault is set', expect.anything());
+      expect(toastInfoMock).not.toHaveBeenCalledWith('Nothing is scheduled', expect.anything());
     });
 
     it('says nothing of the kind when a fault is set', async () => {
@@ -1170,7 +1162,7 @@ describe('<RunButton /> v0.2 — TDS branch (happy path + error routing)', () =>
         expect(useRunsStore.getState().runs['run-fault']?.state).toBe('done');
       });
 
-      expect(toastInfoMock).not.toHaveBeenCalledWith('No fault is set', expect.anything());
+      expect(toastInfoMock).not.toHaveBeenCalledWith('Nothing is scheduled', expect.anything());
     });
   });
 
@@ -2419,9 +2411,7 @@ describe('<RunButton /> v0.2 — abort + reset', () => {
     seedReady();
     // A disturbance makes TDS the mode (the mode switch is locked during a run).
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: true,
     });
@@ -2523,9 +2513,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
   it('no case loaded: the check is refused with the run button’s reason', async () => {
     // A disturbance puts the button in TDS mode even with no case behind it.
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: false,
     });
@@ -2559,9 +2547,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
   it('while a TDS run streams, the check is refused and the run button still offers Stop run', async () => {
     seedReady();
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: true,
     });
@@ -2600,9 +2586,7 @@ describe('<RunButton /> — Check initialisation (TDS-INIT)', () => {
   it('a finished run leaves the check offered', async () => {
     seedReady();
     useDisturbanceStore.setState({
-      disturbances: [
-        { id: 'd1', spec: { kind: 'fault', bus_idx: '4', tf: 1, tc: 1.1, xf: 0.05, rf: 0 } },
-      ],
+      disturbances: [{ id: 'd1', spec: blankFault('bus:4') }],
       dirty: false,
       committed: true,
     });

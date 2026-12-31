@@ -23,15 +23,22 @@ import type { DisturbanceSpec, TopologySummary } from '@/api/types';
 import { __resetCascadeForTests } from '@/store';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
-import { blankFaultSpec, useDisturbanceStore } from '@/store/disturbance';
+import { blankFault } from '@/lib/disturbances';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useSessionStore } from '@/store/session';
 import { useStaleResultsStore } from '@/store/staleResults';
 
 const SESSION = parseSessionId('sess-1');
 const BASE = '/api/sessions/sess-1';
-const FAULT: DisturbanceSpec = { ...blankFaultSpec(), bus_idx: 7 };
-const OTHER: DisturbanceSpec = { ...blankFaultSpec(), bus_idx: 9, tf: 2, tc: 2.1 };
+const FAULT: DisturbanceSpec = blankFault('bus:7');
+const OTHER: DisturbanceSpec = {
+  kind: 'setpoint',
+  target: 'gen:9-1',
+  t: 2,
+  signal: 'p_ref',
+  value: 0.1,
+};
 
 function topology(more: Partial<TopologySummary> = {}): TopologySummary {
   return {
@@ -100,7 +107,7 @@ describe('taking off what the session holds', () => {
           refusals -= 1;
           return busy();
         }
-        if (key === 'GET /disturbances') return json({ disturbances: held });
+        if (key === 'GET /disturbances') return json({ disturbances: [], neutral: held });
         if (key === 'DELETE /disturbances') {
           held = [];
           return new Response(null, { status: 204 });
@@ -171,7 +178,9 @@ describe('taking off what the session holds', () => {
 
   it('puts the disturbances a snapshot brought on the list, each once, and keeps them through the next run', async () => {
     useDisturbanceStore.getState().addDisturbance(FAULT);
-    held = [{ ...FAULT, bus_idx: '7' } as DisturbanceSpec, OTHER];
+    // The server writes the method out where the page left it.
+    held = [FAULT, { ...OTHER, method: '=' } as DisturbanceSpec];
+    useDisturbanceStore.getState().addDisturbance(OTHER);
     const { result } = hook(() => ({
       restore: useRestoreSnapshot(),
       takeOff: useTakeOffDisturbances(),

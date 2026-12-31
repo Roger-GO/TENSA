@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 
 /**
- * DaeVariablePicker: choose ANDES variables to record in the next run, beside
+ * DaeVariablePicker: choose model variables to record in the next run, beside
  * the variable groups. Any state or algebraic variable the loaded models define
  * can be picked by the name ANDES gives it (``omega GENROU 1``, ``vf GENROU 2``,
  * ``v EXST1 1``); each becomes a column of the run, and the run's plot lists it
@@ -71,7 +71,7 @@ export function DaeVariablePicker({ className }: { className?: string }) {
       aria-describedby="tds-config-dae-vars-hint"
     >
       <legend className="text-muted-foreground text-xs font-medium">
-        ANDES variables to record (optional)
+        Model variables to record (optional)
       </legend>
       <p id="tds-config-dae-vars-hint" className="text-muted-foreground text-[10px] leading-snug">
         Any state or algebraic variable of the models, named as ANDES names it (for example{' '}
@@ -124,7 +124,7 @@ export function DaeVariablePicker({ className }: { className?: string }) {
         disabled={!usable}
         onChange={(e) => setText(e.target.value)}
         placeholder="Search, e.g. omega genrou"
-        aria-label="Search ANDES variables"
+        aria-label="Search the model variables"
         data-testid="tds-config-dae-search"
         className={cn(
           'bg-background border-border h-7 rounded border px-2 text-xs',
@@ -137,12 +137,12 @@ export function DaeVariablePicker({ className }: { className?: string }) {
         <DaeVariableResults search={search} picked={picked} toggle={toggle} />
       ) : (
         <p data-testid="tds-config-dae-status" className="text-muted-foreground text-[10px]">
-          Load a case to list its ANDES variables.
+          Load a case to list its model variables.
         </p>
       )}
       {room <= 0 ? (
         <span role="alert" className="text-danger text-[10px]">
-          A run records at most {MAX_TDS_DAE_VARS} ANDES variables.
+          A run records at most {MAX_TDS_DAE_VARS} model variables.
         </span>
       ) : null}
     </fieldset>
@@ -195,7 +195,7 @@ function DaeVariableResults({
   return (
     <>
       <ul
-        aria-label="ANDES variables"
+        aria-label="Model variables"
         data-testid="tds-config-dae-results"
         className="border-border flex max-h-40 flex-col overflow-auto rounded border"
       >

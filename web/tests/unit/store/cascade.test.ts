@@ -33,7 +33,8 @@ import { saveInPlaceTarget } from '@/lib/saveInPlace';
 import { useAnalysesStore } from '@/store/analyses';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { useCaseStore } from '@/store/case';
-import { blankFaultSpec, useDisturbanceStore } from '@/store/disturbance';
+import { blankFault } from '@/lib/disturbances';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { usePflowStore } from '@/store/pflow';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
@@ -144,7 +145,7 @@ describe('store cascade — case change', () => {
     useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
     usePflowStore.getState().setLastRun(PF);
     useAnalyzeStore.getState().setEigResult(EIG);
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: 7 });
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
     useEditJournalStore.getState().record({ op: 'undo' });
     useLayoutHistoryStore.setState({ past: [{} as never] });
     useSldStore.setState({ pickedNodeIds: ['1'], pickedCount: 1 });
@@ -252,7 +253,7 @@ describe('store cascade — case change', () => {
 
 describe('store cascade — scheduled disturbances', () => {
   function scheduleFault(): void {
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: 7 });
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
   }
 
   it('drops the disturbances scheduled for the old case when another case is set', () => {

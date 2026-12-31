@@ -29,6 +29,7 @@ import { useEditJournalStore } from '@/store/editJournal';
 import { useSessionStore } from '@/store/session';
 import { caseRevisionNow } from '@/lib/caseRevision';
 import { keepAbout } from '@/lib/runAbout';
+import { syncDisturbances } from './heldDisturbances';
 import { BUSY_READ } from './busyRead';
 import { useReadableSession } from './caseReady';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
@@ -158,12 +159,20 @@ export function useRunAnalysis(): UseMutationResult<
   number
 > {
   const sessionId = useSessionStore((s) => s.sessionId);
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ request }: RunAnalysisVars) =>
-      await andesClient.post<RunAnalysisResponse>(sessionPath(sessionId, '/analyses'), {
+    mutationFn: async ({ request, analysis }: RunAnalysisVars) => {
+      // Without a list of its own, the run goes through what the session has, whichever engines
+      // it is on: the same list a run on one engine posts.
+      const takes = analysis?.takes.includes('disturbances') ?? request.routine === 'tds';
+      if (sessionId !== null && takes && !request.disturbances) {
+        await syncDisturbances(queryClient, sessionId);
+      }
+      return await andesClient.post<RunAnalysisResponse>(sessionPath(sessionId, '/analyses'), {
         body: request,
         timeoutMs: RUN_ANALYSIS_TIMEOUT_MS,
-      }),
+      });
+    },
     onMutate: ({ request, analysis }) => {
       const id = useAnalysesStore.getState().begin(request, sessionId);
       if (request.routine === 'tds') keepAbout(id);

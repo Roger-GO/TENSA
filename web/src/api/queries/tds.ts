@@ -7,7 +7,6 @@ import type { UseMutationResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import type {
   AbortResponse,
-  AddDisturbancesRequest,
   AddDisturbancesResponse,
   ComtradeExportRequest,
   DisturbanceSpec,
@@ -19,57 +18,34 @@ import type {
 } from '@/api/types';
 import { engineField, engineForOpNow } from '@/lib/chosenEngines';
 import { startingPowerFlow } from '@/lib/startingPowerFlow';
-import { useAnalyzeStore } from '@/store/analyze';
-import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunsStore } from '@/store/runs';
 import { isBusyRefusal } from '@/api/replayJournal';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
-import { takeOffDisturbances } from './heldDisturbances';
+import { postDisturbances, takeOffDisturbances } from './heldDisturbances';
 
 export interface CommitDisturbancesVars {
   sessionId: SessionId;
-  /** Local disturbance specs to commit. Caller MUST ensure ``length >= 1`` —
-   *  the substrate's ``AddDisturbancesRequest`` has ``min_length=1`` and
-   *  rejects an empty list with 422. The Unit 7 RunButton path skips this
-   *  call entirely when the local list is empty. */
+  /** At least one: the server refuses an empty list. */
   disturbances: readonly DisturbanceSpec[];
 }
 
 /**
- * ``POST /sessions/{id}/disturbances``. Commits the local disturbance
- * editor list to the substrate ahead of a TDS run. On 201, the
- * disturbance slice's ``markCommitted`` flag is flipped so the UI
- * reflects "in sync". 422 surfaces as a thrown ``ProblemDetailsError`` —
- * the caller (Unit 7's RunButton) inspects the error and shows it on the
- * failing disturbance row rather than as a global toast.
+ * ``POST /sessions/{id}/disturbances`` ahead of a time-domain run, as a job of its own. A 422
+ * names the disturbance the case has no element for, which the caller shows.
  */
 export function useCommitDisturbances(): UseMutationResult<
-  AddDisturbancesResponse,
+  AddDisturbancesResponse | null,
   Error,
   CommitDisturbancesVars
 > {
   return useMutation({
-    mutationFn: async ({ sessionId, disturbances }: CommitDisturbancesVars) => {
-      const body: AddDisturbancesRequest = {
-        // Spread to convert ``readonly`` into a mutable array shape so the
-        // generated type's mutable ``disturbances`` field accepts it.
-        disturbances: [...disturbances],
-      };
-      return await andesClient.post<AddDisturbancesResponse>(
-        `/sessions/${encodeURIComponent(sessionId)}/disturbances`,
-        { body, timeoutMs: TIMEOUTS.workspace },
-      );
-    },
-    onMutate: ({ disturbances }) => {
-      // Posted or posted in part, the session holds them until they are taken off.
-      useDisturbanceStore.getState().setHeld(true);
-      return { jobId: registerJob('disturbance-commit', { count: disturbances.length }) };
-    },
+    mutationFn: ({ sessionId, disturbances }: CommitDisturbancesVars) =>
+      postDisturbances(sessionId, disturbances),
+    onMutate: ({ disturbances }) => ({
+      jobId: registerJob('disturbance-commit', { count: disturbances.length }),
+    }),
     onSuccess: (data, _vars, ctx) => {
-      useDisturbanceStore.getState().markCommitted();
-      // The engine's system is made again with them: the measurements were of the one before.
-      useAnalyzeStore.getState().dropSeMeasurements('run');
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
     onError: (err, _vars, ctx) => {

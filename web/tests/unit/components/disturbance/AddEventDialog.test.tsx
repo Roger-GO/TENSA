@@ -9,8 +9,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { AddEventDialog } from '@/components/disturbance/AddEventDialog';
-import { blankFaultSpec } from '@/store/disturbance';
-import type { DisturbanceSpec, FaultSpec, TopologySummary } from '@/api/types';
+import { blankFault } from '@/lib/disturbances';
+import type { TopologySummary } from '@/api/types';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
 
@@ -35,8 +35,8 @@ beforeEach(() => {
   MOCK_TOPOLOGY = {
     state: 'pre-setup',
     buses: [
-      { idx: '1', name: 'BUS1', kind: 'Bus', params: {} },
-      { idx: '5', name: 'BUS5', kind: 'Bus', params: {} },
+      { idx: '1', name: 'BUS1', kind: 'Bus', key: 'bus:1', params: {} },
+      { idx: '5', name: 'BUS5', kind: 'Bus', key: 'bus:5', params: {} },
     ],
     lines: [],
     transformers: [],
@@ -54,17 +54,17 @@ describe('<AddEventDialog />', () => {
     expect(screen.queryByTestId('add-event-dialog')).toBeNull();
   });
 
-  it('opens with a blank Fault spec by default and shows the kind picker', () => {
+  it('opens with a blank fault by default and shows the kind picker', () => {
     render(withQueryClient(<AddEventDialog open onOpenChange={() => {}} onSave={() => {}} />));
     expect(screen.getByTestId('add-event-dialog')).toBeInTheDocument();
     expect(screen.getByTestId('disturbance-kind')).toBeInTheDocument();
-    expect(screen.getByTestId('fault-spec-form')).toBeInTheDocument();
+    expect(screen.getByTestId('fault-form')).toBeInTheDocument();
   });
 
   it('save is disabled while the form is invalid (e.g., empty bus)', async () => {
     render(withQueryClient(<AddEventDialog open onOpenChange={() => {}} onSave={() => {}} />));
     const save = screen.getByTestId('add-event-save');
-    // Default Fault spec has bus_idx='', which is invalid.
+    // A fresh fault is on no bus.
     await waitFor(() => expect(save).toBeDisabled());
   });
 
@@ -72,13 +72,13 @@ describe('<AddEventDialog />', () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(withQueryClient(<AddEventDialog open onOpenChange={() => {}} onSave={onSave} />));
-    const xf = screen.getByLabelText(/xf/);
+    const reactance = screen.getByLabelText(/reactance/);
     await waitFor(() => expect(screen.getByTestId('add-event-save')).toBeDisabled());
-    await user.type(xf, '{Enter}');
+    await user.type(reactance, '{Enter}');
     expect(onSave).not.toHaveBeenCalled();
     await user.selectOptions(screen.getByTestId('bus-idx-select'), '5');
     await waitFor(() => expect(screen.getByTestId('add-event-save')).toBeEnabled());
-    await user.type(xf, '{Enter}');
+    await user.type(reactance, '{Enter}');
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -92,11 +92,7 @@ describe('<AddEventDialog />', () => {
     await waitFor(() => expect(screen.getByTestId('add-event-save')).not.toBeDisabled());
     await user.click(screen.getByTestId('add-event-save'));
     expect(onSave).toHaveBeenCalled();
-    const arg = (onSave.mock.calls[0]?.[0] ?? null) as DisturbanceSpec | null;
-    expect(arg?.kind).toBe('fault');
-    // Numeric bus idxes are coerced to int so ANDES exact-type-match works
-    // at setup time. Most cases (IEEE 14, IEEE 39, etc.) use integer Bus.idx.
-    expect((arg as FaultSpec).bus_idx).toBe(5);
+    expect(onSave).toHaveBeenCalledWith(blankFault('bus:5'));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -111,13 +107,17 @@ describe('<AddEventDialog />', () => {
   });
 
   it('opens in edit mode pre-filled with initialSpec; hides the kind picker', () => {
-    const initial: FaultSpec = { ...blankFaultSpec(), bus_idx: '5', tf: 2.0, tc: 2.1 };
     render(
       withQueryClient(
-        <AddEventDialog open onOpenChange={() => {}} onSave={() => {}} initialSpec={initial} />,
+        <AddEventDialog
+          open
+          onOpenChange={() => {}}
+          onSave={() => {}}
+          initialSpec={blankFault('bus:5')}
+        />,
       ),
     );
-    // Edit mode hides the kind picker (the Plan: edit doesn't change kind).
+    // Edit mode hides the kind picker.
     expect(screen.queryByTestId('disturbance-kind')).toBeNull();
     // Title: "Edit disturbance".
     expect(screen.getByText(/Edit disturbance/i)).toBeInTheDocument();

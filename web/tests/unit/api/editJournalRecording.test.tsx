@@ -29,6 +29,8 @@ import { useDisturbanceStore } from '@/store/disturbance';
 import { hasUnsavedEdits, useEditJournalStore } from '@/store/editJournal';
 import { useJobsStore } from '@/store/jobs';
 import { parseWorkspacePath } from '@/api/types';
+import type { TopologySummary } from '@/api/types';
+import { blankFault, blankTrip } from '@/lib/disturbances';
 
 const SESSION = parseSessionId('sess-1');
 
@@ -41,6 +43,15 @@ const TOPOLOGY = {
   loads: [],
   shunts: [],
   controllers: [],
+};
+
+const WITH_A_LINE: TopologySummary = {
+  state: 'pre-setup',
+  buses: [{ idx: 3, name: 'B3', kind: 'Bus', key: 'bus:3', params: {} }],
+  lines: [{ idx: 'L1', name: 'L1', kind: 'Line', key: 'branch:3-5-1', params: {} }],
+  transformers: [],
+  generators: [],
+  loads: [],
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -164,28 +175,11 @@ describe('edit journal recording', () => {
   it('takes the timeline disturbances on a deleted element off, and an undo and a redo follow', async () => {
     const timeline = useDisturbanceStore.getState();
     timeline.clearDisturbances();
-    const elsewhere = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '5',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.05,
-      rf: 0,
-    });
-    const onTheBus = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '3',
-      tf: 2,
-      tc: 2.1,
-      xf: 0.05,
-      rf: 0,
-    });
-    const onItsLine = timeline.addDisturbance({
-      kind: 'toggle',
-      model: 'Line',
-      dev_idx: 'L1',
-      t: 3,
-    });
+    // The page has the elements when they are deleted, and finds them by their keys.
+    useCaseStore.setState({ topology: WITH_A_LINE });
+    const elsewhere = timeline.addDisturbance(blankFault('bus:5'));
+    const onTheBus = timeline.addDisturbance(blankFault('bus:3'));
+    const onItsLine = timeline.addDisturbance(blankTrip('branch:3-5-1'));
     useDisturbanceStore.getState().markCommitted();
     const list = () => useDisturbanceStore.getState().disturbances;
     const step = { op: 'delete', model: 'Bus', idx: 3, params: [], also: 1 };
@@ -230,28 +224,11 @@ describe('edit journal recording', () => {
     // and a bus that are gone.
     const timeline = useDisturbanceStore.getState();
     timeline.clearDisturbances();
-    const elsewhere = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '5',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.05,
-      rf: 0,
-    });
-    const onItsLine = timeline.addDisturbance({
-      kind: 'toggle',
-      model: 'Line',
-      dev_idx: 'L1',
-      t: 3,
-    });
-    const onTheBus = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '3',
-      tf: 2,
-      tc: 2.1,
-      xf: 0.05,
-      rf: 0,
-    });
+    // The page has the elements when they are deleted, and finds them by their keys.
+    useCaseStore.setState({ topology: WITH_A_LINE });
+    const elsewhere = timeline.addDisturbance(blankFault('bus:5'));
+    const onItsLine = timeline.addDisturbance(blankTrip('branch:3-5-1'));
+    const onTheBus = timeline.addDisturbance(blankFault('bus:3'));
     const list = () => useDisturbanceStore.getState().disturbances;
     const step = { op: 'delete', model: 'Bus', idx: 3, params: [], also: 1 };
     const bus5 = { idx: 5, name: 'B5', kind: 'Bus' };
@@ -259,8 +236,8 @@ describe('edit journal recording', () => {
     const client = makeQueryClient();
     client.setQueryData(queryKeys.topology(SESSION), {
       ...TOPOLOGY,
-      buses: [{ idx: 3, name: 'B3', kind: 'Bus' }, bus5],
-      lines: [{ idx: 'L1', name: 'L1', kind: 'Line' }],
+      buses: [...WITH_A_LINE.buses, bus5],
+      lines: WITH_A_LINE.lines,
       redo: step,
     });
     fetchSpy.mockImplementation(async () =>

@@ -8,7 +8,7 @@
  */
 import type { DisturbanceSpec } from '@/api/types';
 import { withEngine } from '@/lib/engines';
-import { disturbanceTime } from '@/store/disturbance';
+import { disturbanceBrief, disturbanceTime, type DisturbedCase } from '@/lib/disturbances';
 import type { RunRecord } from '@/store/runs';
 
 /** The fields of a run the label is made from. */
@@ -22,27 +22,19 @@ export function shortRunId(runId: string, length = 8): string {
   return runId.length > length ? runId.slice(0, length) : runId;
 }
 
-function idxText(idx: unknown): string {
-  const text = String(idx);
-  return text.length === 0 ? '?' : text;
-}
-
-function describeOne(spec: DisturbanceSpec): string {
-  if (spec.kind === 'fault') return `fault bus ${idxText(spec.bus_idx)}`;
-  if (spec.kind === 'toggle') return `toggle ${spec.model} ${idxText(spec.dev_idx)}`;
-  return `alter ${spec.model} ${idxText(spec.dev_idx)}`;
-}
-
 /**
  * What a run did to the system, in a few words: the earliest scheduled
  * disturbance, and how many more there were. ``undefined`` when nothing was
  * scheduled (a run that only lets the case's own events play out).
  */
-export function describeScenario(specs: readonly DisturbanceSpec[]): string | undefined {
+export function describeScenario(
+  specs: readonly DisturbanceSpec[],
+  about: DisturbedCase,
+): string | undefined {
   if (specs.length === 0) return undefined;
   // Sorting is stable, so two disturbances at one time keep their order.
   const first = [...specs].sort((a, b) => disturbanceTime(a) - disturbanceTime(b))[0]!;
-  const head = describeOne(first);
+  const head = disturbanceBrief(first, about);
   return specs.length === 1 ? head : `${head} +${specs.length - 1} more`;
 }
 

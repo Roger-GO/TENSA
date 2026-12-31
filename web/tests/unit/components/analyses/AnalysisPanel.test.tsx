@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { andesClient, ProblemDetailsError } from '@/api/client';
 import type { AnalysisReadiness, RunAnalysisRequest } from '@/api/analysisTypes';
-import type { CaseEvent, TopologySummary } from '@/api/types';
+import type { CaseEvent, DisturbanceSpec, TopologySummary } from '@/api/types';
 import { AnalysisPanel } from '@/components/analyses/AnalysisPanel';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useAnalysesStore } from '@/store/analyses';
@@ -669,44 +669,43 @@ describe('the options', () => {
 
 describe('a time-domain run on chosen engines', () => {
   const trip = { source: 'case', kind: 'toggle', t: 2, model: 'Line', dev_idx: 'Line_2' };
+  const fault: DisturbanceSpec = {
+    kind: 'bus_fault',
+    bus: 'bus:2',
+    t_on: 1,
+    t_clear: 1.1,
+    r_pu: 0,
+    x_pu: 0.01,
+  };
 
-  it('sends the scheduled disturbances by key, with or without the events of the case', async () => {
+  it('gives the session the scheduled disturbances, and runs with them and the events', async () => {
     openCase({ ...RING, events: [trip as unknown as CaseEvent] });
-    useDisturbanceStore.getState().addDisturbance({
-      kind: 'fault',
-      bus_idx: '2',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.01,
-      rf: 0,
-    });
+    useDisturbanceStore.getState().addDisturbance(fault);
     useAnalysesStore.setState({ engines: { tds: ['andes', 'sienna'] } });
     renderPanel();
     await pick('tds');
     expect(screen.getByPlaceholderText('0.0083333')).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Load model'), 'power');
     await userEvent.click(runButton());
-    expect(sent()).toMatchObject({ load_model: 'power' });
-    expect(sent().disturbances?.map((entry) => entry.kind)).toEqual(['bus_fault', 'branch_trip']);
-    await waitFor(() => expect(runButton()).toBeEnabled());
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Apply the events the case sets' }));
-    await userEvent.click(runButton());
-    expect(sent().disturbances?.map((entry) => entry.kind)).toEqual(['bus_fault']);
+    await waitFor(() => expect(sent()).toMatchObject({ load_model: 'power', disturbances: null }));
+    // Posted before the run, once: what one engine's run posts too.
+    expect(post.mock.calls.map(([path]) => path.split('/').at(-1))).toEqual([
+      'disturbances',
+      'analyses',
+    ]);
+    expect(sentTo('/disturbances')[0]?.[1]?.body).toEqual({ disturbances: [fault] });
   });
 
-  it('does not start with a disturbance these engines cannot take', async () => {
-    useDisturbanceStore.getState().addDisturbance({
-      kind: 'toggle',
-      model: 'PQ',
-      dev_idx: 'PQ_1',
-      t: 2,
-    });
-    useAnalysesStore.setState({ engines: { tds: ['sienna'] } });
+  it('runs with the scheduled ones alone where the events of the case are left out', async () => {
+    openCase({ ...RING, events: [trip as unknown as CaseEvent] });
+    useDisturbanceStore.getState().addDisturbance(fault);
+    useAnalysesStore.setState({ engines: { tds: ['andes', 'sienna'] } });
     renderPanel();
     await pick('tds');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Apply the events the case sets' }));
     await userEvent.click(runButton());
-    expect(post).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('PQ PQ_1');
+    await waitFor(() => expect(sent()?.disturbances).toEqual([fault]));
+    expect(sentTo('/disturbances')).toHaveLength(0);
   });
 });
 

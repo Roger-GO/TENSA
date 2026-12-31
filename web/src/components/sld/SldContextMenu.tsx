@@ -77,7 +77,8 @@ import { useAddComponent } from '@/lib/useAddComponent';
 import { useCaseStore } from '@/store/case';
 import type { SelectedElement } from '@/store/case';
 import { draftCaseKey } from '@/store/drafts';
-import { blankFaultSpec, blankToggleSpec, disturbanceSummary } from '@/store/disturbance';
+import { blankFault, blankTrip, disturbanceSummary, disturbedCase } from '@/lib/disturbances';
+import { findTopologyEntry } from '@/lib/topology';
 import { useDisturbanceStore } from '@/store/disturbance';
 import { useLayoutStore } from '@/store/layout';
 import { seriesName, usePlotStore } from '@/store/plot';
@@ -95,12 +96,10 @@ import type { BranchKind } from './wiring';
 const ALIGN_MODES: readonly AlignMode[] = ['left', 'centre', 'right', 'top', 'middle', 'bottom'];
 const DISTRIBUTE_AXES: readonly DistributeAxis[] = ['horizontal', 'vertical'];
 
-/**
- * A node id is the idx as text, but the substrate matches an idx by type, so a
- * numeric one goes back to a number, as the forms do when a bus or device is picked.
- */
-function asIdx(idx: string): number | string {
-  return /^-?\d+$/.test(idx) ? Number(idx) : idx;
+/** The key of an element of the diagram, which a disturbance names it by. */
+function keyOf(kind: 'bus' | 'line' | 'transformer', idx: string): string {
+  const { topology } = useCaseStore.getState();
+  return topology === null ? '' : (findTopologyEntry(topology, { kind, idx })?.key ?? '');
 }
 
 /** `name (idx 7)` when the diagram's label differs from the idx the forms use. */
@@ -434,7 +433,7 @@ export function SldContextMenuBody({
 
   const save = (spec: DisturbanceSpec) => {
     addDisturbance(spec);
-    toast.success(disturbanceSummary(spec), {
+    toast.success(disturbanceSummary(spec, disturbedCase(useCaseStore.getState().topology)), {
       description:
         'Added to Disturbances in the time-domain setup (Analysis tab). It applies in the next time-domain run.',
     });
@@ -489,7 +488,7 @@ export function SldContextMenuBody({
             </ContextMenuItem>
             <ContextMenuItem
               data-testid="sld-context-fault"
-              onSelect={() => setSeed({ ...blankFaultSpec(), bus_idx: asIdx(target.idx) })}
+              onSelect={() => setSeed(blankFault(keyOf('bus', target.idx)))}
             >
               Fault here…
             </ContextMenuItem>
@@ -512,7 +511,7 @@ export function SldContextMenuBody({
             <ContextMenuItem
               data-testid="sld-context-trip-line"
               onSelect={() =>
-                setSeed({ ...blankToggleSpec(), model: 'Line', dev_idx: asIdx(target.idx) })
+                setSeed(blankTrip(keyOf(target.transformer ? 'transformer' : 'line', target.idx)))
               }
             >
               Trip line…

@@ -353,15 +353,15 @@ export function RunButton({
     // A run that schedules nothing and whose case defines no event of its own
     // (a line trip in the file, or one a bundle or snapshot replayed) has
     // nothing to disturb it. Say so before the user wonders what is wrong, and
-    // where the fault goes. With events from the case the run does move, and
+    // where one is added. With events from the case the run does move, and
     // the setup lists them, so there is nothing to warn about.
     if (
       disturbances.length === 0 &&
       (useCaseStore.getState().topology?.events ?? []).length === 0
     ) {
-      toast.info('No fault is set', {
+      toast.info('Nothing is scheduled', {
         description:
-          'Neither the list of disturbances nor the case schedules a fault, a trip or a parameter change, so nothing disturbs this run. Add a fault under Disturbances in the time-domain setup (Analysis tab) and run again.',
+          'Nothing disturbs this run, here or in the case. To see the system respond, add a fault, a trip or a load change under Disturbances in the time-domain setup (Analysis tab) and run again.',
         duration: 8000,
       });
     }

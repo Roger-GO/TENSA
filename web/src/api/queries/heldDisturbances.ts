@@ -5,7 +5,13 @@
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
-import type { ListDisturbancesResponse, SessionId, TopologySummary } from '@/api/types';
+import type {
+  AddDisturbancesResponse,
+  DisturbanceSpec,
+  ListDisturbancesResponse,
+  SessionId,
+  TopologySummary,
+} from '@/api/types';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { useDisturbanceStore } from '@/store/disturbance';
@@ -21,7 +27,8 @@ export async function adoptDisturbances(sessionId: SessionId): Promise<void> {
   const held = await andesClient.get<ListDisturbancesResponse>(routeOf(sessionId), {
     timeoutMs: TIMEOUTS.workspace,
   });
-  useDisturbanceStore.getState().adopt(held.disturbances);
+  // The server tells each in the kinds of a study document, which are all the store holds.
+  useDisturbanceStore.getState().adopt(held.neutral as unknown as DisturbanceSpec[]);
 }
 
 /** The same once the topology has been read, since the session answers one request at a time. */
@@ -61,4 +68,38 @@ export async function takeOffDisturbances(
   };
   queryClient.setQueryData(queryKeys.topology(sessionId), without);
   useCaseStore.getState().setTopology(without);
+}
+
+/**
+ * ``POST /sessions/{id}/disturbances``: the list as the session's own, for the next run in
+ * whichever engine. A list of none posts nothing.
+ */
+export async function postDisturbances(
+  sessionId: SessionId,
+  specs: readonly DisturbanceSpec[],
+): Promise<AddDisturbancesResponse | null> {
+  if (specs.length === 0) return null;
+  // Posted or posted in part, the session holds them until they are taken off.
+  useDisturbanceStore.getState().setHeld(true);
+  const answer = await andesClient.post<AddDisturbancesResponse>(routeOf(sessionId), {
+    body: { disturbances: [...specs] },
+    timeoutMs: TIMEOUTS.workspace,
+  });
+  useDisturbanceStore.getState().markCommitted();
+  // The engine's system is made again with them: the measurements were of the one before.
+  useAnalyzeStore.getState().dropSeMeasurements('run');
+  return answer;
+}
+
+/** The session with the page's list and nothing of a run before: what a run starts from. */
+export async function syncDisturbances(
+  queryClient: QueryClient,
+  sessionId: SessionId,
+): Promise<void> {
+  await takeOffDisturbances(queryClient, sessionId);
+  const { disturbances } = useDisturbanceStore.getState();
+  await postDisturbances(
+    sessionId,
+    disturbances.map((d) => d.spec),
+  );
 }

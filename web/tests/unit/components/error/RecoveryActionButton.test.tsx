@@ -18,9 +18,9 @@ import userEvent from '@testing-library/user-event';
 // ---- store / query mocks --------------------------------------------------
 
 const reloadMutateMock = vi.fn();
-const pflowMutateMock = vi.fn();
+const runPflowMock = vi.fn();
 const setActiveRoutineMock = vi.fn();
-const openSessionAnalysisMock = vi.fn();
+const openAnalysisMock = vi.fn();
 const showResultsTabMock = vi.fn();
 const showLeftSidebarTabMock = vi.fn();
 const setActivityPanelCollapsedMock = vi.fn();
@@ -32,8 +32,9 @@ let sessionIdValue: string | null = 'sess-1';
 
 vi.mock('@/api/queries', () => ({
   useReloadCase: () => ({ mutate: reloadMutateMock, isPending: reloadPending }),
-  useRunPflow: () => ({ mutate: pflowMutateMock }),
 }));
+
+vi.mock('@/lib/usePflowRunAction', () => ({ usePflowRunAction: () => runPflowMock }));
 
 vi.mock('@/store/session', () => ({
   useSessionStore: (selector: (s: { sessionId: string | null }) => unknown) =>
@@ -46,7 +47,7 @@ vi.mock('@/store/runMode', () => ({
 }));
 
 vi.mock('@/lib/selectRoutine', () => ({
-  openSessionAnalysis: (routine: string) => openSessionAnalysisMock(routine) as void,
+  openAnalysis: (routine: string) => openAnalysisMock(routine) as void,
 }));
 
 vi.mock('@/store/layout', () => ({
@@ -121,18 +122,9 @@ describe('<RecoveryActionButton />', () => {
     render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow first')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
     expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
-    expect(openSessionAnalysisMock).toHaveBeenCalledWith('pflow');
-    expect(pflowMutateMock).toHaveBeenCalledTimes(1);
-    expect(pflowMutateMock.mock.calls[0]?.[0]).toBe('sess-1');
+    expect(openAnalysisMock).toHaveBeenCalledWith('pflow');
+    expect(runPflowMock).toHaveBeenCalledTimes(1);
     expect(reloadMutateMock).not.toHaveBeenCalled();
-  });
-
-  it('run-pflow with no session id → still routes, but starts no power flow', async () => {
-    sessionIdValue = null;
-    render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow')} />);
-    await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(openSessionAnalysisMock).toHaveBeenCalledWith('pflow');
-    expect(pflowMutateMock).not.toHaveBeenCalled();
   });
 
   it('retry → fires the onRetry callback', async () => {
@@ -152,7 +144,7 @@ describe('<RecoveryActionButton />', () => {
   it('add-measurements → opens the state estimation in the Analysis tab', async () => {
     render(<RecoveryActionButton recovery={desc('add-measurements', 'Add more measurements')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(openSessionAnalysisMock).toHaveBeenCalledWith('se');
+    expect(openAnalysisMock).toHaveBeenCalledWith('se');
     expect(showResultsTabMock).not.toHaveBeenCalled();
   });
 

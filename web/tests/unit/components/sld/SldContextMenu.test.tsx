@@ -37,7 +37,9 @@ const TOPOLOGY: TopologySummary = {
     { idx: 1, key: 'bus:1', name: 'BUS1', kind: 'Bus', params: {} },
     { idx: 2, key: 'bus:2', name: 'BUS2', kind: 'Bus', params: {} },
   ],
-  lines: [{ idx: 5, name: 'Line 5', kind: 'Line', params: { bus1: 1, bus2: 2 } }],
+  lines: [
+    { idx: 5, key: 'branch:1-2-1', name: 'Line 5', kind: 'Line', params: { bus1: 1, bus2: 2 } },
+  ],
   transformers: [],
   generators: [],
   loads: [],
@@ -247,17 +249,17 @@ describe('menu for a bus', () => {
     await openMenu(BUS);
     await userEvent.click(screen.getByTestId('sld-context-fault'));
     const dialog = await screen.findByTestId('add-event-dialog');
-    expect(within(dialog).getByTestId('fault-spec-form')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('fault-form')).toBeInTheDocument();
     expect((within(dialog).getByTestId('bus-idx-select') as HTMLSelectElement).value).toBe('1');
     // Nothing is scheduled until the user has seen the times and pressed Add.
     expect(useDisturbanceStore.getState().disturbances).toHaveLength(0);
 
     await userEvent.click(within(dialog).getByTestId('add-event-save'));
     const [added] = useDisturbanceStore.getState().disturbances;
-    expect(added?.spec).toMatchObject({ kind: 'fault', bus_idx: 1, tf: 1, tc: 1.1 });
+    expect(added?.spec).toMatchObject({ kind: 'bus_fault', bus: 'bus:1', t_on: 1, t_clear: 1.1 });
     // It says where the fault went: the sidebar may be on its other tab.
     expect(success).toHaveBeenCalledWith(
-      expect.any(String),
+      'Fault on bus BUS1 (idx 1) at 1 s',
       expect.objectContaining({
         description: expect.stringContaining(
           'Disturbances in the time-domain setup (Analysis tab)',
@@ -273,18 +275,6 @@ describe('menu for a bus', () => {
     const dialog = await screen.findByTestId('add-event-dialog');
     await userEvent.click(within(dialog).getByTestId('add-event-cancel'));
     expect(useDisturbanceStore.getState().disturbances).toHaveLength(0);
-  });
-
-  it('sends a numeric idx as a number and a named one as a string, as the forms do', async () => {
-    const named: SldContextTarget = { kind: 'bus', idx: 'BUS_X', name: 'BUS_X', nodeId: 'BUS_X' };
-    await openMenu(named);
-    await userEvent.click(screen.getByTestId('sld-context-fault'));
-    const dialog = await screen.findByTestId('add-event-dialog');
-    await userEvent.click(within(dialog).getByTestId('add-event-save'));
-    expect(useDisturbanceStore.getState().disturbances[0]?.spec).toMatchObject({
-      kind: 'fault',
-      bus_idx: 'BUS_X',
-    });
   });
 });
 
@@ -429,15 +419,17 @@ describe('menu for a line or transformer', () => {
     expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'transformer', idx: '5' });
   });
 
-  it('Trip line opens the dialog on a toggle of this line, and Add schedules it', async () => {
+  it('Trip line opens the dialog on a trip of this line, and Add schedules it', async () => {
     await openMenu(BRANCH);
     await userEvent.click(screen.getByTestId('sld-context-trip-line'));
     const dialog = await screen.findByTestId('add-event-dialog');
-    expect(within(dialog).getByTestId('toggle-spec-form')).toBeInTheDocument();
-    expect((within(dialog).getByTestId('toggle-dev-idx') as HTMLSelectElement).value).toBe('5');
+    expect(within(dialog).getByTestId('trip-form')).toBeInTheDocument();
+    expect((within(dialog).getByTestId('trip-element') as HTMLSelectElement).value).toBe(
+      'branch:1-2-1',
+    );
     await userEvent.click(within(dialog).getByTestId('add-event-save'));
     const [added] = useDisturbanceStore.getState().disturbances;
-    expect(added?.spec).toMatchObject({ kind: 'toggle', model: 'Line', dev_idx: 5, t: 1 });
+    expect(added?.spec).toMatchObject({ kind: 'branch_trip', target: 'branch:1-2-1', t: 1 });
   });
 });
 

@@ -8,7 +8,8 @@ import { stemOf } from '@/lib/paths';
 import { describeScenario } from '@/lib/runLabel';
 import { unitBasesOf } from '@/lib/units';
 import { useCaseStore } from '@/store/case';
-import { disturbanceTime, useDisturbanceStore } from '@/store/disturbance';
+import { disturbanceTime, disturbedCase } from '@/lib/disturbances';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useRunsStore, type StartRunPayload } from '@/store/runs';
 
 export type RunAbout = Pick<StartRunPayload, 'bases' | 'scenario' | 'disturbedAt' | 'caseName'>;
@@ -17,7 +18,7 @@ export type RunAbout = Pick<StartRunPayload, 'bases' | 'scenario' | 'disturbedAt
 export function runAboutNow(): RunAbout {
   const { topology, selection } = useCaseStore.getState();
   const specs = useDisturbanceStore.getState().disturbances.map((d) => d.spec);
-  const scenario = describeScenario(specs);
+  const scenario = describeScenario(specs, disturbedCase(topology));
   // When the system is first disturbed, by what is scheduled here or by an event of the
   // case's own: the response metrics offer to start there.
   const times = [...specs.map(disturbanceTime), ...(topology?.events ?? []).map((e) => e.t)].filter(

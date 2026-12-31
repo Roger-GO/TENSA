@@ -48,7 +48,6 @@ import { RunFooterContext } from './runFooterContext';
 import { RunStatus } from './RunStatus';
 import { SettledNeeds } from './SettledNeeds';
 import { ShortText } from './ShortText';
-import { neutralDisturbances } from './studyDisturbances';
 import { inFormWords } from './wording';
 import { TOLERANCE_FIELDS, readTolerances } from './tolerances';
 
@@ -203,14 +202,6 @@ function GenericSetup({
     ...readOptions(entry.options, entry.drafts),
   }));
   const tolerances = compares ? readTolerances(form.tolerances) : { values: {}, errors: {} };
-  const neutral =
-    takesDisturbances && topology !== null
-      ? neutralDisturbances(
-          topology,
-          scheduled.map((entry) => entry.spec),
-          form.caseEvents,
-        )
-      : { disturbances: null, problems: [] };
   const errorCount =
     Object.keys(read.errors).length +
     readOwn.reduce((sum, entry) => sum + Object.keys(entry.errors).length, 0) +
@@ -243,7 +234,7 @@ function GenericSetup({
 
   const onRun = () => {
     setTried(true);
-    if (errorCount > 0 || neutral.problems.length > 0) {
+    if (errorCount > 0) {
       // The field that stops the run is marked once this render is on screen.
       requestAnimationFrame(() =>
         formRef.current
@@ -262,7 +253,12 @@ function GenericSetup({
           .map((entry) => [entry.engine, entry.values]),
       ),
       load_model: analysis.takes.includes('load_model') ? form.loadModel : null,
-      disturbances: neutral.disturbances,
+      // Null is what the session has: the list beside the events of the case. A list given here
+      // is all that happens, so the events are left out by it.
+      disturbances:
+        takesDisturbances && hasCaseEvents && !form.caseEvents
+          ? scheduled.map((entry) => entry.spec)
+          : null,
       tolerances: tolerances.values,
     };
     run.mutate({ request, analysis });
@@ -369,11 +365,6 @@ function GenericSetup({
               Apply the events the case sets
             </label>
           ) : null}
-          {neutral.problems.map((problem) => (
-            <p key={problem} role="alert" className="text-danger text-xs">
-              {problem}
-            </p>
-          ))}
         </section>
       ) : null}
       {compares ? (

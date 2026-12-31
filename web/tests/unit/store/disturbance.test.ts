@@ -1,26 +1,19 @@
 /**
- * Tests for the disturbance editor slice (Unit 6 of v0.2).
- *
- * Covers add/update/remove/clear flows, dirty + committed bookkeeping,
- * the substrate-shape spec contract, the sortedDisturbances helper
- * (time order with insertion-order tie-break), and what a deleted element
- * does to the disturbances that act on it.
+ * The disturbances slice: adding, changing and removing, what is saved and what is not, the
+ * order they are listed in, and what a deleted element does to the ones that act on it.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   __setUuidFactoryForTests,
-  actsOn,
-  blankAlterSpec,
-  blankFaultSpec,
-  blankToggleSpec,
   deletedElementKey,
-  disturbanceSummary,
-  disturbanceTime,
   disturbancesActingOn,
   sortedDisturbances,
   useDisturbanceStore,
 } from '@/store/disturbance';
-import type { AlterSpec, FaultSpec, ToggleSpec } from '@/api/types';
+import type { DisturbanceSpec } from '@/api/types';
+import { blankFault, blankTrip, disturbedCase } from '@/lib/disturbances';
+
+const trip = (target: string, t: number): DisturbanceSpec => ({ kind: 'branch_trip', target, t });
 
 let counter = 0;
 function reset() {
@@ -41,7 +34,7 @@ afterEach(() => {
 
 describe('disturbance store — happy paths', () => {
   it('addDisturbance appends, sets dirty=true, committed=false', () => {
-    const created = useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    const created = useDisturbanceStore.getState().addDisturbance(blankFault());
     const state = useDisturbanceStore.getState();
     expect(state.disturbances).toHaveLength(1);
     expect(state.disturbances[0]?.id).toBe(created.id);
@@ -51,21 +44,18 @@ describe('disturbance store — happy paths', () => {
   });
 
   it('updateDisturbance preserves id and replaces spec', () => {
-    const created = useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
-    const next: FaultSpec = { ...blankFaultSpec(), tf: 2.5, tc: 2.6, bus_idx: '5' };
+    const created = useDisturbanceStore.getState().addDisturbance(blankFault());
+    const next = blankFault('bus:5');
     useDisturbanceStore.getState().updateDisturbance(created.id, next);
     const state = useDisturbanceStore.getState();
     expect(state.disturbances).toHaveLength(1);
     expect(state.disturbances[0]?.id).toBe(created.id);
-    const spec = state.disturbances[0]?.spec as FaultSpec;
-    expect(spec.kind).toBe('fault');
-    expect(spec.tf).toBe(2.5);
-    expect(spec.bus_idx).toBe('5');
+    expect(state.disturbances[0]?.spec).toBe(next);
   });
 
   it('removeDisturbance drops the entry; dirty stays true', () => {
-    const a = useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
-    const b = useDisturbanceStore.getState().addDisturbance(blankToggleSpec());
+    const a = useDisturbanceStore.getState().addDisturbance(blankFault());
+    const b = useDisturbanceStore.getState().addDisturbance(blankTrip());
     useDisturbanceStore.getState().removeDisturbance(a.id);
     const state = useDisturbanceStore.getState();
     expect(state.disturbances).toHaveLength(1);
@@ -74,7 +64,7 @@ describe('disturbance store — happy paths', () => {
   });
 
   it('removeDisturbance with unknown id is a no-op', () => {
-    useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    useDisturbanceStore.getState().addDisturbance(blankFault());
     useDisturbanceStore.getState().markCommitted();
     useDisturbanceStore.getState().removeDisturbance('does-not-exist');
     const state = useDisturbanceStore.getState();
@@ -85,15 +75,15 @@ describe('disturbance store — happy paths', () => {
   });
 
   it('updateDisturbance with unknown id is a no-op', () => {
-    useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    useDisturbanceStore.getState().addDisturbance(blankFault());
     useDisturbanceStore.getState().markCommitted();
-    useDisturbanceStore.getState().updateDisturbance('does-not-exist', blankToggleSpec());
+    useDisturbanceStore.getState().updateDisturbance('does-not-exist', blankTrip());
     expect(useDisturbanceStore.getState().dirty).toBe(false);
     expect(useDisturbanceStore.getState().committed).toBe(true);
   });
 
   it('clearDisturbances empties the list and resets flags', () => {
-    useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    useDisturbanceStore.getState().addDisturbance(blankFault());
     useDisturbanceStore.getState().clearDisturbances();
     const state = useDisturbanceStore.getState();
     expect(state.disturbances).toHaveLength(0);
@@ -102,7 +92,7 @@ describe('disturbance store — happy paths', () => {
   });
 
   it('markCommitted flips dirty=false, committed=true', () => {
-    useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    useDisturbanceStore.getState().addDisturbance(blankFault());
     useDisturbanceStore.getState().markCommitted();
     const state = useDisturbanceStore.getState();
     expect(state.dirty).toBe(false);
@@ -110,12 +100,12 @@ describe('disturbance store — happy paths', () => {
   });
 
   it('subsequent edit after commit re-flips dirty=true', () => {
-    const created = useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    const created = useDisturbanceStore.getState().addDisturbance(blankFault());
     useDisturbanceStore.getState().markCommitted();
     expect(useDisturbanceStore.getState().dirty).toBe(false);
     expect(useDisturbanceStore.getState().committed).toBe(true);
 
-    const next: FaultSpec = { ...blankFaultSpec(), tf: 3.0, tc: 3.1 };
+    const next = blankFault('bus:9');
     useDisturbanceStore.getState().updateDisturbance(created.id, next);
     const state = useDisturbanceStore.getState();
     expect(state.dirty).toBe(true);
@@ -123,7 +113,7 @@ describe('disturbance store — happy paths', () => {
   });
 
   it('markDirty bumps dirty without touching committed', () => {
-    useDisturbanceStore.getState().addDisturbance(blankFaultSpec());
+    useDisturbanceStore.getState().addDisturbance(blankFault());
     useDisturbanceStore.getState().markCommitted();
     useDisturbanceStore.getState().markDirty();
     const state = useDisturbanceStore.getState();
@@ -134,144 +124,56 @@ describe('disturbance store — happy paths', () => {
   });
 });
 
-describe('disturbance store — substrate-shape spec contract', () => {
-  it('blankFaultSpec uses the substrate field names (kind/bus_idx/tf/tc/xf/rf)', () => {
-    const spec = blankFaultSpec();
-    expect(spec.kind).toBe('fault');
-    expect(spec).toHaveProperty('bus_idx');
-    expect(spec).toHaveProperty('tf');
-    expect(spec).toHaveProperty('tc');
-    expect(spec).toHaveProperty('xf');
-    expect(spec).toHaveProperty('rf');
-  });
-
-  it('blankToggleSpec uses kind/model/dev_idx/t', () => {
-    const spec = blankToggleSpec();
-    expect(spec.kind).toBe('toggle');
-    expect(spec).toHaveProperty('model');
-    expect(spec).toHaveProperty('dev_idx');
-    expect(spec).toHaveProperty('t');
-  });
-
-  it('blankAlterSpec uses kind/model/dev_idx/src/t/method/amount (no value)', () => {
-    const spec = blankAlterSpec();
-    expect(spec.kind).toBe('alter');
-    expect(spec).toHaveProperty('model');
-    expect(spec).toHaveProperty('dev_idx');
-    expect(spec).toHaveProperty('src');
-    expect(spec).toHaveProperty('t');
-    // ANDES's Alter model has no ``value`` — the contract is method+amount.
-    expect(spec).not.toHaveProperty('value');
-    expect(spec.method).toBe('=');
-    expect(spec.amount).toBe(0.0);
-  });
-});
-
-describe('disturbance helpers — disturbanceTime + summary', () => {
-  it('returns spec.tf for fault and spec.t for toggle/alter', () => {
-    const fault: FaultSpec = { ...blankFaultSpec(), tf: 1.5, tc: 1.8 };
-    const toggle: ToggleSpec = { ...blankToggleSpec(), t: 2.5 };
-    const alter: AlterSpec = { ...blankAlterSpec(), t: 3.5 };
-    expect(disturbanceTime(fault)).toBe(1.5);
-    expect(disturbanceTime(toggle)).toBe(2.5);
-    expect(disturbanceTime(alter)).toBe(3.5);
-  });
-
-  it('disturbanceSummary renders kind-specific text', () => {
-    const fault: FaultSpec = { ...blankFaultSpec(), bus_idx: '5', tf: 1.0 };
-    expect(disturbanceSummary(fault)).toMatch(/fault/i);
-    expect(disturbanceSummary(fault)).toContain('Bus 5');
-    expect(disturbanceSummary(fault)).toContain('t=1.000s');
-
-    const toggle: ToggleSpec = { ...blankToggleSpec(), model: 'Line', dev_idx: '7', t: 2.5 };
-    expect(disturbanceSummary(toggle)).toMatch(/toggle/i);
-    expect(disturbanceSummary(toggle)).toContain('Line 7');
-
-    const alter: AlterSpec = {
-      ...blankAlterSpec(),
-      model: 'PQ',
-      dev_idx: '3',
-      src: 'Ppf',
-      method: '+',
-      amount: 0.2,
-      t: 3.0,
-    };
-    const alterText = disturbanceSummary(alter);
-    expect(alterText).toMatch(/alter/i);
-    expect(alterText).toContain('PQ.3');
-    expect(alterText).toContain('Ppf');
-    // method '+' renders the readable verb + amount (not a '→ value').
-    expect(alterText).toContain('increase by');
-    expect(alterText).toContain('0.2');
-    expect(alterText).not.toContain('→');
-
-    // '=' renders "set to"; '*' renders "scale by".
-    const setAlter: AlterSpec = { ...blankAlterSpec(), src: 'Ppf', method: '=', amount: 1.2 };
-    expect(disturbanceSummary(setAlter)).toContain('set to');
-    expect(disturbanceSummary(setAlter)).toContain('1.2');
-    const scaleAlter: AlterSpec = { ...blankAlterSpec(), src: 'Ppf', method: '*', amount: 1.2 };
-    expect(disturbanceSummary(scaleAlter)).toContain('scale by');
-  });
-});
-
 describe('sortedDisturbances — time order with insertion-order tie-break', () => {
-  it('sorts by spec.t / spec.tf ascending', () => {
-    const a = useDisturbanceStore.getState().addDisturbance({ ...blankToggleSpec(), t: 5.0 });
-    const b = useDisturbanceStore
-      .getState()
-      .addDisturbance({ ...blankFaultSpec(), tf: 1.0, tc: 1.1 });
-    const c = useDisturbanceStore.getState().addDisturbance({ ...blankAlterSpec(), t: 2.5 });
+  it('sorts by the time each starts at', () => {
+    const a = useDisturbanceStore.getState().addDisturbance(trip('branch:1-2-1', 5));
+    const b = useDisturbanceStore.getState().addDisturbance(blankFault());
+    const c = useDisturbanceStore.getState().addDisturbance(trip('branch:1-2-2', 2.5));
     const sorted = sortedDisturbances(useDisturbanceStore.getState().disturbances);
     expect(sorted.map((d) => d.id)).toEqual([b.id, c.id, a.id]);
   });
 
   it('preserves insertion order on ties', () => {
-    const first = useDisturbanceStore
-      .getState()
-      .addDisturbance({ ...blankFaultSpec(), tf: 1.0, tc: 1.1 });
-    const second = useDisturbanceStore.getState().addDisturbance({ ...blankToggleSpec(), t: 1.0 });
-    const third = useDisturbanceStore.getState().addDisturbance({ ...blankAlterSpec(), t: 1.0 });
+    const first = useDisturbanceStore.getState().addDisturbance(blankFault());
+    const second = useDisturbanceStore.getState().addDisturbance(blankTrip());
+    const third = useDisturbanceStore.getState().addDisturbance(blankTrip('branch:1-2-2'));
     const sorted = sortedDisturbances(useDisturbanceStore.getState().disturbances);
     expect(sorted.map((d) => d.id)).toEqual([first.id, second.id, third.id]);
   });
 });
 
 describe('disturbances and a deleted element', () => {
-  const fault = (bus: string): FaultSpec => ({ ...blankFaultSpec(), bus_idx: bus });
-  const trip = (model: string, dev: string): ToggleSpec => ({
-    ...blankToggleSpec(),
-    model,
-    dev_idx: dev,
-  });
+  const fault = (bus: string) => blankFault(`bus:${bus}`);
   const store = () => useDisturbanceStore.getState();
 
-  it('a fault acts on its bus, a toggle and an alter on their device, whatever type the idx has', () => {
-    expect(actsOn(fault('3'), { model: 'Bus', idx: 3 })).toBe(true);
-    expect(actsOn(fault('3'), { model: 'Bus', idx: '30' })).toBe(false);
-    // The same idx in another model is another device.
-    expect(actsOn(fault('3'), { model: 'PV', idx: 3 })).toBe(false);
-    expect(actsOn(trip('Line', 'Line_3'), { model: 'Line', idx: 'Line_3' })).toBe(true);
-    expect(actsOn(trip('PQ', 'Line_3'), { model: 'Line', idx: 'Line_3' })).toBe(false);
-    const alter: AlterSpec = { ...blankAlterSpec(), model: 'PQ', dev_idx: 4, src: 'Ppf' };
-    expect(actsOn(alter, { model: 'PQ', idx: '4' })).toBe(true);
-  });
-
   it('finds the disturbances on any of the devices, in list order', () => {
+    const about = disturbedCase({
+      state: 'pre-setup',
+      buses: [{ idx: 3, name: '3', kind: 'Bus', key: 'bus:3', params: {} }],
+      lines: [{ idx: 'L1', name: 'L1', kind: 'Line', key: 'branch:1-2-1', params: {} }],
+      transformers: [],
+      generators: [],
+      loads: [],
+    });
     const a = store().addDisturbance(fault('3'));
     store().addDisturbance(fault('5'));
-    const c = store().addDisturbance(trip('Line', 'L1'));
-    const found = disturbancesActingOn(store().disturbances, [
-      { model: 'Line', idx: 'L1' },
-      { model: 'Bus', idx: 3 },
-    ]);
+    const c = store().addDisturbance(blankTrip('branch:1-2-1'));
+    const found = disturbancesActingOn(
+      store().disturbances,
+      [
+        { model: 'Line', idx: 'L1' },
+        { model: 'Bus', idx: 3 },
+      ],
+      about,
+    );
     expect(found).toEqual([a, c]);
-    expect(disturbancesActingOn(store().disturbances, [])).toEqual([]);
+    expect(disturbancesActingOn(store().disturbances, [], about)).toEqual([]);
   });
 
   it('removeWith takes them off as an uncommitted change and remembers them by the element', () => {
     const a = store().addDisturbance(fault('3'));
     const b = store().addDisturbance(fault('5'));
-    const c = store().addDisturbance(trip('Line', 'L1'));
+    const c = store().addDisturbance(blankTrip('branch:1-2-1'));
     store().markCommitted();
     const key = deletedElementKey('Bus', 3);
 
@@ -316,7 +218,7 @@ describe('disturbances and a deleted element', () => {
   it('restoreWith puts them back where they stood, and removeAgainWith takes them off again', () => {
     const a = store().addDisturbance(fault('3'));
     const b = store().addDisturbance(fault('5'));
-    const c = store().addDisturbance(trip('Line', 'L1'));
+    const c = store().addDisturbance(blankTrip('branch:1-2-1'));
     const key = deletedElementKey('Bus', '3');
     store().removeWith(key, [a.id, c.id]);
     // The timeline goes on being edited while the element is gone.
@@ -340,7 +242,7 @@ describe('disturbances and a deleted element', () => {
     store().removeWith(key, [a.id]);
     store().restoreWith(key);
     // Put on the timeline after the undo, on the element that is back.
-    const late = store().addDisturbance(trip('Bus', '3'));
+    const late = store().addDisturbance(blankFault('bus:3'));
     store().markCommitted();
 
     expect(store().removeAgainWith(key, [late.id])).toBe(2);
@@ -355,7 +257,7 @@ describe('disturbances and a deleted element', () => {
 
   it('removeAgainWith forgets one taken off by hand while the element was back', () => {
     const a = store().addDisturbance(fault('3'));
-    const b = store().addDisturbance(trip('Bus', '3'));
+    const b = store().addDisturbance(blankFault('bus:3'));
     const key = deletedElementKey('Bus', 3);
     store().removeWith(key, [a.id, b.id]);
     store().restoreWith(key);
