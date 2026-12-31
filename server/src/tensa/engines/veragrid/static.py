@@ -197,6 +197,17 @@ def _bus_generation(
     return total
 
 
+def _over(
+    shared: list[str], total: float, given: dict[str, float], wanted: dict[str, float]
+) -> list[float]:
+    """The output of each unit of a bus that gives ``total``: as ``given`` for those that are not
+    ``shared``, and the rest over the others, ``wanted`` and an equal part of what is left."""
+    fixed = {key: value for key, value in given.items() if key not in shared}
+    split = split_evenly(total - sum(fixed.values()), [wanted[key] for key in shared])
+    own = fixed | dict(zip(shared, split, strict=True))
+    return [own[key] for key in given]
+
+
 def _generator_outputs(
     keys: KeyMap,
     document: CaseDocument,
@@ -208,7 +219,8 @@ def _generator_outputs(
 ) -> tuple[dict[str, Any], dict[str, float]]:
     """Each unit's output: the bus's total over its units, by ``reactive_split``'s rule.
 
-    Away from a reference bus a unit's active power is its scheduled one. ``own_q`` is
+    A unit that holds no voltage gives what it is set to, and those that hold the voltage of its
+    bus share the rest. Away from a reference bus every active power is the scheduled one. ``own_q`` is
     VeraGrid's own reactive power of every unit, for a run that holds them to their
     limits.
     """
@@ -222,31 +234,32 @@ def _generator_outputs(
     totals = {"p": 0.0, "q": 0.0, "slack_p": 0.0, "slack_q": 0.0}
     for bus, unit_keys in at_bus.items():
         is_reference = _number(keys.generators[unit_keys[0]].bus) in reference
-        scheduled = [float(keys.generators[key].P) for key in unit_keys]
-        active = split_evenly(generation[bus].real, scheduled) if is_reference else scheduled
+        holding = [key for key in unit_keys if keys.generators[key].is_controlled]
+        shared = holding or unit_keys
+
+        scheduled = {key: float(keys.generators[key].P) for key in unit_keys}
+        active = (
+            _over(shared, generation[bus].real, scheduled, scheduled)
+            if is_reference
+            else [*scheduled.values()]
+        )
         if own_q is not None:
             reactive = [own_q[key] for key in unit_keys]
         else:
-            # A unit that holds no voltage gives what it is set to, and those that hold the
-            # voltage share the rest.
-            holding = [key for key in unit_keys if keys.generators[key].is_controlled]
-            shared = holding or unit_keys
-            fixed = {
-                key: float(keys.generators[key].Q) for key in unit_keys if key not in shared
-            }
-            split = split_evenly(
-                generation[bus].imag - sum(fixed.values()),
-                [float(records[key].q_mvar or 0.0) for key in shared],
+            reactive = _over(
+                shared,
+                generation[bus].imag,
+                {key: float(keys.generators[key].Q) for key in unit_keys},
+                {key: float(records[key].q_mvar or 0.0) for key in unit_keys},
             )
-            own = fixed | dict(zip(shared, split, strict=True))
-            reactive = [own[key] for key in unit_keys]
         for key, p, q in zip(unit_keys, active, reactive, strict=True):
             outputs[key] = {"p": p, "q": None if dc else q}
         totals["p"] += sum(active)
         totals["q"] += sum(reactive)
         if is_reference:
-            totals["slack_p"] += sum(active)
-            totals["slack_q"] += sum(reactive)
+            meeting = [key in shared for key in unit_keys]
+            totals["slack_p"] += sum(p for p, meets in zip(active, meeting, strict=True) if meets)
+            totals["slack_q"] += sum(q for q, meets in zip(reactive, meeting, strict=True) if meets)
     answer: dict[str, Any] = {}
     for key, unit in keys.generators.items():
         output = outputs.get(key, {"p": 0.0, "q": None if dc else 0.0})

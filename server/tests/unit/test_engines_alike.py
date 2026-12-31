@@ -11,13 +11,14 @@ say so in their notes. Such an analysis has its reason and its bound in ``METHOD
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests._alike import SHARED, answers, apart, options_for, shares, states
+from tests._alike import RUNTIMES, SHARED, answers, apart, options_for, shares, states
 from tests._whole import whole_system
 
 SAME = 1.0e-5
@@ -41,6 +42,42 @@ SEEDS = range(8)
 def _held(seed: int, folder: Path) -> tuple[Any, dict[str, Any]]:
     document = whole_system(seed)
     return document, states(document, folder)
+
+
+def _power_flows(held: dict[str, Any], op: str) -> dict[str, dict[str, Any]]:
+    told = {name: RUNTIMES[name]().dispatch(held[name], op, {}, None, None, None) for name in RUNTIMES}
+    if op == "run_pflow":
+        told["andes"] = held["andes"].run_pflow()
+    found = {}
+    for name, answer in told.items():
+        found[name] = answer if isinstance(answer, dict) else asdict(answer)
+        assert found[name]["converged"], name
+    return found
+
+
+@pytest.mark.parametrize("op", ["run_pflow", "run_dcpf"])
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_unit_and_every_total_of_a_power_flow(seed: int, op: str, folder: Path) -> None:
+    """The output of each unit, those that hold no voltage beside one that does among them, and
+    each sum of the summary."""
+    document, held = _held(seed, folder)
+    told = _power_flows(held, op)
+    at = {str(unit.key): unit.bus for unit in document.generators}
+    units = {
+        name: {
+            answer["keys"]["generator"].get(str(idx), str(idx)): unit
+            for idx, unit in answer["generator_outputs"].items()
+        }
+        for name, answer in told.items()
+    }
+    first, *rest = told
+    size = document.base_mva or 100.0
+    for name in rest:
+        for quantity in ("p", "q"):
+            assert {key: units[name][key][quantity] for key in at} == pytest.approx(
+                {key: units[first][key][quantity] for key in at}, abs=SAME * size
+            ), (name, quantity)
+        assert told[name]["summary"] == pytest.approx(told[first]["summary"], abs=SAME * size), name
 
 
 @pytest.fixture(scope="module")
