@@ -38,9 +38,9 @@ describe('ELEMENT_KINDS', () => {
     ]);
   });
 
-  it('adds a transformer as an ANDES Line with an off-nominal tap', () => {
+  it('adds a transformer as an ANDES Line at its nominal ratio, marked as a transformer', () => {
     const transformer = ELEMENT_KINDS.find((k) => k.value === 'Transformer2W');
-    expect(transformer).toMatchObject({ submitModel: 'Line', defaultParams: { tap: 1.05 } });
+    expect(transformer).toMatchObject({ submitModel: 'Line', defaultParams: { tap: 1, trans: 1 } });
     // Every other kind is added as the model it is named after.
     for (const kind of ELEMENT_KINDS) {
       if (kind.value !== 'Transformer2W') expect(kind.submitModel).toBe(kind.value);

@@ -85,6 +85,23 @@ const STATIC_KIND_OF_GROUP: Readonly<Record<string, StaticElementKind>> = {
   StaticShunt: 'shunt',
 };
 
+/**
+ * The selection as the topology lists it. A transformer is a branch the case marks as one,
+ * so an edit of its tap, or an undo, can move it from one list to the other with its idx kept,
+ * and a branch that was just added is listed by the server's rule and not by the page's.
+ */
+export function settledSelection(
+  selected: SelectedElement | null,
+  topology: TopologySummary | null,
+): SelectedElement | null {
+  if (selected === null || topology === null) return selected;
+  if (selected.kind !== 'line' && selected.kind !== 'transformer') return selected;
+  const other = selected.kind === 'line' ? 'transformer' : 'line';
+  const isIt = (entry: TopologyEntry): boolean => String(entry.idx) === selected.idx;
+  if (bucketFor(topology, selected.kind)?.some(isIt) === true) return selected;
+  return bucketFor(topology, other)?.some(isIt) === true ? { ...selected, kind: other } : selected;
+}
+
 /** Resolve the selected element to its `TopologyEntry`, or null if absent. */
 export function findTopologyEntry(
   topology: TopologySummary,

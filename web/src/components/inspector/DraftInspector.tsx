@@ -5,9 +5,9 @@ import type { ParamValue } from '@/api/types';
 import { ElementForm } from '@/components/elements/ElementForm';
 import { ElementKindGlyph } from '@/components/elements/ElementKindGlyph';
 import { deleteDraft, deselectDraft } from '@/components/sld/draftActions';
+import { selectAdded } from '@/components/sld/selectAdded';
 import {
   DRAFT_NODE_SIZE,
-  addedElement,
   addedNodeId,
   draftDefaults,
   draftKind,
@@ -24,10 +24,8 @@ import { useRunUnderWay } from '@/lib/runUnderWay';
 import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
 import { toast } from '@/lib/toast';
-import { useCaseStore } from '@/store/case';
 import { useDrafts, useDraftsStore, type DraftElement } from '@/store/drafts';
 import { useSessionStore } from '@/store/session';
-import { useSldStore } from '@/store/sld';
 
 /**
  * DraftInspector: the Inspector of a draft, an element that was placed on
@@ -61,9 +59,9 @@ export interface DraftInspectorProps {
 export function DraftInspector({ draft, caseKey, className }: DraftInspectorProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
   const topology = useCurrentTopology();
-  const measurementsNote = useMeasurementsNote();
   const schema = useTopologySchema();
   const runUnderWay = useRunUnderWay();
+  const measurementsNote = useMeasurementsNote();
   const addMutation = useAddElement();
   const [serverError, setServerError] = useState<string | null>(null);
   const clearServerError = useCallback(() => setServerError(null), []);
@@ -175,11 +173,7 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
           if (nodeId !== null) drafts.place(nodeId, middle);
           drafts.remove(caseKey, draft.id);
           deselectDraft(draft.id);
-          const element = addedElement(model, group, finalParams);
-          if (element !== null) {
-            useCaseStore.getState().setSelectedElement(element);
-            if (nodeId !== null) useSldStore.getState().setSelectedNodeId(nodeId, 'diagram');
-          }
+          selectAdded(model, group, finalParams);
           toast.success(`Added to the system: ${name}`, {
             description: `It is an element of the system now, selected in the Properties tab. ${
               isUndrawnGroup(group) ? `${UNDRAWN_TEXT} ` : ''
@@ -208,17 +202,17 @@ export function DraftInspector({ draft, caseKey, className }: DraftInspectorProp
             'rounded-[var(--radius-sm)] border border-dashed px-2 py-1.5 text-[11px] leading-snug',
           )}
         >
-        {measurementsNote !== null ? (
-          <p data-testid="draft-measurements-note" className="text-warning text-xs">
-            {measurementsNote}
-          </p>
-        ) : null}
           A draft is on the diagram but not in the system: no run sees it. What you enter here is
           kept in this browser as you type.{' '}
           <span data-testid="draft-inspector-summary" className="font-semibold">
             {status?.ready === true ? 'Ready: press Add to system.' : `${draftSummary(status)}.`}
           </span>
         </p>
+        {measurementsNote !== null ? (
+          <p data-testid="draft-measurements-note" className="text-warning text-xs">
+            {measurementsNote}
+          </p>
+        ) : null}
         <ElementForm
           // The form of another draft is another form, and so is the form of
           // one that was connected on the diagram since.

@@ -8,6 +8,7 @@ import { andesHas, enginesInFull, kindInfoOf } from '@/lib/kindEngines';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { BusIdxSelect } from './BusIdxSelect';
 import { DeviceIdxSelect } from './DeviceIdxSelect';
+import { elementKindOf } from './elementKinds';
 import { GenIdxSelect } from './GenIdxSelect';
 import { SynIdxSelect } from './SynIdxSelect';
 import {
@@ -100,7 +101,7 @@ export interface ElementFormProps {
    *  shows "Transformer2W" but the model is "Line"). */
   kindHint?: string;
   /** Initial values applied when the form mounts and the user hasn't
-   *  touched a field yet (e.g., transformer adds default tap to 1.05). */
+   *  touched a field yet (e.g., a transformer opens at a tap of 1). */
   defaultParams?: Record<string, string | number | boolean>;
   saving: boolean;
   serverError: string | null;
@@ -226,7 +227,13 @@ export function ElementForm({
   const targets = useMemo(() => pickTargets(topology), [topology]);
   const baseMva = topology?.base_mva ?? null;
   const info = kindInfoOf(model, schema.data);
-  const help = useMemo(() => elementHelp(model, { baseMva }), [model, baseMva]);
+  const transformer = kindHint === 'Transformer2W';
+  const help = useMemo(
+    () => elementHelp(model, { baseMva, transformer }),
+    [model, baseMva, transformer],
+  );
+  // A transformer is sent as a Line: the form goes by what was picked.
+  const title = kindHint === undefined ? model : elementKindOf(kindHint).label;
   // Only a form with both fields ties them: a PV has a bus and no `gen`.
   const linksGen =
     params.some((m) => m.name === 'bus' && m.kind === 'bus_idx') &&
@@ -758,7 +765,9 @@ export function ElementForm({
       data-testid={`element-form-${model}`}
     >
       <div className="flex items-center gap-1">
-        <span className="text-foreground font-mono text-xs font-semibold">{model}</span>
+        <span data-testid="element-form-title" className="text-foreground text-xs font-semibold">
+          {title}
+        </span>
         {info === null || andesHas(info) ? <ModelDocButton model={model} /> : null}
       </div>
       {info === null ? null : (
@@ -878,7 +887,7 @@ export function ElementForm({
           aria-describedby={submitOff ? submitOffBy : undefined}
           data-testid="element-form-submit"
         >
-          {saving ? 'Saving…' : (submitLabel ?? `Add ${model}`)}
+          {saving ? 'Saving…' : (submitLabel ?? `Add ${title}`)}
         </Button>
       </div>
     </form>

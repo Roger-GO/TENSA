@@ -13,6 +13,7 @@
 import { create } from 'zustand';
 import type { TopologyEntry, TopologySummary, SidecarLayout, WorkspacePath } from '@/api/types';
 import type { ControllerSubKind } from '@/lib/controllers';
+import { settledSelection } from '@/lib/topology';
 import type { ConnectorStyle } from '@/components/sld/connections';
 import type { FigureSettings } from '@/components/sld/figure/figureSettings';
 
@@ -309,10 +310,15 @@ export const useCaseStore = create<CaseState>((set) => ({
   setFigureSettings: (settings: Partial<FigureSettings> | null) =>
     set({ figureSettings: settings }),
   setUnitExpansion: (next: Record<string, boolean>) => set({ unitExpansion: next }),
-  setTopology: (topology: TopologySummary | null) => set({ topology }),
+  setTopology: (topology: TopologySummary | null) =>
+    set((s) => ({
+      topology,
+      selectedElement: settledSelection(s.selectedElement, topology),
+    })),
   setLayoutSidecar: (sidecar: SidecarLayout | null) => set({ layoutSidecar: sidecar }),
   setDiagramLayout: (layout: SidecarLayout | null) => set({ diagramLayout: layout }),
-  setSelectedElement: (element: SelectedElement | null) => set({ selectedElement: element }),
+  setSelectedElement: (element: SelectedElement | null) =>
+    set((s) => ({ selectedElement: settledSelection(element, s.topology) })),
   setPendingDependents: (entries: TopologyEntry[]) => set({ pendingDependents: entries }),
   clearPendingDependents: () => set({ pendingDependents: [] }),
   openAddPanel: (kind: string | null) =>
