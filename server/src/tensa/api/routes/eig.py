@@ -61,10 +61,10 @@ class EigRunRequest(BaseModel):
     load_model: Literal["impedance", "power", "as-case"] | None = Field(
         default=None,
         description=(
-            "How loads behave in the analysis: ``impedance`` (the default), "
-            "``power`` or ``as-case``. A Sienna session takes all three; an "
-            "ANDES session takes it left out or ``impedance``, which is what "
-            "ANDES does, and refuses the other two with 422."
+            "How loads behave in the analysis. Left out, or ``as-case``: a load follows the "
+            "shares of constant impedance, current and power the case gives it, and one "
+            "with none is a constant impedance. ``impedance`` and ``power`` make that of "
+            "every load."
         ),
     )
 
@@ -188,17 +188,15 @@ class EigResultResponse(BaseModel):
         default=None,
         description=(
             "The load model the analysis used (``impedance``, ``power`` or "
-            "``as-case``). Set by the Sienna engine; ``null`` for ANDES, "
-            "whose loads behave as the case and its own defaults leave them."
+            "``as-case``). ``null`` for ANDES, whose notes say what the loads are."
         ),
     )
     notes: list[str] = Field(
         default_factory=list,
         description=(
-            "Standing notes on the result. A Sienna result carries the note "
-            "that PSID's small-signal results are work in progress in "
-            "validation, by PSID's own documentation (spec section 13). "
-            "Empty for ANDES."
+            "Standing notes on the result: what the loads are in it, and for a "
+            "Sienna result that PSID's small-signal results are work in progress in "
+            "validation, by PSID's own documentation (spec section 13)."
         ),
     )
     job_id: str | None = Field(

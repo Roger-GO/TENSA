@@ -135,14 +135,14 @@ def _no_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[st
 
 def _eig_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     del options
-    return {"load_model": load_model or "impedance"}
+    return {"load_model": load_model}
 
 
 def _home_tds_arguments(options: Mapping[str, Any], load_model: str | None) -> dict[str, Any]:
     return {
         "tf": options["t_end"],
         "h": options["step"],
-        "load_model": load_model or "impedance",
+        "load_model": load_model,
     }
 
 
@@ -150,7 +150,7 @@ def _veragrid_tds(options: Mapping[str, Any], load_model: str | None) -> dict[st
     return {
         "t_end": options["t_end"],
         "step": options["step"],
-        "load_model": load_model or "impedance",
+        "load_model": load_model,
     }
 
 
@@ -284,25 +284,21 @@ def _andes_load_step(
     disturbance: Disturbance,
     model: str,
     idx: Any,
-    load_model: str,
     voltages: Mapping[str, tuple[float, float]] | None,
 ) -> list[dict[str, Any]]:
     """The changes of a load's own constants that make it draw the powers asked for.
 
     ANDES works a run's loads out from the solved power flow and reads ``p0`` and
-    ``q0`` no more, so the step goes to what its equations read: the powers
-    themselves, or the conductance and susceptance that draw them at the voltage
-    the load started from, as a constant-impedance load is.
+    ``q0`` no more, so the step goes to the powers a run starts from. The run takes
+    it to what the equations of each load read, by what the load is in it.
     """
     known = (voltages or {}).get(str(disturbance.target))
     if known is None:
         raise StudyDocError(
             f"the voltage {disturbance.target!r} starts from is not known, so its step cannot be set"
         )
-    voltage, base = known
+    _, base = known
     assert disturbance.p_mw is not None and disturbance.q_mvar is not None
-    scale = base if load_model == "power" else base * voltage**2
-    names = ("Ppf", "Qpf") if load_model == "power" else ("Req", "Xeq")
     return [
         {
             "kind": "alter",
@@ -311,16 +307,15 @@ def _andes_load_step(
             "src": name,
             "t": disturbance.t,
             "method": "=",
-            "amount": power / scale,
+            "amount": power / base,
         }
-        for name, power in zip(names, (disturbance.p_mw, disturbance.q_mvar), strict=True)
+        for name, power in zip(("Ppf", "Qpf"), (disturbance.p_mw, disturbance.q_mvar), strict=True)
     ]
 
 
 def _andes_spec(
     disturbance: Disturbance,
     keys: list[dict[str, Any]],
-    load_model: str = "impedance",
     voltages: Mapping[str, tuple[float, float]] | None = None,
 ) -> list[dict[str, Any]]:
     """One neutral disturbance as the specs ANDES takes.
@@ -380,7 +375,7 @@ def _andes_spec(
             ]
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
     if disturbance.kind == "load_step":
-        return _andes_load_step(disturbance, model, idx, load_model, voltages)
+        return _andes_load_step(disturbance, model, idx, voltages)
     if disturbance.kind == "set" and disturbance.param in ("u", "in_service"):
         # A status changes by the engine's own switch, which brings what hangs on it along.
         return [{"kind": "toggle", "model": model, "dev_idx": idx, "t": disturbance.t}]
@@ -405,7 +400,7 @@ def _tds_args(study: StudyDocument, engine: str) -> dict[str, Any]:
     args: dict[str, Any] = {"tf": options["t_end"]}
     if "step" in options:
         args["h"] = options["step"]
-    args["load_model"] = study.load_model or "impedance"
+    args["load_model"] = study.load_model
     method = options.get("method")
     if method is not None and engine == "andes":
         if method == "adaptive":
@@ -734,7 +729,6 @@ async def add_disturbances(
     engine: str,
     session_id: str,
     acting: list[Disturbance],
-    load_model: str,
     *,
     alone: bool,
 ) -> list[dict[str, Any]]:
@@ -779,7 +773,7 @@ async def add_disturbances(
             change = {"t": item.t, "method": method, "amount": amount}
             specs = [{"kind": "alter", **found, **change}]
         else:
-            specs = _andes_spec(item, keys, load_model, voltages)
+            specs = _andes_spec(item, keys, voltages)
         for one in specs:
             if one["kind"] == "toggle":
                 where = {name: one[name] for name in ("model", "dev_idx", "t")}
@@ -829,7 +823,6 @@ async def _document_for_run(
                 engine,
                 side.session_id,
                 acting,
-                request.load_model or "impedance",
                 alone=True,
             )
         else:

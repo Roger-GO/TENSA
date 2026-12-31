@@ -49,10 +49,10 @@ class TdsRunRequest(BaseModel):
     load_model: Literal["impedance", "power", "as-case"] | None = Field(
         default=None,
         description=(
-            "How loads behave in the run: ``impedance`` (the default), "
-            "``power`` or ``as-case``. A Sienna session takes all three; an "
-            "ANDES session takes it left out or ``impedance``, which is what "
-            "ANDES does, and refuses the other two with 422."
+            "How loads behave in the run. Left out, or ``as-case``: a load follows the "
+            "shares of constant impedance, current and power the case gives it, and one "
+            "with none is a constant impedance. ``impedance`` and ``power`` make that of "
+            "every load."
         ),
     )
     vars: list[Literal["bus_v", "gen_state", "gen_power", "line_flow", "load_pq"]] | None = Field(

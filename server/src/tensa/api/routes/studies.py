@@ -250,7 +250,7 @@ async def _run_study(
         )
     if study.routine == "tds":
         keys = await add_disturbances(
-            mgr, engine, sid, study.disturbances, study.load_model or "impedance", alone=False
+            mgr, engine, sid, study.disturbances, alone=False
         )
         # Both engines start a dynamic run from a solved power flow; a Sienna
         # session refuses one without it, and ANDES takes the disturbances
