@@ -41,6 +41,7 @@ READS: Final = frozenset(
         "case_document",
         "export_exchange",
         "keep_solution",
+        "note_run",
     }
 )
 
@@ -57,6 +58,7 @@ CASE_OPS: Final = frozenset(
         "case_document",
         "export_exchange",
         "keep_solution",
+        "note_run",
         "operating_point",
         "add_element",
         "edit_element",

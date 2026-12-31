@@ -652,15 +652,21 @@ def _handle_fidelity(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 def _handle_export_exchange(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """The open case for an engine; nothing of it changes. With ``runs`` it is for a run on it,
-    which the case is then told has been, and with ``goes_through`` for one that goes through
-    what happens to the case, so what is left out of that is said."""
+    which ``note_run`` tells the case of once it begins, and with ``goes_through`` for one that
+    goes through what happens to the case, so what is left out of that is said."""
     exchange = wrapper.exchange()
     if args.get("runs"):
-        wrapper.note_run()
+        wrapper.hand_out()
     if args.get("goes_through"):
         for note in exchange["acting_notes"]:
             _notices.warning("%s", note)
     return exchange
+
+
+def _handle_note_run(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """The run ``export_exchange`` handed the case out for begins: nothing refused it."""
+    wrapper.note_run_of_handed()
+    return None
 
 
 def _handle_keep_solution(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -2296,6 +2302,7 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "case_document": _handle_case_document,
     "export_exchange": _handle_export_exchange,
     "keep_solution": _handle_keep_solution,
+    "note_run": _handle_note_run,
     "load_document": _handle_load_document,
     "add_disturbance": _handle_add_disturbance,
     "go_through": _handle_go_through,

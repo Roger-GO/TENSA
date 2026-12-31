@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -57,7 +58,8 @@ class CaseLoadError(AndesAppError):
     recovery_kind: str | None = "load-case"
 
     def __init__(self, path: str, message: str) -> None:
-        super().__init__(f"failed to load case {path!r}: {message}")
+        # By its name alone: the text goes to clients, which are told no path of the server.
+        super().__init__(f"failed to load case {PurePath(path).name!r}: {message}")
         self.path = path
         self.message = message
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -185,12 +186,17 @@ class CalculateMixin(SideMixin):
         self, sess: _Session, asked: dict[str, Any], *, wait: bool = False
     ) -> dict[str, Any]:
         """The case as it stands. ``asked`` says what it is for (``export_exchange``)."""
+        exchange: dict[str, Any] = await self._ask_case(sess, "export_exchange", asked, wait=wait)
+        return exchange
+
+    async def _ask_case(
+        self, sess: _Session, op: str, args: dict[str, Any], *, wait: bool
+    ) -> Any:
+        """Ask the process of the case for something a run elsewhere needs. With ``wait`` it waits
+        for what that process is at, and otherwise a session that is busy is refused."""
         while True:
             try:
-                exchange: dict[str, Any] = await self.invoke(
-                    sess.session_id, "export_exchange", asked, within_run=True
-                )
-                return exchange
+                return await self.invoke(sess.session_id, op, args, within_run=True)
             except (SessionBusyError, SweepInProgressError):
                 if not wait:
                     raise
@@ -256,10 +262,13 @@ class CalculateMixin(SideMixin):
                     if op in _DYNAMIC:
                         if not leave_out:
                             refuse_left_out(side)
+                        elif side.left_out:
+                            _say_left_out(sess, side, op)
                         args = dict(args)
                         await self._solve_first(side, op, args.pop("pflow", None) or {})
                     if op in _GOES_THROUGH:
                         args = await self._goes_through(side, args, exchange["acting"])
+                    await self._ask_case(sess, "note_run", {}, wait=True)
                     if sess.stop_asked:
                         await self.signal_abort(side.session_id)
                     payload = await run(side.session_id, args)
@@ -385,6 +394,16 @@ def refuse_unfit(
 def refuse_left_out(side: SideSession) -> None:
     """Refuse a run without the dynamic models the engine could not take of the case."""
     _refuse(side.engine, side.left_out)
+
+
+def _say_left_out(sess: _Session, side: SideSession, op: str) -> None:
+    """Say of a run without the models its engine lacks which they are, with every such run: the
+    engine itself speaks of them only when it is given the case."""
+    from tensa.engines.lacking import said_of
+
+    text = f"{said_of(side.engine, side.left_out)} The run is without them."
+    said = {"level": "warning", "time": time.time(), "logger": "tensa.notice", "source": op, "text": text}
+    sess.messages.extend([said])
 
 
 def _refuse(engine: str, lacking: list[dict[str, str]]) -> None:
