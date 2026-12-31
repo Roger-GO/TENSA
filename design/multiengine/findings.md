@@ -127,6 +127,8 @@ Size: S is a day or less, M a few days, L a week or more.
 | E119 | After another group is chosen the Kind list still offers the kind picked before, from the old group. The battery is only under Storage, where nobody who looks under Distributed resources finds it. | Add an element | Empty the kind with the group; list the battery in both. | S |
 | E120 | The legend covers a part of the diagram of a small system. | Diagram | Keep room for it when the diagram is fitted, as for the zoom buttons. | S |
 | E121 | After the page was loaded again, a system built by hand came back whole and yet every analysis said it needs a network: the first reading of the needs began before the edits were back, and its answer stayed. | Reload of the page | Done: a reading that is still on its way when the edits are back is dropped and made again. | S |
+| E122 | A run whose models cannot take up the power flow said so without a name, and the modes of such a case said nothing at all. | Time domain, eigenvalues | Done in ANDES: both name the model or the unit, what the power flow has the unit give and the limit it is past. Later: offer it as a check before the run, and a button that holds the reactive limits. | M |
+| E123 | VeraGrid was offered for a case with a dynamic model it lacks, and failed after it had started. | Time domain, eigenvalues | Say it before the run, with the switch the other engines have to leave such models out. In hand. | M |
 
 ## Faster
 

@@ -35,6 +35,7 @@ from tensa.core.errors import (
     SetupFailedError,
 )
 from tensa.core.pflow_options import pflow_options_applied
+from tensa.core.wrapper.at_rest import not_at_rest, reactive_outputs
 from tensa.core.wrapper.base import WrapperBase, _sanitize_message, set_up
 from tensa.core.wrapper.load_model import check_load_model, notes_on_loads, set_load_model
 from tensa.core.wrapper.pflow import solve_pflow
@@ -78,7 +79,13 @@ class EigMixin(WrapperBase):
         set_load_model(ss, load_model)
 
         use_exact_reduction(ss.EIG)
+        gives = reactive_outputs(ss)
         try:
+            # The analysis would start the models itself and take the step at 0 s, and leave
+            # nothing of the check to read.
+            ss.TDS.init()
+            moving = not_at_rest(ss, self.held, gives)
+            ss.TDS.itm_step()
             ss.EIG.run()
         except EigPrerequisiteError:
             raise
@@ -118,7 +125,7 @@ class EigMixin(WrapperBase):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
-            notes=notes_on_loads(ss, self.held.document),
+            notes=[*([moving] if moving else []), *notes_on_loads(ss, self.held.document)],
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:

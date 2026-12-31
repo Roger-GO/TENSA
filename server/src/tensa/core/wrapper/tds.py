@@ -17,6 +17,12 @@ from tensa.core.open_lines import give_open_lines_their_admittance
 from tensa.core.sound_steps import keep_voltages_sound
 from tensa.core.tds_controllers import ControllerBank, ControllerSpec, controller_catalogue
 from tensa.core.tds_steps import land_on_time
+from tensa.core.wrapper.at_rest import (
+    checked_residuals,
+    not_at_rest,
+    reactive_outputs,
+    unsettled,
+)
 from tensa.core.wrapper.base import WrapperBase
 from tensa.core.wrapper.load_model import (
     aim_load_steps,
@@ -188,7 +194,7 @@ class TdsMixin(WrapperBase):
             ss.TDS.config.test_init = old_test_init
 
         clamped, residuals, truncated = _init_diagnostics(ss)
-        fg = _checked_residuals(ss)
+        fg = checked_residuals(ss)
         test_ok = ss.TDS.test_ok
         result = TdsInitResult(
             initialized=bool(ss.TDS.initialized),
@@ -339,11 +345,14 @@ class TdsMixin(WrapperBase):
 
         callpert_count = 0
         stopped = False
+        moving: str | None = None
+        gives = reactive_outputs(ss)
 
         def _callpert(t: float, system: System) -> None:
-            nonlocal callpert_count, stopped
+            nonlocal callpert_count, stopped, moving
             callpert_count += 1
             if callpert_count == 1:
+                moving = not_at_rest(system, self.held, gives)
                 give_open_lines_their_admittance(system)
             land_on_time(system)
             if abort_flag is not None and abort_flag.is_set():
@@ -390,7 +399,7 @@ class TdsMixin(WrapperBase):
             callpert_count=callpert_count,
             integrator=integrator,
             aborted=stopped,
-            message=fell_out(ss),
+            message=fell_out(ss) or moving,
             notes=notes_on_loads(ss, self.held.document),
         )
 
@@ -423,18 +432,6 @@ def _dynamic_models(ss: System) -> list[str]:
     ]
 
 
-def _checked_residuals(ss: System) -> np.ndarray:
-    """A copy of ``dae.fg`` as ``TDS.test_init()`` judges it: with the
-    differential equations ANDES does not check at initialisation
-    (``System.no_check_init``) at zero. The test zeroes them in place; with the
-    test off they still hold whatever ``init()`` left there."""
-    fg = np.array(ss.dae.fg, dtype=float)
-    unchecked = list(getattr(ss, "no_check_init", None) or [])
-    if unchecked:
-        fg[unchecked] = 0.0
-    return fg
-
-
 def _init_diagnostics(ss: System) -> tuple[list[TdsInitClamp], list[TdsInitResidual], bool]:
     """The two diagnostic tables of ``TDS.test_init()``, re-derived from the
     state ``TDS.init()`` leaves behind, each capped at ``_INIT_DIAGNOSTICS_CAP``
@@ -444,7 +441,7 @@ def _init_diagnostics(ss: System) -> tuple[list[TdsInitClamp], list[TdsInitResid
     ``get_limit_report()``, which reads the limiters' state and holds the same
     rows whether or not the test ran (a variable can be clamped on a System
     that passes the test). The residual rows are the indices of the checked
-    residuals (:func:`_checked_residuals`) at or over ``TDS.config.tol``, plus
+    residuals (:func:`checked_residuals`) at or over ``TDS.config.tol``, plus
     the NaN ones, with the name from ``dae.xy_name`` and the equation string
     from ``dae.x_map`` / ``dae.y_map``, the lookup ``test_init()`` does; a NaN
     mismatch is reported as ``None``, since NaN does not survive JSON. Nothing
@@ -465,13 +462,10 @@ def _init_diagnostics(ss: System) -> tuple[list[TdsInitClamp], list[TdsInitResid
                     )
                 )
 
-    fg = _checked_residuals(ss)
-    fail_idx = np.ravel(np.where(abs(fg) >= ss.TDS.config.tol))
-    nan_idx = np.ravel(np.where(np.isnan(fg)))
-    bad_idx = np.hstack([fail_idx, nan_idx])
+    fg = checked_residuals(ss)
     residuals: list[TdsInitResidual] = []
     n = int(ss.dae.n)
-    for i in bad_idx:
+    for i in unsettled(ss):
         ii = int(i)
         entry = ss.dae.x_map.get(ii) if ii < n else ss.dae.y_map.get(ii - n)
         mismatch = float(fg[ii])
