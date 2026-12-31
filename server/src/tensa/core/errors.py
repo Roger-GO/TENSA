@@ -232,14 +232,12 @@ class SystemAlreadyLoadedError(AndesAppError):
 
 
 class EigPrerequisiteError(AndesAppError):
-    """Raised when ``Wrapper.run_eig`` is invoked without a converged PFlow.
+    """Raised when the power flow an eigenvalue analysis starts from, which the
+    analysis solves by itself, does not converge.
 
     ANDES's ``EIG._pre_check`` (``andes/routines/eig.py:768-788``) only logs
-    a warning when ``system.PFlow.converged`` is False — it then falls
-    through to ``TDS.init()`` and crashes with a non-actionable
-    ``TypeError: object of type 'NoneType' has no len()`` (verified in
-    Unit 1a spike). The substrate gates the call independently and
-    raises this error so the routes layer can surface a clean 409.
+    a warning then and goes on to ``TDS.init()``, which ends in a
+    ``TypeError: object of type 'NoneType' has no len()``.
     """
 
     recovery_kind: str | None = "run-pflow"
@@ -254,14 +252,10 @@ class EigComputationError(AndesAppError):
 
 
 class CpfPrerequisiteError(AndesAppError):
-    """Raised when ``Wrapper.run_cpf`` / ``Wrapper.run_cpf_qv`` is invoked
-    without a converged PFlow.
+    """Raised when the power flow a continuation starts from, which the continuation
+    solves by itself, does not converge.
 
-    ANDES's ``CPF.init`` (``andes/routines/cpf.py:191``) only logs a warning
-    when ``system.PFlow.converged`` is False (verified in Unit 1a spike). The
-    substrate gates the call independently for a clean 409 with an
-    actionable "Run the power flow first" message. Mirrors the EIG gating pattern
-    (see :class:`EigPrerequisiteError`).
+    ANDES's ``CPF.init`` (``andes/routines/cpf.py:191``) only logs a warning then.
     """
 
     recovery_kind: str | None = "run-pflow"
@@ -296,22 +290,19 @@ class CpfDivergedError(AndesAppError):
 
 
 class SePrerequisiteError(AndesAppError):
-    """Raised when ``Wrapper.run_se`` / ``Wrapper.generate_measurements_from_pflow``
-    is invoked without a converged PFlow.
+    """Raised when the power flow that measurements are drawn from, or that an estimate
+    starts from, does not converge. Either solves it by itself.
 
-    ANDES's ``SE.init`` (``andes/routines/se.py:99``) only logs an error
-    when ``system.PFlow.converged`` is False before returning False
-    (verified in Unit 1a spike). The substrate gates the call
-    independently for a clean 409 with an actionable "Run the power flow first"
-    message. Mirrors the EIG / CPF gating pattern.
-
-    Also raised when ``Wrapper.run_se`` is invoked before
-    ``generate_measurements_from_pflow`` has populated the substrate's
-    in-memory ``Measurements`` object — the route layer maps to 409 with
-    "Generate measurements first".
+    ANDES's ``SE.init`` (``andes/routines/se.py:99``) only logs an error then.
     """
 
     recovery_kind: str | None = "run-pflow"
+
+
+class SeMeasurementsMissingError(SePrerequisiteError):
+    """Raised when a state estimation is asked for and the session has no measurements."""
+
+    recovery_kind: str | None = "add-measurements"
 
 
 class SeOptionError(AndesAppError):

@@ -175,10 +175,7 @@ async def test_se_measurements_solve_the_power_flow_first(
 async def test_se_run_without_generate_returns_409(
     client: httpx.AsyncClient,
 ) -> None:
-    """When PF has converged but the user skipped the
-    /se/measurements/generate step, the substrate raises
-    ``SePrerequisiteError`` with an actionable "Generate measurements
-    first" detail. Route maps to 409."""
+    """An estimate without measurements is a 409 that asks for them, and not for a power flow."""
     sid = await _create_session_and_load(client)
     pf = await client.post(
         f"/api/sessions/{sid}/pflow",
@@ -193,7 +190,8 @@ async def test_se_run_without_generate_returns_409(
     assert resp.status_code == 409, resp.text
     body = resp.json()
     detail = body.get("detail") or ""
-    assert "generate" in detail.lower() or "measurements" in detail.lower()
+    assert "Generate measurements first" in detail
+    assert body["recovery"]["kind"] == "add-measurements"
 
 
 # ---- request-validation: bad noise_seed type → 422 ------------------------

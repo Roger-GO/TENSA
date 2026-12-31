@@ -44,7 +44,7 @@ _BASE_URL = "http://127.0.0.1:8000"
 _NEXT_STEP = {
     "load-case": "Open a case with load_case, or start one with start_blank_system.",
     "reload-case": "Call reload_case, then try again.",
-    "run-pflow": "Call run_pflow first.",
+    "run-pflow": "Call run_pflow, whose answer says what is wrong with the power flow.",
     "add-measurements": (
         "Give the session measurements first (list_api with search 'measurements' has the route)."
     ),
