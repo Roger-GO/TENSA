@@ -59,29 +59,6 @@ def files_of(exchange: dict[str, Any], folder: Path) -> tuple[Path, Path | None]
     return raw, dyr
 
 
-def with_records(exchange: dict[str, Any], records: str) -> dict[str, Any]:
-    """The exchange with the dynamic models of a ``.dyr`` text in place of its own."""
-    from itertools import count
-
-    from tensa.engines.case_doc import validate_case_document
-    from tensa.engines.language.psse import read_records
-
-    document = validate_case_document(exchange["document"])
-    number = count(1)
-    read = read_records(records, document, lambda kind, _place: f"{kind}:{next(number)}")
-    assert not read.problems, read.problems
-    changed = document.model_copy(update={"devices": read.devices, "dynamics": []})
-    return exchange | {"document": changed.model_dump(mode="json", by_alias=True)}
-
-
-def records_of(exchange: dict[str, Any]) -> str:
-    """The dynamic models of the exchange as a ``.dyr`` text."""
-    from tensa.engines.case_doc import validate_case_document
-    from tensa.engines.language.psse import write_records
-
-    return write_records(validate_case_document(exchange["document"])).text
-
-
 def andes_system(exchange: dict[str, Any]) -> Any:
     """The System ANDES reads from the PSS/E files of the case, before setup."""
     import andes
