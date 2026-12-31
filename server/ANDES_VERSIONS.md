@@ -1,8 +1,8 @@
 # ANDES_VERSIONS.md
 
-Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **twenty-five API contracts** that ANDES does not formally declare as public API — they are documented here so that an ANDES upgrade can be reviewed against this matrix before it lands.
+Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **twenty-six API contracts** that ANDES does not formally declare as public API — they are documented here so that an ANDES upgrade can be reviewed against this matrix before it lands.
 
-## The twenty-five API contracts
+## The twenty-six API contracts
 
 | # | Contract | Where the substrate uses it | Failure mode if it changes |
 |---|---|---|---|
@@ -31,6 +31,7 @@ Phase A pins ANDES to `>=2.0,<3.0`. The substrate depends on **twenty-five API c
 | 23 | **A fault that clears restores the algebraic variables from the first voltage on, and a step is accepted on the size of its last correction alone.** `Fault.apply_fault` and `clear_fault` are the callbacks of its `TimerParam`s `tf` and `tc`, called at every event with the entries whose time it is; `clear_fault` writes `dae.y[Bus.n:]` and leaves the bus angles. `TDS.run` calls `self.itm_step()`, which leaves the solution in `dae.x`, `dae.y` and `dae.f` and answers whether it converged; a voltage of zero satisfies the equations of a bus with impedance loads, and is taken. | `core/fault_clearing.py` replaces the two callbacks and puts the angles back; `core/sound_steps.py` replaces `itm_step` on the instance and has a step that ends on such a voltage solved again | A run stops when a fault clears, or goes on with a dead bus and is reported as solved; `tests/integration/test_faults_that_clear.py` holds both, and says when ANDES no longer needs them |
 | 24 | **`REPCA1` finds the ends of its line with a method of its own, which fails for a bus known by a text when it watches no line.** The service `_no_line` calls `_fix_no_line` through `v_numeric`; where `line` is empty it writes the generator's bus into `bus1.v` and `bus2.v`, which are arrays of numbers by then, so `"5"` turns into 5.0 and a name raises `ValueError`. | `name_buses_without_a_line` in `engines/andes/models.py` makes the two arrays hold objects before ANDES's method runs | Every plant control without a line stops the power flow of a case whose buses are known by a text, as TENSA's are; `tests/unit/test_plant_control_without_a_line.py` fails. |
 | 25 | **`TDS.run` ends a run when the rotor angles of any two machines of the largest island are more than `TDS.config.ddelta_limit` apart, machines out of service among them.** After each solved step it calls `self.check_criteria()` and ends the run when that answers `False`, with `TDS.busted` set. `Bus.island_sets` holds the islands and is a new list after every event that changes them. | `core/in_step.py` replaces `check_criteria` on the instance with a check of the machines in service within each island, and keeps the sentence that says which two parted | A run ends some seconds after a generator trips though nothing is unstable, or an island that is not the largest loses step unseen; `tests/integration/test_machines_in_step.py` holds both |
+| 26 | **ANDES adds to a line and to a load what the case does not say, and starts a bus with a `PV` at the voltage of that device.** `Line.yhk` divides by `(r + 1e-8) + 1j*(x + 1e-8)`. `PQ.vcmp` compares the voltage with `vmin` and `vmax` (0.8 and 1.2 pu where nothing is given), and with `pq2z` a load outside them is an impedance in the power flow, scaled by the square of the limit. `PV.v0` is where the voltage of its bus starts, also for a unit that gives its reactive power and holds no voltage. | `engines/andes/own_numbers.py` takes the 1e-8 out of the converted `r` and `x`, and gives a load without a range limits no voltage reaches; `core/wrapper/pflow._start_at` writes the start of `engines/starting.py` | Short lines are off by up to 2e-5 pu, a load at a low voltage draws less than the case says, and a power flow started at its solution can diverge. `tests/integration/test_what_andes_adds.py` and `test_networks_of_pandapower.py` fail |
 
 ## Verification matrix
 
@@ -44,5 +45,5 @@ Update this table as the CI matrix expands.
 
 1. Bump the version range in `pyproject.toml` deliberately (never automatic).
 2. Re-run the curl walkthrough (`pytest -m acceptance`) on a fresh venv with the new ANDES.
-3. For each row in "The twenty-five API contracts," verify the contract still holds. Add a row to the verification matrix.
+3. For each row in "The twenty-six API contracts," verify the contract still holds. Add a row to the verification matrix.
 4. If any contract changes, update the wrapper before bumping the production pin and add a regression test in `tests/integration/`.

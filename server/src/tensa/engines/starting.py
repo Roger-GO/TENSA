@@ -22,6 +22,8 @@ from tensa.engines.to_earth import branch_scale
 
 #: The least reactance of a branch here, per unit: two buses joined by less have one angle.
 _LEAST_X = 1e-6
+#: The largest angle, in radians, that is taken for an answer of the linear flow.
+_MOST_ANGLE = 100.0
 #: A bus under this at the end of a power flow stands on the lower branch of its voltage curve or
 #: at the false solution of 0 pu, unless there is nothing better to be found.
 COLLAPSED_PU = 0.5
@@ -62,16 +64,16 @@ def starting_voltages(document: CaseDocument, *, afresh: bool = False) -> dict[i
         elif bus.number in references:
             angle[bus.number] = turned.get(bus.number, bus.angle_deg or 0.0)
     if len(angle) < len(document.buses):
-        angle |= _linear_angles(as_it_runs(document), angle)
+        angle |= _linear_angles(as_it_runs(document), size, angle)
     return {number: (size[number], angle[number]) for number in size}
 
 
-def _linear_angles(document: CaseDocument, known: dict[int, float]) -> dict[int, float]:
+def _linear_angles(
+    document: CaseDocument, size: dict[int, float], known: dict[int, float]
+) -> dict[int, float]:
     """The angle in degrees of every bus that is not in ``known``, from a flow of the active
-    powers through the reactances. A part with no known angle turns about its first bus."""
-    from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
-    from scipy.sparse.linalg import spsolve  # type: ignore[import-untyped]
-
+    powers through the reactances. A part with no known angle turns about its first bus.
+    ``size`` is the voltage at which the shunts draw."""
     base = system_base(document)
     vn = {bus.number: bus.vn_kv for bus in document.buses}
     place = {bus.number: i for i, bus in enumerate(document.buses)}
@@ -82,9 +84,9 @@ def _linear_angles(document: CaseDocument, known: dict[int, float]) -> dict[int,
     for branch in branches:
         if not branch.in_service:
             continue
-        x = abs((branch.x_pu or 0.0) * branch_scale(branch, vn, base))
+        x = (branch.x_pu or 0.0) * branch_scale(branch, vn, base)
         ends.append((place[branch.from_bus], place[branch.to_bus]))
-        susceptance.append(1.0 / max(x, _LEAST_X))
+        susceptance.append(1.0 / (x if abs(x) > _LEAST_X else _LEAST_X))
         turn = branch.shift_deg if isinstance(branch, TransformerRecord) else None
         shift.append(np.radians(turn or 0.0))
     number_of = {bus.key: bus.number for bus in document.buses}
@@ -98,6 +100,9 @@ def _linear_angles(document: CaseDocument, known: dict[int, float]) -> dict[int,
         injected[place[unit.bus]] += (unit.p_mw or 0.0) / base if unit.in_service else 0.0
     for load in document.loads:
         injected[place[load.bus]] -= (load.p_mw or 0.0) / base if load.in_service else 0.0
+    for shunt in document.shunts:
+        drawn = (shunt.g_mw or 0.0) * size[shunt.bus] ** 2 / base
+        injected[place[shunt.bus]] -= drawn if shunt.in_service else 0.0
 
     count = len(place)
     angles = np.zeros(count)
@@ -107,19 +112,45 @@ def _linear_angles(document: CaseDocument, known: dict[int, float]) -> dict[int,
     one = np.asarray(ends, dtype=int).reshape(-1, 2)
     b, turn_by = np.asarray(susceptance), np.asarray(shift)
     _hold_one_of_each_part(fixed, one)
+    solved = _solved(one, b, turn_by, injected, angles, fixed)
+    if solved is None:
+        # Reactances of either sign can cancel at a bus. Their sizes never do.
+        solved = _solved(one, np.abs(b), turn_by, injected, angles, fixed)
+    found = angles if solved is None else solved
+    return {number: float(np.degrees(found[i])) for number, i in place.items() if number not in known}
+
+
+def _solved(one: Any, b: Any, turn_by: Any, injected: Any, angles: Any, fixed: Any) -> Any | None:
+    """The angles of the linear flow in radians, or ``None`` where it has no single answer."""
+    import warnings
+
+    from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
+    from scipy.sparse.linalg import (  # type: ignore[import-untyped]
+        MatrixRankWarning,
+        spsolve,
+    )
+
+    count = len(angles)
     # The flow from a to b is b (angle_a - angle_b - shift).
     rows = np.concatenate([one[:, 0], one[:, 1], one[:, 0], one[:, 1]])
     columns = np.concatenate([one[:, 0], one[:, 1], one[:, 1], one[:, 0]])
     matrix = coo_matrix((np.concatenate([b, b, -b, -b]), (rows, columns)), shape=(count, count)).tocsr()
-    np.add.at(injected, one[:, 0], b * turn_by)
-    np.add.at(injected, one[:, 1], -b * turn_by)
+    drive, answer = injected.copy(), angles.copy()
+    np.add.at(drive, one[:, 0], b * turn_by)
+    np.add.at(drive, one[:, 1], -b * turn_by)
     free = np.flatnonzero(~fixed)
-    if len(free):
-        drive = (injected - matrix @ angles)[free]
-        angles[free] = np.atleast_1d(spsolve(matrix[free][:, free].tocsc(), drive))
-    return {
-        number: float(np.degrees(angles[i])) for number, i in place.items() if number not in known
-    }
+    if not len(free):
+        return answer
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MatrixRankWarning)
+        found = np.atleast_1d(
+            spsolve(matrix[free][:, free].tocsc(), (drive - matrix @ angles)[free])
+        )
+    # A flow turned by more than some full turns is the noise of a matrix that has no inverse.
+    if not np.isfinite(found).all() or np.abs(found).max() > _MOST_ANGLE:
+        return None
+    answer[free] = found
+    return answer
 
 
 def _hold_one_of_each_part(fixed: Any, ends: Any) -> None:

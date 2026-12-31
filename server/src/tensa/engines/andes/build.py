@@ -102,7 +102,10 @@ def with_the_rest(
         for own, entry in kinds()[model]["params"].items():
             if own in ("u", "name") or own not in ss.models[model].params:
                 continue
-            value = _held(ss.models[model].params[own], where[model][idx])
+            param = ss.models[model].params[own]
+            value = _held(param, where[model][idx])
+            if value == param.default:
+                continue
             to_bus = entry["type"] == "reference" and entry.get("to") in _BUS_LIKE
             params[own] = number_of.get(value) if to_bus and value is not None else value
         ident = str(getattr(record, "number", "")) or getattr(record, "ckt", "") or record.id
