@@ -178,7 +178,7 @@ def test_every_generators_reactive_output_is_read_at_every_step() -> None:
 
 
 def test_without_enforcement_only_what_the_power_flow_held_is_held() -> None:
-    result = _solved(enforce_q_limits=True).run_cpf()
+    result = _solved().run_cpf(pflow={"enforce_q_limits": True})
     assert result.q_limits_enforced is False
     # All four PV generators are on their upper limit in the enforced power flow.
     assert _events(result) == [(0, "PV", idx, "qmax") for idx in ("2", "3", "4", "5")]
@@ -194,10 +194,10 @@ def test_without_enforcement_only_what_the_power_flow_held_is_held() -> None:
 def test_enforcing_limits_is_refused_when_the_power_flow_broke_them() -> None:
     w = _solved()
     with pytest.raises(CpfPrerequisiteError) as refused:
-        w.run_cpf(enforce_q_limits=True)
+        w.run_cpf(enforce_q_limits=True, pflow={"enforce_q_limits": False})
     message = str(refused.value)
     assert "PV 2 past qmax" in message and "PV 4 past qmax" in message
-    assert "reactive limits enforced first" in message
+    assert "leave enforce_q_limits out of pflow" in message
     # The refusal wrote nothing: the plain run is what it was.
     assert w.run_cpf().max_lam == pytest.approx(3.258, abs=0.01)
 
@@ -254,7 +254,7 @@ def test_generators_switch_one_after_another_on_the_way_to_the_nose() -> None:
     assert result.max_lam == pytest.approx(0.1375, abs=0.001)
     # Far below the nose with only the power flow's four generators held, and
     # further still below the one with no limits at all.
-    assert w.run_cpf().max_lam == pytest.approx(0.362, abs=0.005)
+    assert w.run_cpf(pflow={"enforce_q_limits": True}).max_lam == pytest.approx(0.362, abs=0.005)
 
     by_key = {(g.model, g.idx): g for g in result.generators}
     for event in result.limit_events:
@@ -464,5 +464,5 @@ def test_a_qv_curves_peak_is_the_largest_reactive_power_it_reached() -> None:
 def test_a_qv_curve_with_limits_is_refused_when_the_power_flow_broke_them() -> None:
     w = _solved()
     with pytest.raises(CpfPrerequisiteError, match="past a reactive limit"):
-        w.run_cpf_qv(bus_idx="5", enforce_q_limits=True)
+        w.run_cpf_qv(bus_idx="5", enforce_q_limits=True, pflow={"enforce_q_limits": False})
     assert w.run_cpf_qv(bus_idx="5").nose_idx > 0

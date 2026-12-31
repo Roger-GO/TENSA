@@ -441,19 +441,18 @@ async def test_cpf_custom_direction_the_case_cannot_take_returns_422_without_a_r
 
 
 @pytest.mark.integration
-async def test_cpf_with_limits_needs_the_power_flow_solved_with_them(
+async def test_cpf_with_limits_needs_a_power_flow_that_keeps_them(
     client: httpx.AsyncClient,
 ) -> None:
     sid = await _solved_session(client)
-    refused = await client.post(f"/api/sessions/{sid}/cpf", json={"enforce_q_limits": True})
+    broken = {"enforce_q_limits": True, "pflow": {"enforce_q_limits": False}}
+    refused = await client.post(f"/api/sessions/{sid}/cpf", json=broken)
     assert refused.status_code == 409, refused.text
     problem = refused.json()
     assert "PV 2 past qmax" in problem["detail"]
-    assert "reactive limits enforced first" in problem["detail"]
+    assert "leave enforce_q_limits out of pflow" in problem["detail"]
     assert problem["recovery"]["kind"] == "run-pflow"
 
-    pf = await client.post(f"/api/sessions/{sid}/pflow", json={"enforce_q_limits": True})
-    assert pf.status_code == 200, pf.text
     resp = await client.post(f"/api/sessions/{sid}/cpf", json={"enforce_q_limits": True})
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -499,12 +498,10 @@ async def test_cpf_qv_takes_the_limits_too(
     client: httpx.AsyncClient,
 ) -> None:
     sid = await _solved_session(client)
-    refused = await client.post(
-        f"/api/sessions/{sid}/cpf/qv", json={"bus_idx": "5", "enforce_q_limits": True}
-    )
+    broken = {"bus_idx": "5", "enforce_q_limits": True, "pflow": {"enforce_q_limits": False}}
+    refused = await client.post(f"/api/sessions/{sid}/cpf/qv", json=broken)
     assert refused.status_code == 409, refused.text
 
-    await client.post(f"/api/sessions/{sid}/pflow", json={"enforce_q_limits": True})
     resp = await client.post(
         f"/api/sessions/{sid}/cpf/qv", json={"bus_idx": "5", "enforce_q_limits": True}
     )
