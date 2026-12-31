@@ -13,7 +13,13 @@ import { groupOfKind } from '@/lib/modelGroups';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
 import { elementDefaults } from './elementHelp';
-import { allElementKinds, ELEMENT_KINDS, elementKindOf, groupElementKinds } from './elementKinds';
+import {
+  allElementKinds,
+  ELEMENT_KINDS,
+  elementKindOf,
+  groupElementKinds,
+  type ElementKind,
+} from './elementKinds';
 import { KindSearch } from './KindSearch';
 
 /**
@@ -118,7 +124,7 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
   const [showAll, setShowAll] = useState(false);
   const [chosenGroup, setChosenGroup] = useState<string | null>(null);
   const everyKind = useMemo(() => allElementKinds(schema.data), [schema.data]);
-  const everyGroup = useMemo(() => groupElementKinds(everyKind), [everyKind]);
+  const everyGroup = useMemo(() => groupElementKinds(everyKind, true), [everyKind]);
   const common = requestedKind === null || isCommonKind(requestedKind);
   const allShown = showAll || !common;
 
@@ -146,11 +152,11 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
     (common
       ? COMMON
       : (everyGroup.find((s) => s.kinds.some((k) => k.value === kind))?.group ?? COMMON));
-  const listed =
-    allShown && group !== COMMON
-      ? (everyGroup.find((s) => s.group === group)?.kinds ?? [])
-      : ELEMENT_KINDS;
-  const sections = groupElementKinds(listed);
+  const kindsOf = (name: string): readonly ElementKind[] =>
+    name === COMMON ? ELEMENT_KINDS : (everyGroup.find((s) => s.group === name)?.kinds ?? []);
+  const listed = kindsOf(allShown ? group : COMMON);
+  const sections =
+    allShown && group !== COMMON ? [{ group, kinds: listed }] : groupElementKinds(listed);
   // The kind of the form below, when the list as it is narrowed leaves it out.
   const kept = kindEntry !== undefined && !listed.some((k) => k.value === kind) ? kindEntry : null;
   const submitModel = kindEntry?.submitModel ?? '';
@@ -253,7 +259,15 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
                 id="add-element-group"
                 data-testid="add-element-group"
                 value={group}
-                onChange={(e) => setChosenGroup(e.target.value)}
+                onChange={(e) => {
+                  setChosenGroup(e.target.value);
+                  // A kind of another group goes with its group, and so does its form.
+                  if (kind !== null && !kindsOf(e.target.value).some((k) => k.value === kind)) {
+                    setShowAll(true);
+                    setKind(null);
+                    setServerError(null);
+                  }
+                }}
                 className="bg-background border-border h-8 rounded border px-2 text-sm"
               >
                 <option value={COMMON}>Common kinds ({ELEMENT_KINDS.length})</option>

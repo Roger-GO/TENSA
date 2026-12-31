@@ -99,6 +99,7 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
     () =>
       groupElementKinds(
         searching ? searchElementKinds(query, everyKind) : showAll ? everyKind : ELEMENT_KINDS,
+        showAll && !searching,
       ),
     [searching, query, showAll, everyKind],
   );
@@ -111,7 +112,7 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
   // closes, and the rows that are shown.
   const stops = sections.flatMap((section) => [
     ...(closable ? [groupStop(section.group)] : []),
-    ...(isOpen(section.group) ? section.kinds.map((kind) => kind.value) : []),
+    ...(isOpen(section.group) ? section.kinds.map((kind) => rowStop(section.group, kind)) : []),
   ]);
   // The one of them Tab stops at: the one that last had the focus while it is
   // still shown, and the first otherwise.
@@ -356,6 +357,11 @@ function groupStop(group: string): string {
   return `group ${group}`;
 }
 
+/** What a row goes by among them: a kind can be in two groups. */
+function rowStop(group: string, kind: ElementKind): string {
+  return `${group}/${kind.value}`;
+}
+
 interface GroupProps {
   group: string;
   kinds: readonly ElementKind[];
@@ -437,8 +443,8 @@ function Group({
                 schema={schema}
                 blockedReason={blockedReason}
                 blockedId={blockedId}
-                tabStop={kind.value === tabStop}
-                onFocus={onStopFocus}
+                tabStop={rowStop(group, kind) === tabStop}
+                onFocus={() => onStopFocus(rowStop(group, kind))}
                 onAdd={onAdd}
               />
             </li>
@@ -456,7 +462,7 @@ interface RowProps {
   blockedId: string;
   /** Whether Tab stops at this row; the arrow keys reach every row. */
   tabStop: boolean;
-  onFocus: (kind: string) => void;
+  onFocus: () => void;
   onAdd: (kind: string) => void;
 }
 
@@ -468,7 +474,7 @@ function Row({ kind, schema, blockedReason, blockedId, tabStop, onFocus, onAdd }
     <div
       role="button"
       tabIndex={tabStop ? 0 : -1}
-      onFocus={() => onFocus(kind.value)}
+      onFocus={onFocus}
       draggable={!blocked}
       aria-disabled={blocked ? true : undefined}
       data-testid={`component-library-item-${kind.value}`}

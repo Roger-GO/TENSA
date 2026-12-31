@@ -52,6 +52,8 @@ export interface ElementKind {
   value: string;
   label: string;
   group: ElementKindGroup;
+  /** The group the other kinds of its sort are in, where a user looks for it as well. */
+  alsoIn?: ElementKindGroup;
   submitModel: string;
   defaultParams?: Record<string, string | number | boolean>;
   description: string;
@@ -81,6 +83,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     value: 'Transformer2W',
     label: 'Transformer',
     group: 'Transformers',
+    alsoIn: 'Network',
     submitModel: 'Line',
     defaultParams: { tap: 1, trans: 1 },
     description: 'A two-winding transformer between two buses.',
@@ -185,6 +188,7 @@ export const ELEMENT_KINDS: readonly ElementKind[] = [
     value: 'ESD1',
     label: 'ESD1 battery',
     group: 'Storage',
+    alsoIn: 'Distributed resources',
     submitModel: 'ESD1',
     description: 'Battery for time-domain runs. Needs a generator on its bus.',
     keywords: ['bess', 'energy', 'converter', 'inverter', 'dynamic', 'tds'],
@@ -443,13 +447,27 @@ export interface ElementKindSection {
   kinds: readonly ElementKind[];
 }
 
-/** `kinds` by group, each group where the list first names it. */
-export function groupElementKinds(kinds: readonly ElementKind[]): ElementKindSection[] {
+/**
+ * `kinds` by group, each group where the list first names it. With `everyPlace` a kind is in the
+ * other group it is looked for in as well, for a list whose groups are opened one at a time.
+ */
+export function groupElementKinds(
+  kinds: readonly ElementKind[],
+  everyPlace = false,
+): ElementKindSection[] {
   const sections: { group: ElementKindGroup; kinds: ElementKind[] }[] = [];
   for (const kind of kinds) {
     const section = sections.find((s) => s.group === kind.group);
     if (section === undefined) sections.push({ group: kind.group, kinds: [kind] });
     else section.kinds.push(kind);
+  }
+  if (everyPlace) {
+    // In the order of the list there too, which has the common kinds first.
+    kinds.forEach((kind, place) => {
+      const other = sections.find((s) => s.group === kind.alsoIn)?.kinds;
+      const next = other?.findIndex((k) => kinds.indexOf(k) > place) ?? -1;
+      other?.splice(next === -1 ? other.length : next, 0, kind);
+    });
   }
   return sections;
 }
@@ -481,7 +499,14 @@ export function searchElementKinds(
     return called.some((name) => name.startsWith(typed)) ? 1 : 2;
   };
   const found = kinds.filter((kind) => {
-    const haystack = [kind.label, kind.value, kind.group, ...kind.keywords, kind.info ?? '']
+    const haystack = [
+      kind.label,
+      kind.value,
+      kind.group,
+      kind.alsoIn ?? '',
+      ...kind.keywords,
+      kind.info ?? '',
+    ]
       .join('\n')
       .toLowerCase();
     return words.every((word) => haystack.includes(word));

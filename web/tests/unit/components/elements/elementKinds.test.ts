@@ -147,6 +147,24 @@ describe('searchElementKinds', () => {
 
 describe('every model the server lists', () => {
   const all = allElementKinds(TOPOLOGY_SCHEMA);
+  const sections = groupElementKinds(all, true);
+
+  it('puts a common kind where the other models of its group are, as well as in its own', () => {
+    // The battery is under Storage and, with the other resources of its sort, under
+    // Distributed resources.
+    const placesOf = (value: string) =>
+      sections.filter((s) => values(s.kinds).includes(value)).map((s) => s.group);
+    expect(placesOf('ESD1')).toEqual(['Storage', 'Distributed resources']);
+    for (const kind of ELEMENT_KINDS) {
+      const sort = TOPOLOGY_SCHEMA.kinds?.[kind.submitModel]?.group;
+      for (const model of all.slice(ELEMENT_KINDS.length)) {
+        if (TOPOLOGY_SCHEMA.kinds?.[model.value]?.group === sort) {
+          expect(placesOf(kind.value), kind.value).toContain(model.group);
+        }
+      }
+    }
+    expect(values(searchElementKinds('distributed resources', all))).toContain('ESD1');
+  });
 
   it('has an entry in a group that says what it is, and the common kinds come first', () => {
     expect(all.slice(0, ELEMENT_KINDS.length)).toEqual(ELEMENT_KINDS);

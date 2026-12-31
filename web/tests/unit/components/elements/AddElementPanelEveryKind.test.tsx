@@ -79,6 +79,22 @@ describe('<AddElementPanel /> with every kind', () => {
     expect(offered()).not.toContain('Bus');
   });
 
+  it('empties the kind with its group, unless the new group has it as well', async () => {
+    const user = userEvent.setup();
+    open('ESAC6A');
+    await user.selectOptions(screen.getByTestId('add-element-group'), 'Distributed resources');
+    expect(picker()).toHaveValue('');
+    expect(offered()).toContain('ESD1');
+    expect(offered()).not.toContain('ESAC6A');
+    expect(screen.queryByTestId('element-form-ESAC6A')).toBeNull();
+    // The battery is in both of the groups it is looked for in, once in each.
+    await user.selectOptions(picker(), 'ESD1');
+    await user.selectOptions(screen.getByTestId('add-element-group'), 'Storage');
+    expect(picker()).toHaveValue('ESD1');
+    expect(offered().filter((value) => value === 'ESD1')).toHaveLength(1);
+    expect(await screen.findByTestId('element-form-ESD1')).toBeInTheDocument();
+  });
+
   it('lists what a search finds under its box, and takes the one that is pressed', async () => {
     const user = userEvent.setup();
     open('GENROU');
