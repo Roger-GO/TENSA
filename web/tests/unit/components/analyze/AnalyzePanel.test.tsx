@@ -381,7 +381,7 @@ describe('<AnalyzePanel />', () => {
         status: 409,
         detail:
           'The power flow this continuation starts from leaves 2 generators past a reactive limit.',
-        recovery: { kind: 'run-pflow', label: 'Run power flow first' },
+        recovery: { kind: 'run-pflow', label: 'Run the power flow' },
       });
       useAnalyzeStore.getState().setSubMode('cpf');
 

@@ -119,7 +119,7 @@ describe('<RecoveryActionButton />', () => {
   });
 
   it('run-pflow → opens it in the Analysis tab and runs the power flow', async () => {
-    render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow first')} />);
+    render(<RecoveryActionButton recovery={desc('run-pflow', 'Run the power flow')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
     expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
     expect(openAnalysisMock).toHaveBeenCalledWith('pflow');

@@ -215,7 +215,7 @@ describe('<CpfQvCurvePanel />', () => {
       status: 409,
       detail:
         'The power flow this continuation starts from leaves 1 generator past a reactive limit.',
-      recovery: { kind: 'run-pflow' as const, label: 'Run power flow first' },
+      recovery: { kind: 'run-pflow' as const, label: 'Run the power flow' },
     };
     mockMutationState = {
       mutate,
