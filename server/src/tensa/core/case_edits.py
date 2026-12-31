@@ -1103,6 +1103,7 @@ def case_events(held: HeldCase) -> dict[str, tuple[CaseEvent, bool]]:
     not one that is switched off, or whose time is below zero."""
     from tensa.core.case_events import CaseEvent
     from tensa.engines.andes.events import SECOND, event_devices
+    from tensa.engines.exchange import as_disturbance
 
     found: dict[str, tuple[CaseEvent, bool]] = {}
     needed = event_devices(held.document, held.handles)
@@ -1125,6 +1126,7 @@ def case_events(held: HeldCase) -> dict[str, tuple[CaseEvent, bool]]:
                 src=params.get("src"),
                 method=params.get("method"),
                 amount=None if amount is None else float(amount),
+                disturbance=as_disturbance(event),
             )
             found[str(event["key"]) + SECOND * at] = (told, bool(event.get("in_service", True)) and t >= 0)
     return found

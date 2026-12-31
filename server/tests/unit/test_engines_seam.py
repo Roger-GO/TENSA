@@ -284,12 +284,15 @@ def test_engine_capabilities_sienna_available(
             "horizon_h": {"min": 1, "max": 168},
             "overrides": ["startup_cost", "min_up_h", "min_down_h", "must_run"],
         },
+        "eig": {
+            "options": {"load_model": ["impedance", "power", "as-case"]},
+            "fields": ["pflow"],
+        },
         "sim": {
             "network_models": ["copper_plate", "dc", "ptdf"],
             "profile_steps": 96,
             "profile_step_minutes": 15,
         },
-        "eig": {"fields": ["pflow"]},
         "tds": {
             "streaming": True,
             "abort": True,

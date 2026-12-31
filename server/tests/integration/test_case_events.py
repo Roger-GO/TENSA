@@ -22,7 +22,13 @@ from tensa.core.wrapper import Wrapper
 pytestmark = pytest.mark.integration
 
 _KUNDUR_TRIP = CaseEvent(
-    source="case", kind="toggle", t=2.0, name="Toggler_1", model="Line", dev_idx="Line_8"
+    source="case",
+    kind="toggle",
+    t=2.0,
+    name="Toggler_1",
+    model="Line",
+    dev_idx="Line_8",
+    disturbance={"kind": "branch_trip", "target": "branch:8-9-2", "t": 2.0},
 )
 
 

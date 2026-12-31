@@ -419,7 +419,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the disturbance specs currently recorded on the session.
+         * List the disturbances of the session.
          * @description What the next run goes through beside the events of the case, whichever engine runs it.
          *
          *     A reload of the case takes them off. With no case loaded the list is empty.
@@ -1947,9 +1947,9 @@ export interface components {
         AddDisturbancesRequest: {
             /**
              * Disturbances
-             * @description List of disturbance specifications. Discriminated by the ``kind`` field (``fault``, ``toggle``, ``alter``).
+             * @description What happens in the next run, told apart by ``kind``. ``fault``, ``toggle`` and ``alter`` name an element by its model and idx. The kinds of a study document (``bus_fault``, ``branch_trip``, ``branch_close``, ``gen_trip``, ``load_step``, ``setpoint``, ``set``) name it by its key, with powers in MW and MVAr.
              */
-            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[];
         };
         /**
          * AddDisturbancesResponse
@@ -2150,10 +2150,8 @@ export interface components {
          */
         AlterSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Alter device.
-             * @default alter
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Alter device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "alter";
             /**
@@ -2971,7 +2969,7 @@ export interface components {
              * Disturbances
              * @description The disturbances to put in the bundle. Left out, they are those of the session. With an empty list ``disturbances.json`` is left out of the bundle.
              */
-            disturbances?: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[] | null;
+            disturbances?: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[] | null;
             /** @description Last TDS run's sim params. ``null`` when no run has fired yet; ``sim_params.json`` is omitted from the bundle in that case. */
             sim_params?: components["schemas"]["BundleSimParams"] | null;
             /**
@@ -3373,6 +3371,13 @@ export interface components {
              * @description Alter only: the operand applied via ``method``.
              */
             amount?: number | null;
+            /**
+             * Disturbance
+             * @description The event in the form of a study document, which names its element by key and has powers in MW and MVAr. A change of both powers of a load is one of these and two events. ``null`` for a restored one: ``GET /sessions/{id}/disturbances`` has those.
+             */
+            disturbance?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * CaseSeries
@@ -4860,11 +4865,10 @@ export interface components {
          */
         Disturbance: {
             /**
-             * Kind
-             * @description What happens.
+             * @description What happens. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
-            kind: "branch_trip" | "branch_close" | "bus_fault" | "gen_trip" | "load_step" | "setpoint" | "set";
+            kind: "branch_close" | "branch_trip" | "bus_fault" | "gen_trip" | "load_step" | "set" | "setpoint";
             /**
              * Target
              * @description The key it acts on; ``bus_fault`` uses ``bus``.
@@ -4938,10 +4942,9 @@ export interface components {
         DisturbanceAck: {
             /**
              * Kind
-             * @description Discriminator from the original spec.
-             * @enum {string}
+             * @description The ``kind`` it was sent with.
              */
-            kind: "fault" | "toggle" | "alter";
+            kind: string;
             /**
              * Idx
              * @description The idx the disturbance goes by.
@@ -5200,7 +5203,7 @@ export interface components {
             tds_initialized: boolean;
             /**
              * Load Model
-             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``). Set by the Sienna engine; ``null`` for ANDES, whose loads behave as the case and its own defaults leave them.
+             * @description The load model the analysis used (``impedance``, ``power`` or ``as-case``), where the engine says it; ``null`` otherwise.
              */
             load_model?: string | null;
             /**
@@ -5239,7 +5242,7 @@ export interface components {
             pflow?: components["schemas"]["PflowOptions"] | null;
             /**
              * Load Model
-             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other two with 422.
+             * @description How loads behave in the analysis: ``impedance`` (the default), ``power`` or ``as-case``, which Sienna alone has. The engine refuses one it has none for with 422.
              */
             load_model?: ("impedance" | "power" | "as-case") | null;
         };
@@ -5599,7 +5602,7 @@ export interface components {
             routines: string[];
             /**
              * Routine Options
-             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). Empty for an engine that is not available.
+             * @description Per routine, what the engine takes where the engines differ, so a client offers only that: for ``tds``, whether runs stream (``streaming``) and can be aborted (``abort``), the disturbance kinds it takes (``disturbances``: ``branch_trip``, ``bus_fault``, ``gen_trip``) and its options with their values (``options``: ``load_model``). ``fields`` names the fields of the request that not every engine takes; ``pflow`` among those of an analysis is the settings of the power flow it starts from. Empty for an engine that is not available.
              */
             routine_options?: {
                 [key: string]: {
@@ -5789,6 +5792,11 @@ export interface components {
              * @description Files the case is loaded with, besides the primary.
              */
             extra_files?: components["schemas"]["ExtraFile"][];
+            /**
+             * Layout
+             * @description The diagram layout TENSA has for the case, a file of ``examples/layouts``. It is written beside the case when that is added to a workspace, unless one is there.
+             */
+            layout?: string | null;
             /**
              * Citations
              * @description The publications of the system and of the dataset the file comes from.
@@ -6000,10 +6008,8 @@ export interface components {
          */
         FaultSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Fault device.
-             * @default fault
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Fault device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "fault";
             /**
@@ -7048,9 +7054,9 @@ export interface components {
         ListDisturbancesResponse: {
             /**
              * Disturbances
-             * @description Currently-recorded disturbance specs. Same shape as the ``POST /sessions/{id}/disturbances`` request body's ``disturbances`` field.
+             * @description The disturbances in the order they were added, each as it was sent.
              */
-            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"])[];
+            disturbances: (components["schemas"]["FaultSpec"] | components["schemas"]["ToggleSpec"] | components["schemas"]["AlterSpec"] | components["schemas"]["Disturbance"])[];
             /**
              * Neutral
              * @description The same disturbances by the keys of the elements, in the order they happen, as a study document has them (``bus_fault``, ``branch_trip``, ``set``, ...). Every engine that runs a simulation is given this list, with the events of the case.
@@ -10537,10 +10543,8 @@ export interface components {
          */
         ToggleSpec: {
             /**
-             * Kind
-             * @description Discriminator: this spec creates an ANDES Toggle device.
-             * @default toggle
-             * @constant
+             * @description Discriminator: this spec creates an ANDES Toggle device. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "toggle";
             /**

@@ -66,8 +66,8 @@ class EigRunRequest(StartsFromAPowerFlow, RunsTheDynamics):
         default=None,
         description=(
             "How loads behave in the analysis: ``impedance`` (the default), "
-            "``power`` or ``as-case``. ANDES does ``impedance`` and refuses the other "
-            "two with 422."
+            "``power`` or ``as-case``, which Sienna alone has. The engine refuses "
+            "one it has none for with 422."
         ),
     )
 
@@ -191,8 +191,7 @@ class EigResultResponse(RanInAnEngine):
         default=None,
         description=(
             "The load model the analysis used (``impedance``, ``power`` or "
-            "``as-case``). Set by the Sienna engine; ``null`` for ANDES, "
-            "whose loads behave as the case and its own defaults leave them."
+            "``as-case``), where the engine says it; ``null`` otherwise."
         ),
     )
     notes: list[str] = Field(

@@ -120,7 +120,7 @@ No answer is longer than about 40,000 characters. A longer one comes shortened: 
 
 An assistant can think, or wait for you, longer than the few minutes the server keeps an unused session. The MCP server therefore keeps the sessions it created open for an hour after their last use.
 
-The case can be changed after any of those runs, and the next run is of the changed case. Every run starts from the case at 0 s and goes through all the disturbances added so far; `reload_case` with `keep_edits=true` drops those. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
+The case can be changed after any of those runs, and the next run is of the changed case. Every run starts from the case at 0 s and goes through all the disturbances added so far; `reload_case` with `keep_edits=true` drops those. To see what comes after the end of a run, ask for a longer one: it goes through the same first part again and gives the same answer there. A run that converged can still carry a warning, so after an odd result an assistant should call `get_messages`. The private server that `--workspace` starts keeps the default limit of four sessions, so close the ones you no longer need.
 
 A prompt only needs to name the case and the question, for example: "Load `ieee14_full.xlsx`, put a three-phase fault on bus 7 from 1 s to 1.1 s, run 5 seconds, and tell me the lowest generator speed and when it happens."
 

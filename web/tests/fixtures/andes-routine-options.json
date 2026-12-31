@@ -9,8 +9,12 @@
     },
     "fields": ["pflow"]
   },
-  "cpf": { "fields": ["pflow"] },
-  "se": { "fields": ["pflow"] },
+  "cpf": {
+    "fields": ["pflow"]
+  },
+  "se": {
+    "fields": ["pflow"]
+  },
   "tds": {
     "streaming": true,
     "options": {

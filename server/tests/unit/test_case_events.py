@@ -47,11 +47,21 @@ def test_a_trip_names_the_device_it_flips_and_when() -> None:
     assert (event.model, event.dev_idx) == ("Line", "Line_1")
 
 
+def test_an_event_is_also_told_as_every_engine_reads_it() -> None:
+    trip = {"kind": "branch_trip", "target": "branch:1-2-1", "t": 2.0}
+    step = {"kind": "load_step", "target": "load:2-1", "t": 3.0, "p_mw": 60.0, "q_mvar": 5.0}
+    first, *both = _acting({**trip, "name": "trip"}, step)
+    assert first.disturbance == trip
+    # The powers of a load are two changes of it, and one step.
+    assert [(event.src, event.disturbance) for event in both] == [("Ppf", step), ("Qpf", step)]
+
+
 def test_a_fault_names_its_bus_and_when_it_starts_and_clears() -> None:
-    (event,) = _acting(
-        {"kind": "bus_fault", "bus": "bus:2", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0.0, "x_pu": 0.05}
+    fault = {"kind": "bus_fault", "bus": "bus:2", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0.0, "x_pu": 0.05}
+    (event,) = _acting(fault)
+    assert event == CaseEvent(
+        source="case", kind="fault", t=1.0, tc=1.1, model="Bus", dev_idx=2, disturbance=fault
     )
-    assert event == CaseEvent(source="case", kind="fault", t=1.0, tc=1.1, model="Bus", dev_idx=2)
 
 
 def test_a_fault_with_no_clearing_time_is_never_cleared() -> None:

@@ -13,6 +13,9 @@ from tensa.api.routes.se import SeGenerateMeasurementsRequest
 from tensa.api.schemas import TdsInitRequest, TdsRunRequest
 from tensa.core.errors import PflowRequestError
 from tensa.engines.arguments import arguments_for
+from tensa.engines.capabilities import engine_capabilities
+from tensa.engines.ops import ENGINE_NAMES
+from tensa.engines.registry import engine_unavailable_reason
 
 pytestmark = pytest.mark.unit
 
@@ -61,3 +64,23 @@ def test_nothing_starts_from_a_dc_power_flow(method: str) -> None:
 def test_an_engine_that_solves_it_for_itself_says_so(op: str) -> None:
     with pytest.raises(PflowRequestError, match="VeraGrid solves the power flow"):
         arguments_for("veragrid", op, {"pflow": LIMITS, "tf": 1.0})
+
+
+_BODIES: dict[str, tuple[type[BaseModel], ...]] = {
+    "eig": (EigRunRequest, EigSweepRequest),
+    "tds": (TdsRunRequest, TdsInitRequest),
+    "cpf": (CpfRunRequest, CpfQvRunRequest),
+    "se": (SeGenerateMeasurementsRequest,),
+}
+
+
+@pytest.mark.parametrize("engine", ENGINE_NAMES)
+def test_an_engine_lists_it_for_the_analyses_that_take_it(engine: str) -> None:
+    """What ``GET /engines`` says is what the engine does with it."""
+    if (reason := engine_unavailable_reason(engine)) is not None:
+        pytest.skip(reason)
+    listed = engine_capabilities(engine)
+    for routine in set(listed["routines"]) & set(_BODIES):
+        says = "pflow" in listed["routine_options"][routine]["fields"]
+        assert says is (engine != "veragrid"), routine
+        assert all("pflow" in body.model_fields for body in _BODIES[routine])

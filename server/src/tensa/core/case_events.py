@@ -21,7 +21,7 @@ below zero.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from tensa.core.disturbance import AlterSpec, DisturbanceSpec, FaultSpec, ToggleSpec
 
@@ -49,6 +49,8 @@ class CaseEvent:
     src: str | None = None
     method: str | None = None
     amount: float | None = None
+    #: The event as a disturbance of a study document, which every engine reads.
+    disturbance: dict[str, Any] | None = None
 
 
 def event_from_spec(spec: DisturbanceSpec) -> CaseEvent:

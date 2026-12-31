@@ -72,7 +72,9 @@ class EngineCapabilities(BaseModel):
             "stream (``streaming``) and can be aborted (``abort``), the "
             "disturbance kinds it takes (``disturbances``: ``branch_trip``, "
             "``bus_fault``, ``gen_trip``) and its options with their values "
-            "(``options``: ``load_model``). Empty for an engine that is not available."
+            "(``options``: ``load_model``). ``fields`` names the fields of the request that not "
+            "every engine takes; ``pflow`` among those of an analysis is the settings of the power "
+            "flow it starts from. Empty for an engine that is not available."
         ),
     )
     ops: list[str] = Field(

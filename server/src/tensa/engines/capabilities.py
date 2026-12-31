@@ -22,7 +22,14 @@ from tensa.engines.registry import engine_unavailable_reason
 
 #: The fields of a time-domain request that ANDES takes and another engine may not. The page
 #: offers a control for each only where the engine of the run lists it.
-_ANDES_TDS_FIELDS = ("integrator", "vars", "dae_vars", "controllers", "tds_config_overrides", "pflow")
+_ANDES_TDS_FIELDS = (
+    "integrator",
+    "vars",
+    "dae_vars",
+    "controllers",
+    "tds_config_overrides",
+    "pflow",
+)
 
 #: The same for the settings of a power flow, by engine.
 _PFLOW_FIELDS = {
@@ -80,9 +87,9 @@ def engine_capabilities(name: str) -> dict[str, Any]:
         }
         if "tds" in routines:
             loads = {"load_model": ["impedance", "power"]}
-            options["eig"] = {"options": loads}
-            # A run answers when it has ended, takes a fixed step and nothing of a solver, and
-            # solves the power flow it starts from by itself, without settings.
+            # It solves the power flow both start from by itself, without settings.
+            options["eig"] = {"options": loads, "fields": []}
+            # A run answers when it has ended, and takes a fixed step and nothing of a solver.
             options["tds"] = {"streaming": name in STREAMING_ENGINES, "options": loads, "fields": []}
         return {
             "name": name,
@@ -133,12 +140,16 @@ def engine_capabilities(name: str) -> dict[str, Any]:
                     "horizon_h": {"min": 1, "max": 168},
                     "overrides": ["startup_cost", "min_up_h", "min_down_h", "must_run"],
                 },
+                # ``pflow``: the settings of the power flow the analysis starts from.
+                "eig": {
+                    "options": {"load_model": ["impedance", "power", "as-case"]},
+                    "fields": ["pflow"],
+                },
                 "sim": {
                     "network_models": ["copper_plate", "dc", "ptdf"],
                     "profile_steps": 96,
                     "profile_step_minutes": 15,
                 },
-                "eig": {"fields": ["pflow"]},
                 "tds": {
                     "streaming": True,
                     "abort": True,
