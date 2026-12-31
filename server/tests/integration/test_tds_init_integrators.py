@@ -29,7 +29,6 @@ import pytest
 
 from tensa.core import worker
 from tensa.core.disturbance import FaultSpec
-from tensa.core.errors import SetupFailedError
 from tensa.core.stream import decode_batch
 from tensa.core.wrapper import Wrapper
 
@@ -128,11 +127,17 @@ def test_a_failed_initialisation_is_reported_through_an_integrator_swap(integrat
 
 
 @pytest.mark.parametrize("integrator", ["backeuler", "trap_adapt", "qndf"])
-def test_init_after_a_run_with_another_integrator_is_refused(integrator: str) -> None:
+def test_init_after_a_run_starts_from_the_case_again(integrator: str) -> None:
+    fresh = _kundur()
+    first = fresh.init_tds()
     w = _kundur()
     w.run_tds(tf=0.1, **_request(integrator))
-    with pytest.raises(SetupFailedError, match="already initialised"):
-        w.init_tds()
+    assert w.init_tds() == first
+    ss, start = w._require_loaded(), fresh._require_loaded()  # noqa: SLF001
+    assert type(ss.TDS.method).__name__ == "Trapezoid"
+    assert float(ss.dae.t) == float(start.dae.t)
+    np.testing.assert_allclose(ss.dae.x, start.dae.x, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(ss.dae.y, start.dae.y, rtol=0, atol=1e-9)
 
 
 class _RecordingPipe:
