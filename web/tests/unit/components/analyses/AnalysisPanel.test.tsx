@@ -376,6 +376,10 @@ describe('the engines', () => {
     expect(
       screen.getByRole('button', { name: 'Copy the setup command of Sienna' }),
     ).toBeInTheDocument();
+    // Under every engine of the list, so that no box moves away from the pointer that ticks it.
+    const note = screen.getByTestId('analysis-engine-reason-sienna');
+    for (const engine of within(screen.getByTestId('analysis-engines')).getAllByRole('checkbox'))
+      expect(engine.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.click(box);
     expect(screen.queryByTestId('analysis-engine-reason-sienna')).toBeNull();
   });

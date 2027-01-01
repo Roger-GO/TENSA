@@ -154,7 +154,7 @@ def package_of(module: str, project: Path) -> tuple[Package | None, str]:
     if stamp.sources != sources_digest():
         return None, "the engine's Julia modules were compiled by another version or copy of TENSA"
     if any(name not in stamp.packages for name in (package.name, *package.needs)):
-        return None, f"{package.name} could not be compiled when Sienna was set up"
+        return None, f"a part of Sienna's code ({package.name}) was not compiled when Sienna was set up"
     return package, ""
 
 

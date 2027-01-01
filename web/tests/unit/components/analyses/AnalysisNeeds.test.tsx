@@ -472,7 +472,7 @@ describe('an engine that waits for something the case lacks', () => {
     openPanel();
     expect(await box('pandapower')).toBeChecked();
     expect(await box('sienna')).not.toBeChecked();
-    expect(leftOut()).toHaveTextContent(`Not chosen: ${lacks.detail}`);
+    expect(leftOut()).toHaveTextContent(`Sienna is not chosen: ${lacks.detail}`);
     // Ticked on this case it stays, and its form takes what it needs.
     await userEvent.click(await box('sienna'));
     expect(await box('sienna')).toBeChecked();
@@ -483,10 +483,10 @@ describe('an engine that waits for something the case lacks', () => {
 
 describe('the session', () => {
   it('that takes no values says why, with the sentences and no fields', async () => {
-    canFill = { can_fill: false, can_fill_reason: 'This session is held by Sienna.' };
+    canFill = { can_fill: false, can_fill_reason: 'The file is open for reading only.' };
     openPanel();
     expect(await screen.findByTestId('analysis-cannot-fill')).toHaveTextContent(
-      'This session is held by Sienna.',
+      'The file is open for reading only.',
     );
     expect(screen.getByTestId('analysis-missing')).toHaveTextContent('The case has no cost.');
     expect(screen.queryByRole('textbox', { name: /Cost/ })).toBeNull();

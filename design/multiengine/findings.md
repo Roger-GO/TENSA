@@ -152,6 +152,8 @@ Size: S is a day or less, M a few days, L a week or more.
 | E144 | The theme key goes from the system's theme to light first, which looks like nothing where the system is light. | Theme | Go to the theme that looks different first. | S |
 | E145 | Three engines gave a dispatch of 140 buses at two costs: PowerSimulations stops the angle across every transformer at 90 degrees and VeraGrid the angle of every bus at one turn, neither a limit of the case and neither said. VeraGrid could hold the limits of the lines and was not told to. | Optimal power flow, unit commitment, operation over time | Done: no engine holds an angle the case does not limit, and Sienna and VeraGrid hold the limits of the lines. | L |
 | E146 | Two engines can give one plan at one cost and different prices at a bus, where a unit and the line it feeds are both at their limits. Every price between is right, and nothing said so. | Prices | Done: the comparison says so. | S |
+| E147 | Ticking an engine put its note between the boxes, so the boxes under it moved and a second click landed on nothing. | Analysis panel | Done: what comes and goes with a tick stands under the list. | S |
+| E148 | A part of Sienna's code that did not compile is one warning in the middle of a long output, and the command still ends with "Sienna can run now". | `tensa warm-cache` | Say it in the last line, with what to do. | S |
 
 ## Faster
 

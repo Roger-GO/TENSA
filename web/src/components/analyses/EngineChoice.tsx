@@ -1,5 +1,5 @@
 /** The engines an analysis runs on: one or several, and why one cannot be chosen. */
-import { useId } from 'react';
+import { Fragment, useId } from 'react';
 import type { AnalysisEngine } from '@/api/analysisTypes';
 import { Button } from '@/components/ui/button';
 import { ClampedText } from '@/components/ui/ClampedText';
@@ -15,6 +15,35 @@ async function copyCommand(command: string): Promise<void> {
   } catch {
     toast.error('The command could not be copied', { description: command });
   }
+}
+
+/** Why an engine cannot run, or why its first run is slow, with the command that settles it. */
+function Said({ engine, text, installed }: { engine: string; text: string; installed: boolean }) {
+  const command = installCommandIn(text);
+  return (
+    <div
+      className={`text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] ${installed ? '' : 'ml-5'}`}
+    >
+      <ClampedText
+        text={text}
+        className="truncate"
+        testId={`analysis-engine-reason-${engine}`}
+        moreLabel={`Why ${engineLabel(engine)} is ${installed ? 'slow at first' : 'not available'}`}
+      />
+      {command !== null ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-6 shrink-0 px-2"
+          aria-label={`Copy the ${installed ? 'setup' : 'install'} command of ${engineLabel(engine)}`}
+          onClick={() => void copyCommand(command)}
+        >
+          Copy command
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 export function EngineChoice({
@@ -41,11 +70,7 @@ export function EngineChoice({
       </legend>
       {engines.map((entry) => {
         const { engine, available: installed, reason } = entry;
-        // Why it cannot run, or, for one that is chosen, why it is slow at first.
-        const said = installed ? (chosen.includes(engine) ? slow.get(engine) : undefined) : reason;
-        const command = said == null ? null : installCommandIn(said);
         const describe = `${id}-${engine}`;
-        const need = installed && !chosen.includes(engine) ? waiting.get(engine) : undefined;
         return (
           <div key={engine} className="flex min-w-0 flex-col gap-0.5">
             <div className="flex items-center gap-2 text-xs">
@@ -75,39 +100,33 @@ export function EngineChoice({
                 {installed ? '' : 'not available'}
               </span>
             </div>
+            {reason != null && !installed ? (
+              <Said engine={engine} text={reason} installed={false} />
+            ) : null}
+          </div>
+        );
+      })}
+      {/* What comes and goes with a tick stands under the list, so no box moves under the pointer. */}
+      {available.map(({ engine }) => {
+        const picked = chosen.includes(engine);
+        const need = picked ? undefined : waiting.get(engine);
+        const late = picked ? slow.get(engine) : undefined;
+        return (
+          <Fragment key={engine}>
             {need !== undefined ? (
-              <div className="text-muted-foreground ml-5 min-w-0 text-[11px]">
+              <div className="text-muted-foreground min-w-0 text-[11px]">
                 <ShortText
-                  lead="Not chosen: "
+                  lead={`${engineLabel(engine)} is not chosen: `}
                   text={need}
                   testId={`analysis-engine-waits-${engine}`}
                   moreLabel={`Why ${engineLabel(engine)} is not chosen`}
                 />
               </div>
             ) : null}
-            {said != null ? (
-              <div className="text-muted-foreground ml-5 flex min-w-0 items-center gap-1 text-[11px]">
-                <ClampedText
-                  text={said}
-                  className="truncate"
-                  testId={`analysis-engine-reason-${engine}`}
-                  moreLabel={`Why ${engineLabel(engine)} is ${installed ? 'slow at first' : 'not available'}`}
-                />
-                {command !== null ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-6 shrink-0 px-2"
-                    aria-label={`Copy the ${installed ? 'setup' : 'install'} command of ${engineLabel(engine)}`}
-                    onClick={() => void copyCommand(command)}
-                  >
-                    Copy command
-                  </Button>
-                ) : null}
-              </div>
+            {late !== undefined ? (
+              <Said engine={engine} text={`${engineLabel(engine)}: ${late}`} installed />
             ) : null}
-          </div>
+          </Fragment>
         );
       })}
     </fieldset>
