@@ -914,6 +914,14 @@ def _compare_nullable_rows(
     return rows, unmatched, not_comparable
 
 
+#: A unit at its limit behind a line at its limit, or a load that ends just where a unit does.
+ONE_PLAN_TWO_PRICES = (
+    "The two give one plan at one cost and differ in the price of some buses. Where limits meet, "
+    "as a unit and the one line it feeds both at theirs, every price in a range is right and each "
+    "engine gives one of them."
+)
+
+
 def _opf_comparison(
     reference: OpfTable,
     comparison: OpfTable,
@@ -1002,13 +1010,16 @@ def _opf_comparison(
         reference.network_model == comparison.network_model
         and objective is not None
         and objective.within_tolerance
-        and any(row.unit == "MW" and row.within_tolerance is False for row in rows)
     ):
-        notes.append(
-            "The two costs are within the tolerance of each other, so the case has more than one "
-            "dispatch at about the least cost and each engine gives one of them. The flows, "
-            "angles and prices follow the dispatch."
-        )
+        off = {row.quantity for row in rows if row.within_tolerance is False}
+        if any(row.unit == "MW" and row.within_tolerance is False for row in rows):
+            notes.append(
+                "The two costs are within the tolerance of each other, so the case has more than one "
+                "dispatch at about the least cost and each engine gives one of them. The flows, "
+                "angles and prices follow the dispatch."
+            )
+        elif "price" in off:
+            notes.append(ONE_PLAN_TWO_PRICES)
     return OpfComparison(
         rows=rows,
         unmatched=UnmatchedKeys(

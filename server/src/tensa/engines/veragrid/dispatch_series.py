@@ -22,6 +22,7 @@ import numpy as np
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, GeneratorRecord
 from tensa.engines.costs import output_before, running_before
+from tensa.engines.veragrid.angles import hold_angles
 from tensa.engines.veragrid.cost_pieces import at_least_cost, cost_pieces
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.static import _positions, _put_costs
@@ -204,6 +205,7 @@ def solve_series(
         quadratic_costs=quadratic,
         area_spinning_reserve=whole is not None,
         add_losses_approximation=losses,
+        consider_branch_angle_limits=hold_angles(grid, keys, document, losses=losses),
     )
 
     def solve() -> Any:

@@ -22,6 +22,7 @@ from tensa.engines.matrix_answer import (
 )
 from tensa.engines.reactive_split import split_evenly
 from tensa.engines.veragrid import cost_pieces as pieces
+from tensa.engines.veragrid.angles import hold_angles
 from tensa.engines.veragrid.build import quadratic_curve
 from tensa.engines.veragrid.grid import draw_at_one_per_unit, drop_empty_references
 from tensa.engines.veragrid.keymap import KeyMap
@@ -671,7 +672,8 @@ def run_opf(
     if dc:
         options = vg.OptimalPowerFlowOptions(
             solver=vg.SolverType.LINEAR_OPF,
-            quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses
+            quadratic_costs=quadratic and quadratic_costs, add_losses_approximation=losses,
+            consider_branch_angle_limits=hold_angles(grid, keys, document, losses=losses),
         )
 
         def solve() -> Any:

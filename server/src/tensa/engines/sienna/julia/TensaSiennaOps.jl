@@ -36,6 +36,27 @@ const NETWORK_MODELS = ("copper_plate", "dc", "ptdf", "ac")
 # x / (r^2 + x^2), no ratio and no angle.
 const DCNetwork = PSI.PM.DCMPPowerModel
 
+# In rad, and far past any angle a network comes to.
+const NO_ANGLE_LIMIT = 1.0e4
+
+# The limits of the angles the case gives, and no other. PowerSimulations holds the angle across
+# every transformer to 90 degrees, which no case asks for, and a dispatch that runs into it costs
+# more than the case needs. PowerModels would also hold a line beside a transformer to it, since it
+# takes the narrowest limit of a pair of buses.
+function PSI.PM.constraint_voltage_angle_difference(
+    pm::DCNetwork, i::Int; nw::Int = PSI.PM.nw_id_default,
+)
+    branch = PSI.PM.ref(pm, nw, :branch, i)
+    # A turn either way is what a line without a limit has (`TS.FREE_ANGLE`).
+    low = branch["angmin"] > -TS.FREE_ANGLE ? branch["angmin"] : -NO_ANGLE_LIMIT
+    high = branch["angmax"] < TS.FREE_ANGLE ? branch["angmax"] : NO_ANGLE_LIMIT
+    (branch["transformer"] || (low, high) == (-NO_ANGLE_LIMIT, NO_ANGLE_LIMIT)) && return
+    PSI.PM.constraint_voltage_angle_difference(
+        pm, nw, (i, branch["f_bus"], branch["t_bus"]), low, high,
+    )
+    return
+end
+
 # The network model type of a name.
 function _network_model(name::AbstractString)
     name == "copper_plate" && return PSI.CopperPlatePowerModel

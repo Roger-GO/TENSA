@@ -356,7 +356,7 @@ def test_a_series_that_does_not_hold_the_angle_limits_says_so(bench: Bench) -> N
     for row in answer["outcomes"]:
         cost = row["document"]["tables"]["study"]["summary"]["cost_usd"]
         told = any("does not hold that limit: branch:1-2-1" in note for note in row["notes"])
-        held = row["engine"] == "sienna"
+        held = row["engine"] in ("sienna", "veragrid")
         assert told is not held, row["notes"]
         bench.check("opf_series", row["engine"], "cost with the angle limit" if held else "cost without the "
                     "angle limit, as the note says", cost, _ANGLE_DC if held else 1000.0, source=_ANGLE,
@@ -382,13 +382,37 @@ def test_an_angle_limit_an_engine_does_not_hold_is_named(bench: Bench, what: str
     })
     for row in answer["outcomes"]:
         told = any("does not hold that limit: branch:1-2-1" in note for note in row["notes"])
-        # Two circuits of 2 pu are the line of 1 pu, and Sienna holds the limit across them.
-        held = row["engine"] == "sienna" and what == "two circuits"
+        # Two circuits of 2 pu are the line of 1 pu, and these two hold the limit across them.
+        held = row["engine"] in ("sienna", "veragrid") and what == "two circuits"
         assert told is not held, row["notes"]
         bench.check("opf_series", row["engine"], f"cost {'with' if held else 'without'} the angle limit "
                     f"across {what}", row["document"]["tables"]["study"]["summary"]["cost_usd"],
                     _ANGLE_DC if held else 1000.0, unit="$", abs=0.01, kind="closed-form",
                     source=_ANGLE if held else "the whole load from the unit at 10 $/MWh")
+
+
+@pytest.mark.parametrize("ratio", ["0", "0.98"], ids=["a line", "a transformer"])
+@pytest.mark.parametrize("routine", ["opf", "opf_series", "uc"])
+def test_no_engine_holds_an_angle_the_case_does_not_limit(bench: Bench, routine: str, ratio: str) -> None:
+    """100 MW over 7 pu is 7 rad: PowerSimulations stops a transformer at 90 degrees of its own,
+    and VeraGrid a bus at one turn."""
+    text = (CASES / "angle2.m").read_text(encoding="utf-8")
+    line = "\t1\t2\t0\t1\t0\t900\t0\t0\t0\t0\t1\t-30\t30;"
+    assert text.count(line) == 1
+    far = f"\t1\t2\t0\t7\t0\t900\t0\t0\t{ratio}\t0\t1\t0\t0;"
+    (bench.workspace / "angle2_far.m").write_text(text.replace(line, far), encoding="utf-8")
+    bench.request("POST", "case", {"primary_path": "angle2_far.m", "addfiles": None})
+    bench.system = f"two buses 7 pu apart, ratio {ratio}"
+    answer = bench.request("POST", "analyses", {
+        "routine": routine, "engines": bench.engines(routine),
+        "options": {"network_model": "dc"} | ({} if routine == "opf" else {"load_profile": [1.0]}),
+    })
+    assert answer["outcomes"]
+    for row in answer["outcomes"]:
+        tables = row["document"]["tables"]
+        cost = tables["opf"]["objective_usd_h"] if routine == "opf" else tables["study"]["summary"]["cost_usd"]
+        bench.check(routine, row["engine"], "cost with 7 rad across the branch", cost, 1000.0, unit="$",
+                    abs=0.01, kind="closed-form", source="the whole load from the unit at 10 $/MWh")
 
 
 # -- storage ---------------------------------------------------------------------------

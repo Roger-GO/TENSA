@@ -93,6 +93,7 @@ def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
         dae=SimpleNamespace(t=0.0, x_name=[f"x{i}" for i in range(len(mu))]),
         PQ=SimpleNamespace(config=SimpleNamespace()),
         ZIP=SimpleNamespace(n=0),
+        models={},
     )
 
 

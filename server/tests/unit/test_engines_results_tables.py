@@ -91,6 +91,12 @@ def test_two_dispatches_of_one_cost_are_explained() -> None:
 
     assert any("more than one dispatch" in note for note in notes(moved))
     assert notes(_opf_answer()) == []
+    dearer = _opf_answer()
+    dearer["buses"] = [row | {"price_usd_mwh": row["price_usd_mwh"] + 6.0} for row in dearer["buses"]]
+    (note,) = notes(dearer)
+    assert note.startswith("The two give one plan at one cost")
+    dearer["objective_usd_h"] = 1100.0
+    assert notes(dearer) == []
     moved["objective_usd_h"] = 1100.0
     assert not any("more than one dispatch" in note for note in notes(moved))
 

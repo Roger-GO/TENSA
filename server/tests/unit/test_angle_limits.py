@@ -37,7 +37,9 @@ def test_the_branches_in_service_with_a_limit_are_the_limited_ones() -> None:
     ("engine", "routine", "options", "named"),
     [
         ("pandapower", "opf", {"network_model": "ac"}, ["branch:1-2-1", "branch:1-3-1"]),
-        ("veragrid", "uc", {"network_model": "dc"}, ["branch:1-2-1", "branch:1-3-1"]),
+        ("veragrid", "uc", {"network_model": "dc"}, ["branch:1-3-1"]),
+        ("veragrid", "opf", {"network_model": "ac"}, ["branch:1-2-1", "branch:1-3-1"]),
+        ("veragrid", "sddp", {}, ["branch:1-2-1", "branch:1-3-1"]),
         ("veragrid", "uc", {"network_model": "copper_plate"}, []),
         ("veragrid", "sddp", {"network": "no_limits"}, []),
         ("sienna", "opf", {"network_model": "ac"}, ["branch:1-3-1"]),

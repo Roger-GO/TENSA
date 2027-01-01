@@ -263,6 +263,27 @@ def test_two_plans_of_one_cost_are_said_to_be_that() -> None:
     assert compare_answers(first, _plan(10_100.0, {"gen:1-1": 0.0, "gen:2-1": 100.0}))["notes"] == []
 
 
+def _hours(cost: float, dispatch: list[float], price: list[float]) -> dict[str, Any]:
+    item = routine("opf_series")
+    hours = [0.0, 1.0]
+    lines = {"dispatch": {"gen:1-1": dispatch}, "price": {"bus:1": price}}
+    return finish(item, Answer(
+        "x", summary={"cost_usd": cost, "not_solved": 0}, tables={table.name: [] for table in item.tables},
+        curves={curves.name: {"x": hours, "lines": lines.get(curves.name, {})} for curves in item.curves},
+    ))
+
+
+def test_one_plan_with_two_prices_is_said_to_be_right_either_way() -> None:
+    first = _hours(1000.0, [200.0, 300.0], [18.0, 32.0])
+    (note,) = compare_answers(first, _hours(1000.0, [200.0, 300.0], [18.0, 26.0]))["notes"]
+    assert note.startswith("The two give one plan at one cost")
+    # A plan over the hours that moved is two plans, and the prices follow it.
+    (note,) = compare_answers(first, _hours(1000.0, [300.0, 200.0], [32.0, 18.0]))["notes"]
+    assert note.startswith("The two cost about the same")
+    assert compare_answers(first, _hours(1100.0, [200.0, 300.0], [18.0, 26.0]))["notes"] == []
+    assert compare_answers(first, first)["notes"] == []
+
+
 def test_curves_are_compared_on_the_reference_axis() -> None:
     def curve(x: list[float], y: list[float]) -> dict[str, Any]:
         return finish(

@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
+from tensa.engines.compare import ONE_PLAN_TWO_PRICES
 from tensa.engines.covered import Covered, covered_steps, covered_time
 from tensa.engines.zero_sequence import IEC_60909_FAULT, POWER_FLOW_FAULT, without_power_factor
 
@@ -1731,7 +1732,8 @@ def _covered(
 
 #: Two costs this near each other, as a part of them, are the same least cost.
 _ONE_COST = 1e-3
-_OUTPUTS = ("units.p_mw",)
+_OUTPUTS = ("units.p_mw", "curves.dispatch")
+_PRICES = ("curves.price",)
 
 
 def _before_the_numbers(
@@ -1749,14 +1751,18 @@ def _before_the_numbers(
         )
     found = {row["quantity"]: row for row in quantities}
     cost = found.get("summary.cost_usd")
-    moved = any(
-        abs(found[name]["largest"]) > _ONE_COST * found[name]["scale"] for name in _OUTPUTS if name in found
-    )
-    if cost is not None and moved and abs(cost["largest"]) <= _ONE_COST * cost["scale"]:
-        notes.append(
-            "The two cost about the same, so the case has more than one plan at about the least cost "
-            "and each engine gives one of them: units of one cost can stand in for each other."
-        )
+
+    def moved(names: tuple[str, ...]) -> bool:
+        return any(abs(found[name]["largest"]) > _ONE_COST * found[name]["scale"] for name in names if name in found)
+
+    if cost is not None and abs(cost["largest"]) <= _ONE_COST * cost["scale"]:
+        if moved(_OUTPUTS):
+            notes.append(
+                "The two cost about the same, so the case has more than one plan at about the least cost "
+                "and each engine gives one of them: units of one cost can stand in for each other."
+            )
+        elif moved(_PRICES):
+            notes.append(ONE_PLAN_TWO_PRICES)
     return notes
 
 

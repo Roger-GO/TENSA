@@ -1,8 +1,8 @@
 """The limits of the angle across a branch, and what is said where an engine holds none.
 
 A MATPOWER case can limit the angle between the two ends of a branch. PowerModels holds the
-limit, and so does PowerSimulations for a line. The optimal
-power flows of pandapower and VeraGrid have no such constraint, so the same case can cost
+limit, and so do PowerSimulations and VeraGrid's DC optimisations for a line. The optimal power
+flow of pandapower and the others of VeraGrid have no such constraint, so the same case can cost
 less there, and the user is told why.
 """
 
@@ -19,13 +19,14 @@ from tensa.engines.case_doc import CaseDocument, LineRecord, TransformerRecord
 _HOLDS_NONE = {
     "pandapower": frozenset({"opf", "opf_series"}),
     "veragrid": frozenset(
-        {
-            "opf", "opf_series", "uc", "sddp", "nodal_capacity",
-            "optimal_transfer_capacity", "optimal_transfer_capacity_series",
-        }
+        {"sddp", "nodal_capacity", "optimal_transfer_capacity", "optimal_transfer_capacity_series"}
     ),
 }
-_SIENNA = frozenset({"opf", "opf_series", "uc", "sim"})
+#: Those that hold the limit across a line and have none for a transformer.
+_LINES_ALONE = {
+    "sienna": frozenset({"opf", "opf_series", "uc", "sim"}),
+    "veragrid": frozenset({"opf", "opf_series", "uc"}),
+}
 
 
 #: The least and the largest angle of the from bus over the to bus, in degrees; None for no limit.
@@ -82,12 +83,18 @@ def limited_branches(document: CaseDocument) -> list[str]:
     return [branch.key for branch in _limited(document)]
 
 
-def _not_held_by_sienna(document: CaseDocument, network_model: str) -> list[str]:
-    """PowerSimulations fixes the angle across a transformer at 90 degrees, and its PTDF
-    equations have no angles."""
-    if network_model == "ptdf":
+def _not_held(engine: str, document: CaseDocument, network_model: str) -> list[str]:
+    """The limits an engine that has them for a line alone leaves out."""
+    if network_model == ("ptdf" if engine == "sienna" else "ac"):
+        # Shift factors have no angles, and VeraGrid's AC optimal power flow holds no limit.
         return limited_branches(document)
-    return [branch.key for branch in _limited(document) if isinstance(branch, TransformerRecord)]
+    volts = {bus.number: bus.vn_kv for bus in document.buses}
+    return [
+        branch.key for branch in _limited(document)
+        if isinstance(branch, TransformerRecord)
+        # VeraGrid takes a line between two nominal voltages for a transformer.
+        or (engine == "veragrid" and volts.get(branch.from_bus) != volts.get(branch.to_bus))
+    ]
 
 
 def angle_limit_notes(
@@ -97,8 +104,8 @@ def angle_limit_notes(
     network = options.get("network_model") or options.get("network") or "dc"
     if network in ("copper_plate", "no_limits"):
         return []  # a run without a network says so itself
-    if engine == "sienna" and routine in _SIENNA:
-        loose = _not_held_by_sienna(document, str(network))
+    if routine in _LINES_ALONE.get(engine, ()):
+        loose = _not_held(engine, document, str(network))
     elif routine in _HOLDS_NONE.get(engine, ()):
         loose = limited_branches(document)
     else:
