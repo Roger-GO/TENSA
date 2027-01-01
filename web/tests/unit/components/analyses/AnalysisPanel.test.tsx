@@ -542,7 +542,7 @@ describe('the options', () => {
     await pick('contingency');
     await user.click(runButton());
     expect(
-      screen.getByText('Not started. Still needs a value that fits: From area, To area.'),
+      screen.getByText('Not started. Still needs a value that fits: From area; To area.'),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: /From area/ })).toHaveFocus());
     expect(useAnalysesStore.getState().shown).toBe('contingency');

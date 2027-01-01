@@ -143,7 +143,7 @@ export function AnalysisList({
                 >
                   <span className="text-foreground min-w-0">{analysis.label}</span>
                   <span
-                    title={unset === undefined ? undefined : `Still needs: ${unset.join(', ')}`}
+                    title={unset === undefined ? undefined : `Still needs: ${unset.join('; ')}`}
                     className={cn(
                       'text-right text-[11px]',
                       can || !analysis.engines.some((entry) => entry.available)

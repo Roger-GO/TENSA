@@ -442,7 +442,7 @@ function GenericSetup({
         ) : null}
         {!running && held === null && wrong.length > 0 ? (
           <p role="status" className="text-muted-foreground text-xs">
-            {tried ? 'Not started. ' : ''}Still needs a value that fits: {wrong.join(', ')}.
+            {tried ? 'Not started. ' : ''}Still needs a value that fits: {wrong.join('; ')}.
           </p>
         ) : (
           <RunStatus routine={routine} />
