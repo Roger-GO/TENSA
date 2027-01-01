@@ -19,6 +19,7 @@ from tensa.engines.routines import (
     SEQUENCE_CURVES,
     Answer,
     Cell,
+    LimitColumn,
     Option,
     OptionKind,
     check_options,
@@ -29,6 +30,7 @@ from tensa.engines.routines import (
     routine,
     run_routine,
 )
+from tensa.engines.zero_sequence import IEC_60909_FAULT, POWER_FLOW_FAULT
 from tests._repo import WEB_DIR
 
 
@@ -228,6 +230,37 @@ def test_the_comparison_finds_the_largest_difference_and_what_does_not_match() -
     assert report["disagreements"] == [
         {"quantity": "buses.ik_ka", "at": "bus:3", "reference": 3.0, "other": None}
     ]
+
+
+def test_two_ways_to_work_out_a_fault_are_said_before_the_numbers() -> None:
+    standard = _fault({"bus:1": 2.0}, notes=[IEC_60909_FAULT])
+    from_the_flow = _fault({"bus:1": 1.7}, notes=["another note", POWER_FLOW_FAULT])
+    for pair in ((standard, from_the_flow), (from_the_flow, standard)):
+        (note,) = compare_answers(*pair)["notes"]
+        assert note.startswith("The two follow different methods")
+    assert compare_answers(standard, standard)["notes"] == []
+    assert compare_answers(standard, _fault({"bus:1": 1.7}))["notes"] == []
+
+
+def _plan(cost: float, outputs: dict[str, float]) -> dict[str, Any]:
+    item = routine("uc")
+    tables = {}
+    for table in item.tables:
+        names = [column.name for column in table.columns if not isinstance(column, LimitColumn)]
+        tables[table.name] = [
+            dict.fromkeys(names) | {"key": key, "step": 0, "on": True, "p_mw": p} for key, p in outputs.items()
+        ] if table.name == "units" else []
+    curves = {curves.name: {"x": [0.0], "lines": {}} for curves in item.curves}
+    return finish(item, Answer("x", summary={"cost_usd": cost, "unserved_mwh": 0.0}, tables=tables, curves=curves))
+
+
+def test_two_plans_of_one_cost_are_said_to_be_that() -> None:
+    first = _plan(10_000.0, {"gen:1-1": 100.0, "gen:2-1": 0.0})
+    (note,) = compare_answers(first, _plan(10_001.0, {"gen:1-1": 0.0, "gen:2-1": 100.0}))["notes"]
+    assert note.startswith("The two cost about the same")
+    # One plan, or two that do not cost the same, have nothing of the kind to say.
+    assert compare_answers(first, _plan(10_001.0, {"gen:1-1": 100.0, "gen:2-1": 0.0}))["notes"] == []
+    assert compare_answers(first, _plan(10_100.0, {"gen:1-1": 0.0, "gen:2-1": 100.0}))["notes"] == []
 
 
 def test_curves_are_compared_on_the_reference_axis() -> None:

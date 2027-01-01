@@ -125,6 +125,11 @@ function EngineDifference({
           {sentence(study, other, base)}
         </p>
       )}
+      {(study.notes ?? []).map((note) => (
+        <p key={note} className="text-foreground text-xs">
+          {withNames(note, elements)}
+        </p>
+      ))}
       {study.quantities.length > 0 ? (
         <DataGrid
           columns={quantityColumns}

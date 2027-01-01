@@ -22,7 +22,7 @@ from typing import Any, Literal
 from tensa.core.errors import AndesAppError, ElementValidationError
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.covered import Covered, covered_steps, covered_time
-from tensa.engines.zero_sequence import without_power_factor
+from tensa.engines.zero_sequence import IEC_60909_FAULT, POWER_FLOW_FAULT, without_power_factor
 
 ColumnKind = Literal["key", "text", "number", "flag"]
 OptionKind = Literal["number", "integer", "flag", "choice", "text", "key", "keys", "numbers", "rows"]
@@ -1729,6 +1729,37 @@ def _covered(
     return asdict(min(found, key=lambda part: part.until)) if found else None
 
 
+#: Two costs this near each other, as a part of them, are the same least cost.
+_ONE_COST = 1e-3
+_OUTPUTS = ("units.p_mw",)
+
+
+def _before_the_numbers(
+    reference: Mapping[str, Any], other: Mapping[str, Any], quantities: list[dict[str, Any]]
+) -> list[str]:
+    """Why two answers that are both right differ, for whoever reads how much they do."""
+    notes = []
+    faults = {IEC_60909_FAULT, POWER_FLOW_FAULT}
+    mine, theirs = (faults & set(answer.get("notes") or ()) for answer in (reference, other))
+    if mine and theirs and mine != theirs:
+        notes.append(
+            "The two follow different methods, so their currents are not meant to be equal. One has "
+            "the voltage factor and the corrected impedances of IEC 60909, and the other puts the "
+            "fault on the voltages of the power flow."
+        )
+    found = {row["quantity"]: row for row in quantities}
+    cost = found.get("summary.cost_usd")
+    moved = any(
+        abs(found[name]["largest"]) > _ONE_COST * found[name]["scale"] for name in _OUTPUTS if name in found
+    )
+    if cost is not None and moved and abs(cost["largest"]) <= _ONE_COST * cost["scale"]:
+        notes.append(
+            "The two cost about the same, so the case has more than one plan at about the least cost "
+            "and each engine gives one of them: units of one cost can stand in for each other."
+        )
+    return notes
+
+
 def compare_answers(
     reference: Mapping[str, Any], other: Mapping[str, Any], asked_until: float | None = None
 ) -> dict[str, Any]:
@@ -1737,7 +1768,8 @@ def compare_answers(
     Rows are matched by the columns that tell them apart. A row only one of them has, and
     a flag or a name the two give differently, is listed and never passed over. ``covered``
     says over how much of the run or of the profile the two were compared, when that is not
-    all of it; ``asked_until`` is the end time that was asked for.
+    all of it; ``asked_until`` is the end time that was asked for. ``notes`` is what to read
+    before the numbers.
     """
     if reference["routine"] != other["routine"]:
         raise ElementValidationError("two answers of different studies cannot be compared")
@@ -1796,6 +1828,7 @@ def compare_answers(
     return {
         "routine": item.routine, "quantities": quantities, "only": only, "disagreements": disagreements,
         "covered": _covered(item, reference, other, asked_until),
+        "notes": _before_the_numbers(reference, other, quantities),
     }
 
 

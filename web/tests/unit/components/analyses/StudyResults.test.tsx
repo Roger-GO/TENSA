@@ -416,6 +416,18 @@ describe('several engines', () => {
     expect(order()).toEqual(sorted);
   });
 
+  it('says before the numbers why two right answers differ', () => {
+    const notes = ['The two cost about the same.'];
+    show(
+      CONTINGENCY,
+      [outcome('sienna', contingency(120)), outcome('pandapower', contingency(122.5))],
+      [{ engine: 'pandapower', study: { ...study, notes } }],
+    );
+    const note = screen.getByText('The two cost about the same.');
+    const table = screen.getByTestId('study-difference-quantities-pandapower');
+    expect(note.compareDocumentPosition(table)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('says over the largest differences of how many steps they are', () => {
     const covered = {
       unit: 'h',
