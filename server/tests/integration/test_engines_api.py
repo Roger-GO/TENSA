@@ -23,31 +23,20 @@ from tensa.engines.sienna.environment import sienna_unavailable_reason
 pytestmark = pytest.mark.integration
 
 _SIENNA_REASON = sienna_unavailable_reason()
+#: The analyses alone: the case is TENSA's, and no engine opens, edits or keeps one.
 _SIENNA_OPS = [
-    "add_disturbance",
-    "add_element",
-    "case_document",
-    "clear_disturbances",
-    "delete_element",
-    "edit_element",
     "eig_participation",
+    "export_case",
     "fidelity",
     "init_tds",
-    "list_disturbances",
-    "list_keys",
-    "load_case",
     "network_matrix",
-    "operating_point",
-    "redo_edit",
-    "reload_case",
     "run_dispatch",
     "run_eig",
     "run_pflow",
+    "run_routine",
     "run_sim",
     "run_tds",
     "run_uc",
-    "topology",
-    "undo_last_edit",
 ]
 
 
@@ -102,8 +91,8 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
             for k, v in sienna["versions"].items()
         )
         assert sienna["formats"] == {
-            "read": ["psse-raw", "psse-dyr", "matpower"],
-            "write": [],
+            "read": [],
+            "write": ["sienna"],
         }
         assert sienna["routines"] == [
             "matrices",
