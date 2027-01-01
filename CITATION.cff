@@ -19,8 +19,8 @@ identifiers:
     value: "10.5281/zenodo.24451320"
     description: "TENSA 0.7.0."
 license: GPL-3.0-or-later
-version: "0.7.0"
-date-released: "2026-11-22"
+version: "0.8.0"
+date-released: "2027-01-01"
 references:
   - type: article
     title: "Hybrid Symbolic-Numeric Framework for Power System Modeling and Analysis"

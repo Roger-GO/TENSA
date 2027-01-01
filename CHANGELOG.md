@@ -4,24 +4,52 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
+### Highlights
+
+**Four engines**
+
+- pandapower and VeraGrid join ANDES and Sienna. Both are Python packages: `pip install "tensa[pandapower,veragrid]"`.
+- You open or build a system once, and TENSA holds it in a form of its own. An engine gets its model of it when an analysis runs, so a case no engine could run can still be opened, edited and saved.
+- There are 48 analyses, 21 of them in more than one engine. For the case that is open the list says which can run and which values the others still need. Tick several engines and their answers are compared beside the results. HTTP and the MCP tools do the same.
+- **Save system as** writes a TENSA workbook (`.xlsx`) that holds the whole case, unless you pick another format, and **Export** writes the file formats of all four engines, with notes of what each leaves out.
+
+**For scripts written for 0.7.0**
+
+- **A script that made a Sienna session has to name the engine in each request that calculates**: `"engine": "sienna"`, or `?engine=sienna` on a `GET`. `POST /sessions` still accepts `engine` and ignores it, and a session has no `engine` field. Without one, the first installed engine that has the operation runs, which is ANDES for a power flow, eigenvalues and a time-domain run. The answer names the engine that ran.
+- The `/sessions/{id}/case/clone` routes are gone. Change a parameter with `PUT /sessions/{id}/elements/{model}/{idx}`, and use `undo-last-edit`, `redo-edit`, `save` and `reload` for the rest. Nothing takes the place of `diff`.
+- An analysis no longer starts from the settings of an earlier `POST /sessions/{id}/pflow`, such as `enforce_q_limits`. Send them as `pflow` in its own request.
+- A second time-domain run in ANDES starts at 0 s again and goes through every disturbance of the session. It carried on from the end of the first.
+- In the topology, `params` has only what the case states, in the units of the case, and `defaults` has what is taken for the rest. The amount of an alter that sets or adds is in the unit of the case too.
+- `GET /engines` has no `editing` any more, its `formats.read` is empty, and `formats.write` has the names of `GET /export-formats`.
+- Sienna is not available after the upgrade until `tensa warm-cache --engine sienna` has run again.
+
 ### Added
+- The `pandapower` and `veragrid` extras, and the engines they install. `docs/engines.md` says how a case is translated for each, and the [Analyses](https://roger-go.github.io/TENSA/reference/analyses/) page lists what each one runs and what a case needs for it.
+- `GET /sessions/{id}/analyses` lists the analyses for the open case with what is missing for each, and `POST` on the same path runs one on one or more engines. In the page it is the **Analysis** tab of the right sidebar.
+- `GET /export-formats` and `POST /sessions/{id}/export` write a case as a TENSA workbook, a case document, or a file of ANDES, PSS/E, MATPOWER, pandapower, VeraGrid or PowerSystems.
 - TENSA has a DOI on Zenodo: 10.5281/zenodo.24451319. It covers every version. `CITATION.cff`, the README and the Citing page give it, and the README has a badge for it.
 - Every model ANDES can hold can be added, edited and deleted element by element, 95 of them where there were 36, and with every parameter it has. The list is read off ANDES by `scripts/build_andes_models.py` and shipped as a file, so the server still imports no engine. `GET /topology/schema` gives each parameter's description, default and what a reference names, and the group of each model (`kinds`). The element form and the Inspector keep the parameters that are seldom set behind **More parameters**, the Components palette opens on the common kinds and has the rest under **All models**, and the MCP tool `describe_element` lists the models by group.
 - The topology lists every device of a case. The ones no bucket had (a motor, an area, a DC node, a VSC) are under `others`, and the System bar shows them in a table of their own, **Other models**.
 - A line or a transformer can be added with a rating of its own (`Sn`, `Vn1`, `Vn2`). Its impedance is then on that base, and the form says what it comes to on the system base.
 
 ### Changed
-- `tensa warm-cache --engine sienna` also compiles the engine's own Julia modules, in 10 to 20 minutes and about half a gigabyte of disk, so the first run of an analysis in a session no longer compiles for minutes: the first optimal power flow of `case14.m` took 290 s and takes 31 s. `--no-compile` leaves it out. An installation set up before runs as it did, and `GET /engines` has a `slow_reason` with the command.
-- A session belongs to TENSA and has no engine. Opening, editing and saving a case need none, so a system no engine could run opens and can be edited. Every route that calculates takes an optional `engine`, left out the first that has the operation and is installed, and its answer names the one that ran. `POST /sessions` takes no engine; a request, a snapshot or a bundle of an older version that names one still works.
+- `tensa warm-cache --engine sienna` also compiles the engine's own Julia modules, in 10 to 20 minutes and about half a gigabyte of disk, so the first run of an analysis in a session no longer compiles for minutes: the first optimal power flow of `case14.m` took 290 s and takes 31 s. `--no-compile` leaves it out. Without them Sienna runs as it did, and `GET /engines` has a `slow_reason` with the command.
+- A session belongs to TENSA and has no engine. Opening, editing and saving a case need none, so a system no engine could run opens and can be edited. Every route that calculates takes an optional `engine`, left out the first that has the operation and is installed, and its answer names the one that ran. `POST /sessions` takes no engine; a request, a snapshot or a bundle of an older version that names one is accepted, and the name is not used.
 - Disturbances belong to the case. They are added once and every engine that runs a simulation goes through them.
 - A case with dynamic models an engine lacks opens. A run that needs them is refused in that engine with the list, unless it is sent `leave_out_unsupported: true`. `on_unsupported` of a load is accepted and does nothing.
 - What an earlier run left (the operating point, the participation factors, the state matrix) is refused after a change of the case, with the reason. An eigenvalue analysis, a continuation power flow, a state estimation and a time-domain run solve the power flow they start from first.
 - An answer depends on the case and on the request, and no longer on what ran before. A second time-domain run in ANDES starts at 0 s again, where it carried on from the end of the first, and its controllers start afresh. The settings of an earlier power flow are not remembered: an analysis that is to start from one within the reactive limits, or with another setting, has them in `pflow` of its request. A continuation power flow with `enforce_q_limits` starts from a power flow that keeps the limits. The other engines are handed the switched shunts at the position the case gives and no longer at the one a power flow of ANDES had left. The admittance matrix and the connectivity check are of the case and not of the network at the end of a run.
 - An element of the topology has in `params` what the case states and in `defaults` what is taken for the rest.
 - A dynamic model without a value that has no usual one, such as the mode of a stabiliser or the constants of an `AC7B`, stops an analysis that uses it, with the names of what is missing. A saved `.dyr` has its constants on the MVA base the `.raw` gives the unit.
-- `GET /engines` has no `home` and no `editing` any more, and `GET /sessions/{id}/fidelity` takes the engine.
+- `GET /engines` has no `editing` any more, and `GET /sessions/{id}/fidelity` takes the engine.
 - After a run the topology shows the values of a machine or a controller as the case gives them. It showed them on the system base, so a value read differently from the one typed.
 - An alter that sets or adds takes its amount in the unit the case has the parameter in, for every parameter. For one that ANDES converts, such as `VMAX` of a `TGOV1`, the amount used to be per unit of the system base. A factor (`*`, `/`) is what it was, and so is an alter in an `.xlsx` or `.json` file of ANDES.
+
+### Removed
+- The seven `/sessions/{id}/case/clone` routes, and the `clone-*` jobs of `GET /sessions/{id}/jobs`.
+- The `engine` argument of the MCP tool `create_session`. The tools that calculate take it.
 
 ### Fixed
 - The admittance matrix of ANDES for a case with a switched shunt can be read before a power flow. It ended in an error.
@@ -34,6 +62,12 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 - The `.veragrid` export has the costs, the ramps, the minimum times, the angle limits of lines, the rated windings, the batteries, the steps of switched shunts and the load profiles of the case. It says what it fills in and what it leaves out.
 - A session no longer crashes when a system with another sparsity pattern is solved after a first one (KVXOPT's KLU kept the pattern of the first).
 - `pip install "tensa[sienna]"` installs `h5py`, which reads the load profiles of a system Sienna saved. Without VeraGrid beside it, which brings `h5py` too, a case opened from such a file had no load profiles.
+
+### Development
+- The server's tests name the engines they need and skip, with the reason, where one is not installed.
+- `.github/workflows/engines.yml` runs the tests of pandapower and VeraGrid. The comparisons with values from outside TENSA (`server/tests/published`) run on all four engines in `sienna.yml`, where none may skip.
+- The browser tests run in three parts side by side.
+- The web tools that had security advisories are updated. They are used to build and test the page and are not in it.
 
 ## [0.7.0] - 2026-11-22
 
@@ -751,6 +785,7 @@ First public open-source release.
 ### Changed
 - Removed the per-launch token auth system. The server now trusts the local OS user, binds to loopback by default, and keeps Host/Origin allow-list checks. Network exposure is explicit (`--bind`) and documented in SECURITY.md.
 
+[0.8.0]: https://github.com/Roger-GO/TENSA/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Roger-GO/TENSA/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Roger-GO/TENSA/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Roger-GO/TENSA/releases/tag/v0.5.0
