@@ -79,3 +79,14 @@ def test_reactances_that_cancel_at_a_bus_still_give_it_an_angle() -> None:
     ]
     start = starting_voltages(validate_case_document(data))
     assert start[3] == pytest.approx((1.0, -140.0 - _DROP))
+
+
+def test_the_phases_of_a_three_phase_part_start_a_third_of_a_turn_apart() -> None:
+    data = _case().model_dump(by_alias=True)
+    more = [{"key": f"bus:{n}", "number": n, "vn_kv": 20.0, "type": "pq"} for n in (5, 6)]
+    phases = {"bus": "bus:3", "busa": "bus:4", "busb": "bus:5", "busc": "bus:6"}
+    data["buses"] += more
+    data["devices"] = [{"key": "fortescue:3-1", "kind": "Fortescue", "refs": phases, "params": {"x": 0.1}}]
+    start = starting_voltages(validate_case_document(data))
+    at = start[3][1]
+    assert [start[n][1] for n in (4, 5, 6)] == pytest.approx([at, at - 120.0, at + 120.0])

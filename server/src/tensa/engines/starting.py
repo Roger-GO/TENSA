@@ -20,6 +20,9 @@ from tensa.engines.language.holding import holding
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.to_earth import branch_scale
 
+#: The buses of the three phases behind a ``Fortescue``, with the degrees each lags its first bus.
+_PHASES = {"busa": 0.0, "busb": 120.0, "busc": -120.0}
+
 #: The least reactance of a branch here, per unit: two buses joined by less have one angle.
 _LEAST_X = 1e-6
 #: The largest angle, in radians, that is taken for an answer of the linear flow.
@@ -94,6 +97,16 @@ def _linear_angles(
         ends.append((place[number_of[one_end]], place[number_of[other]]))
         susceptance.append(1.0 / _LEAST_X)
         shift.append(0.0)
+    for device in document.devices:
+        if device.kind != "Fortescue" or not device.in_service:
+            continue
+        # The three phases of a network stand a third of a turn apart.
+        given = device.params.get("x")
+        size_x = abs(given) if isinstance(given, int | float) else 0.0
+        for own, behind in _PHASES.items():
+            ends.append((place[number_of[str(device.refs["bus"])]], place[number_of[str(device.refs[own])]]))
+            susceptance.append(1.0 / max(size_x, _LEAST_X))
+            shift.append(np.radians(behind))
 
     injected = np.zeros(len(place))
     for unit in document.generators:
