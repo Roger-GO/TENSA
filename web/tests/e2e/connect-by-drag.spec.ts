@@ -44,7 +44,7 @@
  * Everything is done in a copy saved under a name of this run's own, so the
  * example cases the other specs open keep their automatic layout.
  */
-import { SYMBOL_CLEAR } from '../../src/components/sld/connections';
+import { SYMBOL_CLEAR, TAP_SPACING } from '../../src/components/sld/connections';
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
   closeNotices,
@@ -330,6 +330,7 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   expect(sent).toEqual([]);
 
   // ---- A load of the system moved to another bus by the end of its connector --
+  // To bus 10: the row under bus 13 is full with the draft of the shunt in it.
   await node(page, 'load-PQ_9').click();
   const ring = page.getByTestId('sld-wire-grip');
   await expect(ring).toBeVisible();
@@ -338,25 +339,25 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   await expect(page.getByTestId('sld-canvas-hint')).toContainText(
     'Load PQ_9 is selected. To move it to another bus, drag the ring',
   );
-  await dragTo(page, await ringAt(page), onBar(now, '13'), async () => {
+  await dragTo(page, await ringAt(page), onBar(now, '10'), async () => {
     await expect(
       page.getByRole('toolbar', { name: 'Move load PQ_9 to another bus' }),
     ).toBeVisible();
-    await expect(page.getByTestId('sld-wire-target')).toHaveAttribute('data-bus', '13');
+    await expect(page.getByTestId('sld-wire-target')).toHaveAttribute('data-bus', '10');
   });
-  await expect(toast(page, 'Load PQ_9 moved to bus 13')).toContainText('It was on bus 12.');
-  expect(sent).toEqual(['PUT /PQ/PQ_9 {"params":{"bus":13}}']);
+  await expect(toast(page, 'Load PQ_9 moved to bus 10')).toContainText('It was on bus 12.');
+  expect(sent).toEqual(['PUT /PQ/PQ_9 {"params":{"bus":10}}']);
   now = await expectClean(page);
   connector = now.edges['stub-load-PQ_9']!;
-  expect(connector.label).toMatch(/connection to bus 13$/);
+  expect(connector.label).toMatch(/connection to bus 10$/);
   expect(onAFaceMiddle(connector.points[0]!, now.nodes['load-PQ_9']!)).toBe(true);
-  expect(onATap(connector.points.at(-1)!, now.nodes['13']!)).toBe(true);
+  expect(onATap(connector.points.at(-1)!, now.nodes['10']!)).toBe(true);
   // It stands by its new bus, on a connector that drops square onto the bar.
   expect(connector.points).toHaveLength(2);
   expect(Math.abs(connector.points[0]![0] - connector.points[1]![0])).toBeLessThan(1);
   expect(Math.abs(connector.points[0]![1] - connector.points[1]![1])).toBeLessThan(80);
   await page.getByRole('tab', { name: 'Loads' }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'PQ_9' })).toContainText('13');
+  await expect(page.getByRole('row').filter({ hasText: 'PQ_9' })).toContainText('10');
 
   // Undo takes the edit back, and the load is by bus 12 again.
   await undo(page, 'change bus of PQ PQ_9');
@@ -393,7 +394,8 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   // for a moment where it stood, on a connector across the diagram to bus 5,
   // and what goes round that connector is not kept. The one that ran along the
   // edge of the place the generator comes to stand in, nearer than a line may
-  // run to a symbol, goes aside.
+  // run to a symbol, goes aside, and so does the tap of one in the place where
+  // the connector of the generator drops square onto the bar.
   const placed = now.nodes['generator-2']!;
   const along = (points: readonly [number, number][]): boolean =>
     points.slice(1).some(([x2, y2], i) => {
@@ -408,9 +410,14 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
         across < SYMBOL_CLEAR
       );
     });
+  const tap = now.edges['stub-generator-2']!.points.at(-1)!;
+  const inItsPlace = (points: readonly [number, number][]): boolean =>
+    [points[0]!, points.at(-1)!].some(
+      ([x, y]) => Math.abs(y - tap[1]) < 8 && Math.abs(x - tap[0]) < TAP_SPACING,
+    );
   const [was, is] = [routesOfSystem(beforeUnit), routesOfSystem(now)];
   for (const [id, points] of Object.entries(was)) {
-    if (!along(points)) expect(is[id], id).toEqual(points);
+    if (!along(points) && !inItsPlace(points)) expect(is[id], id).toEqual(points);
   }
   expect(Object.keys(is).sort()).toEqual(Object.keys(was).sort());
   // One symbol still: the machine did not come apart from its generator.

@@ -288,7 +288,7 @@ test('a component dropped on the diagram is a draft: filled in the Inspector, ke
   expect(await overlapsOnScreen(page)).toEqual([]);
 });
 
-test('a draft leaves the lines of the system as they run: it is dropped beside them, and one it is dragged onto runs as before once it is gone', async ({
+test('a draft leaves the lines of the system as they run: dropped or dragged onto one it is put beside it, and they run as before once it is gone', async ({
   page,
 }) => {
   await dismissCoach(page);
@@ -320,17 +320,37 @@ test('a draft leaves the lines of the system as they run: it is dropped beside t
   expect(lines(now)).toEqual(lines(first));
   expect(await overlapsOnScreen(page)).toEqual([]);
 
-  // ---- Dragged onto them by hand: they go round it while it stands there -----
+  // ---- Dragged onto one by hand: it is put beside the line, which stays ------
   // The notice of the drop may lie over it; it is read, and closed.
   await closeNotices(page);
   const stands = now.nodes['draft-1']!;
-  // On the middle of the longest upright run of a line, wherever the layout has it.
+  // On the longest upright run of a line, as near its middle as there is room for the draft,
+  // wherever the layout has it: beside a bar or a symbol the draft is moved off the line.
+  const hasRoom = (at: { x: number; y: number }) =>
+    Object.entries(now.nodes).every(([id, box]) => {
+      if (id === 'draft-1') return true;
+      const left = box.x + Math.min(0, box.barLeft ?? 0);
+      const right = Math.max(box.x + box.width, box.x + (box.barLeft ?? 0) + (box.barLength ?? 0));
+      const [halfWidth, halfHeight] = [stands.width / 2 + 16, stands.height / 2 + 16];
+      return (
+        at.x + halfWidth < left ||
+        at.x - halfWidth > right ||
+        at.y + halfHeight < box.y ||
+        at.y - halfHeight > box.y + box.height
+      );
+    });
   const run = Object.entries(now.edges)
     .filter(([id]) => id.startsWith('line-'))
     .flatMap(([, { points }]) => points.slice(1).map((to, i) => [points[i]!, to] as const))
     .filter(([from, to]) => Math.abs(from[0] - to[0]) < 0.5)
-    .map(([from, to]) => ({ x: from[0], y: (from[1] + to[1]) / 2, by: Math.abs(to[1] - from[1]) }))
-    .sort((a, b) => b.by - a.by)[0]!;
+    .sort((a, b) => Math.abs(b[1][1] - b[0][1]) - Math.abs(a[1][1] - a[0][1]))
+    .flatMap(([from, to]) =>
+      [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map((part) => ({
+        x: from[0],
+        y: from[1] + part * (to[1] - from[1]),
+      })),
+    )
+    .find(hasRoom)!;
   await dropInDiagram(
     page,
     'draft-1',
@@ -338,7 +358,10 @@ test('a draft leaves the lines of the system as they run: it is dropped beside t
     run.y - stands.height / 2 - stands.y,
   );
   now = await settled(page);
-  expect(lines(now)).not.toEqual(lines(first));
+  await expect(
+    page.getByText('It was dropped on a line, and a draft leaves the lines as they run.'),
+  ).toBeVisible();
+  expect(lines(now)).toEqual(lines(first));
   expect(await overlapsOnScreen(page)).toEqual([]);
 
   // ---- Deleted: every line runs as it ran before -----------------------------

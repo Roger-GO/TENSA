@@ -114,6 +114,7 @@ test('a parameter sweep draws the root locus the server answered', async ({ page
   ]);
   expect(reply.status()).toBe(200);
   expect(JSON.parse(sent[0]!)).toEqual({
+    engine: 'andes',
     model: 'GENROU',
     idx: machine,
     param: 'D',
