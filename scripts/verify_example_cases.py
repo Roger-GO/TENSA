@@ -1391,16 +1391,15 @@ def _ring_down_run(
             )
         load = max(loads, key=lambda x: abs(x["params"].get("p0", 0.0)))
         stepped = load["idx"]
-        # In a time-domain run a load is a constant impedance (ANDES's default), which reads
-        # its equivalent resistance ``Req``; ``Ppf`` is read only by a constant power load.
+        # ``Ppf`` is the power the load starts from, which TENSA changes by the law the load follows.
         specs = [
             AlterSpec(
                 model="PQ",
                 dev_idx=stepped,
-                src="Req",
+                src="Ppf",
                 t=plan.start_t,
                 method="*",
-                amount=1.0 / (1.0 + plan.load_step),
+                amount=1.0 + plan.load_step,
             )
         ]
     if not names.omega:
