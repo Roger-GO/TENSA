@@ -128,10 +128,8 @@ class TdsRunRequest(StartsFromAPowerFlow, RunsTheDynamics):
             "(``method = \"qndf\"``). The two variable-step integrators run "
             "with ``fixt = 0``, ignore ``h`` and take ``rtol``, ``atol``, "
             "``max_step`` and ``min_step`` from ``tds_config_overrides`` (the "
-            "Auto preset is ``rtol=1e-3, atol=1e-6, max_step=0.05``). Any "
-            "integrator can follow any other on the same System except "
-            "``qndf``, which keeps a history: after a run with another "
-            "integrator it is refused with 422 until the case is reloaded."
+            "Auto preset is ``rtol=1e-3, atol=1e-6, max_step=0.05``). Every run "
+            "starts afresh, so any integrator can follow any other."
         ),
     )
     controllers: list[ControllerSpec] | None = Field(

@@ -1423,3 +1423,610 @@ date,way,system,analysis,engines,done,result
 2026-12-31,http,"simple_mv_open_ring_net (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0019@5 of 7/7; veragrid: 0.0019@6 of 7/7"
 2026-12-31,http,"simple_mv_open_ring_net (pandapower's own network, opened from its file)",pflow,andes pandapower veragrid sienna,yes,"largest difference from pandapower's own answer, own run True: andes: dV 4.2e-13@5 dA 2.3e-12@4 of 7, missing 0, off 0; pandapower: dV 3e-15@5 dA 1.7e-13@5 of 7, missing 0, off 0; veragrid: dV 1.8e-14@4 dA 9.4e-13@4 of 7, missing 0, off 0; sienna: dV 3.2e-11@4 dA 6.3e-11@4 of 7, missing 0, off 0"
 2026-12-31,http,"synthetic_voltage_control_lv_network (pandapower's own network, opened from its file)",dcpf,pandapower veragrid,yes,"largest difference from pandapower's own answer, own run ok: pandapower: 0.0043@19 of 26/26; veragrid: 0.0043@3 of 26/26"
+2026-12-31,mcp,harbour-full,pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,harbour-full,cpf,andes veragrid,yes,andes: Nose point at lambda=4.915488; veragrid: nose reached
+2026-12-31,mcp,harbour-full,se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,sim,sienna,yes,sienna: solved
+2026-12-31,mcp,harbour-full,transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,harbour-full,nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,harbour-full,protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,harbour-full,equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,harbour-full,line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,harbour-full,ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,harbour-full,conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,harbour-full,opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,harbour-full,switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,harbour-full,expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,harbour-full,storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,ieee14_full,pflow,andes sienna,yes,andes: completed; sienna: completed
+2026-12-31,mcp,ieee14_full,dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,ieee14_full,eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,ieee14_full,tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,ieee14_full,opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,ieee14_full,short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,ieee14_full,matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,ieee14_full,cpf,andes veragrid,yes,andes: Nose point at lambda=2.943249; veragrid: nose reached
+2026-12-31,mcp,ieee14_full,se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,sim,sienna,yes,sienna: solved
+2026-12-31,mcp,ieee14_full,transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,optimal_transfer_capacity,veragrid,yes,veragrid: no dispatch serves the load within the limits: 25 MW are left over
+2026-12-31,mcp,ieee14_full,stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,ieee14_full,nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,ieee14_full,protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,ieee14_full,equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,opf_series,sienna pandapower veragrid,yes,sienna: no step has a solution (economic dispatch did not solve); pandapower: no step has a solution: Optimal Power Flow did not converge!; veragrid: 0 of 4 steps solved
+2026-12-31,mcp,ieee14_full,transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,optimal_transfer_capacity_series,veragrid,yes,veragrid: 0 of 4 steps solved
+2026-12-31,mcp,ieee14_full,pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee14_full,line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,ieee14_full,ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,candidate_investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee14_full,opf_aims,pandapower,yes,pandapower: no dispatch keeps every limit of the case
+2026-12-31,mcp,ieee14_full,switching,pandapower,yes,pandapower: no dispatch keeps every limit of the case
+2026-12-31,mcp,ieee14_full,expansion,pandapower,yes,"pandapower: the load cannot be served within the ratings and the generators' limits, whichever of the candidates are built"
+2026-12-31,mcp,ieee14_full,storage_dispatch,pandapower,yes,pandapower: no dispatch over the profile keeps every limit of the case
+2026-12-31,mcp,ieee39_full,eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,ieee39_full,tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,ieee39_full,opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,ieee39_full,opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,ieee39_full,ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,ieee39_full,storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,kundur_full,pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,kundur_full,cpf,andes veragrid,yes,andes: Nose point at lambda=0.235570; veragrid: nose reached
+2026-12-31,mcp,kundur_full,se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,sim,sienna,yes,sienna: solved
+2026-12-31,mcp,kundur_full,transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,optimal_transfer_capacity,veragrid,yes,veragrid: no dispatch serves the load within the limits: 1380 MW are left over
+2026-12-31,mcp,kundur_full,stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,cascade,veragrid,yes,"veragrid: the power flow after stage 1 has no solution, so the cascade cannot be followed further: its mismatch stays at 5.62 pu"
+2026-12-31,mcp,kundur_full,nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,kundur_full,protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,kundur_full,equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,opf_series,sienna pandapower veragrid,yes,sienna: no step has a solution (economic dispatch did not solve); pandapower: no step has a solution: Optimal Power Flow did not converge!; veragrid: 0 of 4 steps solved
+2026-12-31,mcp,kundur_full,transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,optimal_transfer_capacity_series,veragrid,yes,veragrid: 0 of 4 steps solved
+2026-12-31,mcp,kundur_full,pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,kundur_full,line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,kundur_full,ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,protection_sequence,veragrid,yes,"veragrid: VeraGrid could not solve the network after a breaker opened: The post-switch power flow did not converge: Did not converge, even after retry! Error 4.6075e+00 <1e-06"
+2026-12-31,mcp,kundur_full,candidate_investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,kundur_full,opf_aims,pandapower,yes,pandapower: no dispatch keeps every limit of the case
+2026-12-31,mcp,kundur_full,switching,pandapower,yes,pandapower: no dispatch keeps every limit of the case
+2026-12-31,mcp,kundur_full,expansion,pandapower,yes,"pandapower: the load cannot be served within the ratings and the generators' limits, whichever of the candidates are built"
+2026-12-31,mcp,kundur_full,storage_dispatch,pandapower,yes,pandapower: no dispatch over the profile keeps every limit of the case
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",pflow,andes,yes,andes: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",cpf,andes veragrid,yes,andes: Nose point at lambda=0.238284; veragrid: nose reached
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",pflow_series,sienna pandapower,yes,sienna: solved; pandapower: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,pflow,andes,yes,andes: completed
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,cpf,andes veragrid,yes,andes: Nose point at lambda=0.474923; veragrid: nose reached
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,sim,sienna,yes,sienna: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,cascade,veragrid,yes,"veragrid: the power flow after stage 1 has no solution, so the cascade cannot be followed further: its mismatch stays at 0.734 pu"
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,candidate_investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,pglib_opf_case24_ieee_rts,storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,rural-feeder,pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,rural-feeder,cpf,andes veragrid,yes,andes: Nose point at lambda=2.789605; veragrid: nose reached
+2026-12-31,mcp,rural-feeder,se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,sim,sienna,yes,sienna: solved
+2026-12-31,mcp,rural-feeder,transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,rural-feeder,nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,rural-feeder,protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,rural-feeder,equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,rural-feeder,line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,rural-feeder,ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,rural-feeder,conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,rural-feeder,opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,rural-feeder,switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,rural-feeder,expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,rural-feeder,storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",pflow,andes sienna,yes,andes: completed; sienna: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=32.449921; veragrid: nose reached
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole13 (13 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",pflow,andes sienna,yes,andes: completed; sienna: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=37.470024; veragrid: nose reached
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole15 (12 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=6.837472; veragrid: nose reached
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole30 (5 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=6.837472; veragrid: nose reached
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole31 (5 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",pflow,andes sienna,yes,andes: completed; sienna: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=32.613338; veragrid: nose reached
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",candidate_investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole7 (14 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",pflow,andes sienna,yes,andes: completed; sienna: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",cpf,andes veragrid,yes,andes: Nose point at lambda=15.910842; veragrid: nose reached
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",se,andes pandapower veragrid,yes,andes: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",pflow_3ph,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",optimal_transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",stochastic_pflow,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",reliability,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",sigma,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",harmonics,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",emt,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",emt_eig,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",inputs_analysis,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",topology,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",diagnostic,pandapower,yes,pandapower: diagnosed
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",equivalent,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",clustering,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",optimal_transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",pflow_3ph_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",tap_control,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",ring_down,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",protection_sequence,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",opf_aims,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",switching,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"whole8 (9 buses, made for the test)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,WSCC 9 (opened),pflow,andes sienna pandapower veragrid,yes,andes: completed; sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,WSCC 9 (opened),dcpf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,WSCC 9 (opened),eig,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,WSCC 9 (opened),tds,andes sienna veragrid,yes,andes: completed; sienna: completed; veragrid: completed
+2026-12-31,mcp,WSCC 9 (opened),opf,sienna pandapower veragrid,no,"sienna: REFUSED SiennaError: A part of the network cannot carry its loads: the loads joined to gen:1-1, gen:2-1, gen:3-1 draw 315 MW and they give 63 MW at most together. Raise a limit, put a unit in ; pandapower: REFUSED ResultsDocError: A part of the network cannot carry its loads: the loads joined to gen:1-1, gen:2-1, gen:3-1 draw 315 MW and they give 63 MW at most together. Raise a limit, put a ; veragrid: REFUSED ResultsDocError: A part of the network cannot carry its loads: the loads joined to gen:1-1, gen:2-1, gen:3-1 draw 315 MW and they give 63 MW at most together. Raise a limit, put a un"
+2026-12-31,mcp,WSCC 9 (opened),short_circuit,pandapower veragrid,yes,pandapower: completed; veragrid: completed
+2026-12-31,mcp,WSCC 9 (opened),matrices,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,WSCC 9 (opened),contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),unbalanced_fault,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),pflow_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),sim,sienna,yes,sienna: solved
+2026-12-31,mcp,WSCC 9 (opened),transfer_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),optimal_transfer_capacity,veragrid,yes,veragrid: no dispatch serves the load within the limits: 161.5 MW are left over
+2026-12-31,mcp,WSCC 9 (opened),cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,WSCC 9 (opened),nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,WSCC 9 (opened),protection,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),opf_series,sienna pandapower veragrid,yes,sienna: no step has a solution (economic dispatch did not solve); pandapower: no step has a solution: Optimal Power Flow did not converge!; veragrid: 0 of 4 steps solved
+2026-12-31,mcp,WSCC 9 (opened),transfer_capacity_series,veragrid,yes,veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),optimal_transfer_capacity_series,veragrid,yes,veragrid: 0 of 4 steps solved
+2026-12-31,mcp,WSCC 9 (opened),line_temperature,pandapower,yes,pandapower: solved
+2026-12-31,mcp,WSCC 9 (opened),candidate_investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),conductor_choice,veragrid,yes,veragrid: solved
+2026-12-31,mcp,WSCC 9 (opened),switching,pandapower,yes,pandapower: no dispatch keeps every limit of the case
+2026-12-31,mcp,WSCC 9 (opened),expansion,pandapower,yes,"pandapower: the load cannot be served within the ratings and the generators' limits, whichever of the candidates are built"
+2026-12-31,mcp,WSCC 9 (opened),storage_dispatch,pandapower,yes,pandapower: no dispatch over the profile keeps every limit of the case
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",contingency,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",uc,sienna veragrid,yes,sienna: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",sim,sienna,yes,sienna: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",transfer_capacity,veragrid,no,veragrid: REFUSED ElementValidationError: no branch in service joins area 1 to area 6; the exchange is what such branches carry
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",optimal_transfer_capacity,veragrid,no,veragrid: REFUSED ElementValidationError: no branch in service joins area 1 to area 6; the exchange is what such branches carry
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",cascade,veragrid,yes,veragrid: nothing is overloaded any more
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",nodal_capacity,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",investments,veragrid,yes,veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",sddp,veragrid,yes,veragrid: converged
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",contingency_series,pandapower veragrid,yes,pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",opf_series,sienna pandapower veragrid,yes,sienna: solved; pandapower: solved; veragrid: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",transfer_capacity_series,veragrid,no,veragrid: REFUSED ElementValidationError: no branch in service joins area 1 to area 6; the exchange is what such branches carry
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",optimal_transfer_capacity_series,veragrid,no,veragrid: REFUSED ElementValidationError: no branch in service joins area 1 to area 6; the exchange is what such branches carry
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",candidate_investments,veragrid,yes,"veragrid: no branch is past its rating, so nothing needs to be built"
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",conductor_choice,veragrid,no,"veragrid: REFUSED ElementValidationError: no line can be given a conductor: the list has none for the voltage of branch:1-2-1 (345 kV), branch:1-4-1 (345 kV), branch:2-33-1 (345 kV), branch:4-5-1 (345"
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",switching,pandapower,yes,pandapower: stopped at the time limit
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",expansion,pandapower,yes,pandapower: solved
+2026-12-31,mcp,"NPCC (140 buses, opened from its file)",storage_dispatch,pandapower,yes,pandapower: solved
+2026-12-31,mcp,WSCC 9 (opened),opf,sienna pandapower veragrid,yes,sienna: completed; pandapower: completed; veragrid: completed
