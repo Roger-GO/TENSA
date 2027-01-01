@@ -111,11 +111,20 @@ async function editedRoute(page: Page): Promise<Points> {
   return JSON.parse(raw ?? '[]') as Points;
 }
 
-/** A click on the edge `id`, a third of the way along its first run. */
+/** The place a line is clicked at: a third of the way along its longest run. */
+function placeOn(points: Points): [number, number] {
+  let i = 0;
+  for (let k = 1; k + 1 < points.length; k += 1) {
+    if (runLength(points, k) > runLength(points, i)) i = k;
+  }
+  const [a, b] = [points[i]!, points[i + 1]!];
+  return [a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3];
+}
+
+/** A click on the edge `id`. */
 async function clickLine(page: Page, id: string): Promise<void> {
   await closeNotices(page);
-  const [a, b] = await pathOf(page, id);
-  const at = await onScreen(page, [a![0] + (b![0] - a![0]) / 3, a![1] + (b![1] - a![1]) / 3]);
+  const at = await onScreen(page, placeOn(await pathOf(page, id)));
   await page.mouse.click(at.x, at.y);
   await expect(page.getByTestId('sld-route-editor')).toHaveAttribute('data-edge-id', id);
 }
@@ -123,8 +132,7 @@ async function clickLine(page: Page, id: string): Promise<void> {
 /** Pick the edge `id` from its right-click menu, opened where `clickLine` clicks it. */
 async function pickFromMenu(page: Page, id: string): Promise<void> {
   await closeNotices(page);
-  const [a, b] = await pathOf(page, id);
-  const at = await onScreen(page, [a![0] + (b![0] - a![0]) / 3, a![1] + (b![1] - a![1]) / 3]);
+  const at = await onScreen(page, placeOn(await pathOf(page, id)));
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await expect(page.getByTestId('sld-context-menu')).toBeVisible();
   await page.getByTestId('sld-context-edit-route').click();

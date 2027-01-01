@@ -44,7 +44,7 @@ const CASE_FILE = 'ieee14_full.xlsx';
 const CASE_WITH_EVENT = 'kundur_full.xlsx';
 
 /** How many kinds the palette opens with: `ELEMENT_KINDS` in `elementKinds.ts`. */
-const KINDS = 17;
+const KINDS = 19;
 
 // A laptop-width window: the sidebar is at its usual fifth of it, 256 px.
 test.use({ viewport: { width: 1280, height: 720 } });
@@ -102,6 +102,7 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
     /Generator/,
     /Grid or reference generator/,
     /GENROU/,
+    /GENSAL/,
     /GENCLS/,
   ]);
   await expect(page.getByRole('button', { name: 'Add Bus' })).toContainText(

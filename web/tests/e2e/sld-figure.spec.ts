@@ -268,17 +268,24 @@ test('the figure is the diagram as it is drawn, and each file is what it says', 
   const svg = await previewSvg(page);
   const figure = await shapesOf(page, svg);
 
-  // Fitted to the dialog, a figure this tall is shown well under its size:
+  // Fitted to the dialog in a low window, the figure is shown well under its size:
   // the dialog says at what fraction, which is what the browser drew it at,
   // and shows it at its own size when asked.
+  await page.setViewportSize({ width: 1600, height: 640 });
   const note = page.getByTestId('sld-figure-fit-note');
   await expect(note).toContainText('too small to read its text');
-  const percent = Number(/shown at (\d+)% of its size/.exec(await note.innerText())?.[1]);
-  const fitted = await preview.evaluate((img: HTMLImageElement) => {
-    const box = img.getBoundingClientRect();
-    return Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
-  });
-  expect(Math.abs(fitted * 100 - percent)).toBeLessThanOrEqual(1);
+  const shownAt = async () =>
+    Number(/shown at (\d+)% of its size/.exec(await note.innerText())?.[1]);
+  const fitted = () =>
+    preview.evaluate((img: HTMLImageElement) => {
+      const box = img.getBoundingClientRect();
+      return Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+    });
+  // The dialog has to take up the size of the window first.
+  await expect
+    .poll(async () => Math.abs((await fitted()) * 100 - (await shownAt())))
+    .toBeLessThanOrEqual(1);
+  const percent = await shownAt();
   expect(percent).toBeLessThan(80);
   await page.getByTestId('sld-figure-fit-note-zoom').click();
   await expect(page.getByTestId('sld-figure-zoom-100')).toHaveAttribute('aria-pressed', 'true');

@@ -11,6 +11,7 @@
  * unit tests under `tests/unit/` cover the same components in isolation.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 const BUS_COUNT = 14;
@@ -43,7 +44,7 @@ test('flagship: load IEEE 14 -> run PF -> annotated SLD + 14-row buses table', a
 
   // Nothing is loaded yet, so there is nothing to run.
   const runPf = page.getByTestId('run-pflow-button');
-  await expect(runPf).toBeDisabled();
+  await expect(runPf).toHaveCount(0);
 
   // ---- load the case ------------------------------------------------------
   // The UI opens its session in the background after the first paint, and a
@@ -65,6 +66,7 @@ test('flagship: load IEEE 14 -> run PF -> annotated SLD + 14-row buses table', a
   // The first load generates ANDES code for the models in the case, which is
   // slow on a cold cache.
   await expect(page.getByTestId(/^bus-node-\d+$/)).toHaveCount(BUS_COUNT, { timeout: 90_000 });
+  await openAnalysis(page, 'pflow');
   await expect(runPf).toBeEnabled();
 
   // Before PF the table lists every bus but has no voltages to show.

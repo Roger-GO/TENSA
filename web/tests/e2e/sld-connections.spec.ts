@@ -109,9 +109,8 @@ test('no connector of IEEE 14 runs through another symbol, drawn straight or at 
       (id) => Math.abs(drawn.edges[id]!.points[0]![0] - drawn.edges[id]!.points[1]![0]) > NEAR,
     );
   // In the layout the case ships with, every device stands over its bar, or over a
-  // bar that reaches out under it, and its connector drops square: all but the
-  // generator of bus 6, whose bar has no room to reach out beside that of bus 7.
-  expect(diagonals(asSaved)).toEqual(['stub-generator-4']);
+  // bar that reaches out under it, and its connector drops square.
+  expect(diagonals(asSaved)).toEqual([]);
 
   // A layout placed by hand: the load of bus 2 beyond the generator beside
   // it and clear past the end of the bar, so that the generator stands
@@ -142,8 +141,7 @@ test('no connector of IEEE 14 runs through another symbol, drawn straight or at 
   expect(problems(straight)).toEqual([]);
   // Drawn straight, a connector has no bend: square onto the bar, or a diagonal.
   expect(stubs.filter((id) => straight.edges[id]!.points.length !== 2)).toEqual([]);
-  const diagonal = diagonals(straight);
-  expect(diagonal).toContain('stub-load-PQ_1');
+  expect(diagonals(straight)).toContain('stub-load-PQ_1');
 
   await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 24, y: 320 } });
   await Promise.all([
@@ -153,10 +151,11 @@ test('no connector of IEEE 14 runs through another symbol, drawn straight or at 
   const turned = await settled(page);
   expect(problems(turned)).toEqual([]);
   expect(branchesIntoDevices(turned)).toEqual([]);
-  // Every connector that was a diagonal now turns once, and every run of
-  // every connector is level or upright.
-  expect(diagonal.filter((id) => turned.edges[id]!.points.length !== 3)).toEqual([]);
-  for (const id of stubs) {
+  // Every run of every connector is level or upright. The one of the load that was put beyond
+  // the generator stays a straight line: the generator stands in the way of a turn at its
+  // side, and a line of the network has the tip of the bar, where it would turn otherwise.
+  expect(diagonals(turned)).toEqual(['stub-load-PQ_1']);
+  for (const id of stubs.filter((stub) => stub !== 'stub-load-PQ_1')) {
     const points = turned.edges[id]!.points;
     for (let i = 1; i < points.length; i += 1) {
       const [a, b] = [points[i - 1]!, points[i]!];

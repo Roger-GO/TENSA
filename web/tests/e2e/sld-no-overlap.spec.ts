@@ -132,10 +132,12 @@ const EXAMPLES: {
    * middle of its face for the end of the bar. None on the other small cases.
    */
   slanted?: string[];
+  /** The same once the case was laid out again, where that is not as it opens. */
+  slantedLaidOut?: string[];
   /**
    * Whether a re-layout of the case as it opens finds nothing to move. It does
-   * on the small cases the app arranges. IEEE 14 opens in the layout it ships with,
-   * whose buses were placed by hand and not on the grid. On the 140-bus case it puts buses on the grid that the
+   * on the small cases the app arranges. The layout IEEE 14 ships with has buses between the
+   * lines of the grid. On the 140-bus case it puts buses on the grid that the
    * automatic layout left off it, and writes the layout, which the later check
    * that looking at a case writes nothing would then catch.
    */
@@ -148,8 +150,8 @@ const EXAMPLES: {
       ['load-PQ_4', 70, -64],
       ['load-PQ_9', 14, -191],
     ],
-    // Bus 7 stands beside bus 6, whose bar has no room to reach under the generator.
-    slanted: ['stub-generator-4'],
+    // The buses come closer together in a layout of the app's than in the one it ships with.
+    slantedLaidOut: ['stub-generator-4', 'stub-load-PQ_9'],
     arranged: false,
   },
   {
@@ -200,7 +202,7 @@ function slantedConnectors(edges: Drawing['edges']): string[] {
   return slanted.sort();
 }
 
-for (const { file, moves, slanted = [], arranged = true } of EXAMPLES) {
+for (const { file, moves, slanted = [], slantedLaidOut = slanted, arranged = true } of EXAMPLES) {
   test(`${file}: nothing is drawn over anything else as it opens, with values, moved by hand, and laid out again`, async ({
     page,
   }) => {
@@ -296,7 +298,7 @@ for (const { file, moves, slanted = [], arranged = true } of EXAMPLES) {
       expect(Math.abs(node.x % GRID_STEP), `bus ${id}`).toBe(0);
       expect(Math.abs(node.y % GRID_STEP), `bus ${id}`).toBe(0);
     }
-    expect(slantedConnectors(laidOut.edges)).toEqual(slanted);
+    expect(slantedConnectors(laidOut.edges)).toEqual(slantedLaidOut);
     expect(problems(laidOut)).toEqual([]);
     expect(branchesIntoDevices(laidOut)).toEqual([]);
     expect(await overlapsOnScreen(page)).toEqual([]);
