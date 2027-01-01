@@ -178,6 +178,8 @@ class WrapperBase(OpenCase):
             raise SetupFailedError(
                 f"ANDES cannot build a system of this case: {_sanitize_message(str(exc))}"
             ) from exc
+        # What ANDES's messages and its reports call the case.
+        built.system.files.case = str(self._case_path or document.name or "not saved yet")
         for text in built.left_out:
             key, _, why = text.partition(": ")
             if key in given:

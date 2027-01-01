@@ -121,7 +121,7 @@ def require_room(
         f", or set {' and '.join(after)} of each so that they add up to 1 at most" if shared else ""
     )
     raise ElementValidationError(
-        f"{unit} already has {names}, and a {kind} beside it would take over the same {powers} power "
+        f"{unit} already has {names}, and {kind} beside it would take over the same {powers} power "
         f"a second time. Delete the model that is there first{way}"
     )
 

@@ -179,7 +179,7 @@ def _generate_pflow_report(ss) -> ReportPayload:  # type: ignore[no-untyped-def]
         raise ReportGenerationError(
             f"PFlow report exceeded {MAX_PLAIN_TEXT_BYTES} bytes; refusing to ship"
         )
-    plain_text = raw.decode("utf-8", errors="replace")
+    plain_text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
     tables = parse_pflow_tables(plain_text)
     return ReportPayload(
         routine="pflow",
@@ -317,7 +317,7 @@ def _generate_eig_report(ss) -> ReportPayload:  # type: ignore[no-untyped-def]
         raise ReportGenerationError(
             f"EIG report exceeded {MAX_PLAIN_TEXT_BYTES} bytes; refusing to ship"
         )
-    plain_text = raw.decode("utf-8", errors="replace")
+    plain_text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
     tables = parse_eig_tables(ss, plain_text)
     return ReportPayload(
         routine="eig",

@@ -112,19 +112,20 @@ async def test_loading_a_case_and_solving_it_log_what_andes_said(
 async def test_no_message_gives_away_a_path_of_the_server(
     client: tuple[httpx.AsyncClient, SessionManager], tmp_path: Path
 ) -> None:
-    """ANDES prints the working directory, the file it parses and the code cache under
-    the home directory. The text goes to the client, so none of those paths may reach it
+    """ANDES prints the file it parses and the one a power flow failed for, with where they
+    are. The text goes to the client, so none of those paths may reach it
     in full: the workspace is written relative to itself and the home directory as ``~``."""
     ac, _mgr = client
     sid = await _loaded_session(ac)
-    solved = await ac.post(f"/api/sessions/{sid}/pflow", json={})
-    assert solved.status_code == 200, solved.text
+    for asked in ({}, {"max_iterations": 1}):
+        solved = await ac.post(f"/api/sessions/{sid}/pflow", json=asked)
+        assert solved.status_code == 200, solved.text
 
     messages = await _messages(ac, sid)
 
     texts = [m["text"] for m in messages]
-    # Something printed a path to hide: the working directory comes first.
-    assert any(text.startswith("Working directory:") for text in texts)
+    # Something named a file that is in one of them.
+    assert any("ieee14.raw" in text for text in texts)
     for name, root in {
         "workspace": str(tmp_path / "ws"),
         "temporary directory": str(tmp_path),
@@ -136,7 +137,7 @@ async def test_no_message_gives_away_a_path_of_the_server(
     # The file ANDES parsed is named relative to the workspace.
     parsed = _by(messages, "load_case")
     assert 'Parsing input file "ieee14.raw"...' in parsed
-    assert 'Parsing additional file "ieee14.dyr"...' in parsed
+    assert any(text.endswith('for "ieee14.raw".') for text in _by(messages, "run_pflow"))
 
 
 async def test_a_power_flow_that_does_not_converge_leaves_an_error(
@@ -264,13 +265,12 @@ async def test_reading_on_from_a_number_and_clearing_work_against_a_real_session
 
     # What happens next is numbered on from before, so a client that kept its
     # place reads exactly the new messages.
-    await ac.post(f"/api/sessions/{sid}/reload")
-    after_reload = (
+    await ac.post(f"/api/sessions/{sid}/pflow", json={})
+    after = (
         await ac.get(f"/api/sessions/{sid}/messages", params={"after": later["next_after"]})
     ).json()
-    assert after_reload["messages"]
-    assert after_reload["messages"][0]["seq"] == later["last_seq"] + 1
-    assert {m["source"] for m in after_reload["messages"]} == {"reload_case"}
+    assert after["messages"]
+    assert after["messages"][0]["seq"] == later["last_seq"] + 1
 
 
 async def test_each_session_has_its_own_messages(

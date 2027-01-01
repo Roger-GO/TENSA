@@ -6,7 +6,7 @@ import contextlib
 import io
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tensa.core.case_files import Solution
@@ -172,6 +172,22 @@ def _start_at(ss: System, held: HeldCase, starts: Mapping[int, tuple[float, floa
         model.v0.v[at] = magnitudes[model.bus.v[at]]
 
 
+@contextlib.contextmanager
+def _saying_no_error(asked: bool) -> Iterator[None]:
+    """With ``asked``, without the errors of ANDES's power flow in the messages."""
+    logger = logging.getLogger("andes.routines.pflow")
+
+    def not_an_error(record: logging.LogRecord) -> bool:
+        return record.levelno < logging.ERROR
+
+    if asked:
+        logger.addFilter(not_an_error)
+    try:
+        yield
+    finally:
+        logger.removeFilter(not_an_error)
+
+
 def solve_case(
     make: Callable[[], System], held: HeldCase | None, options: Mapping[str, Any]
 ) -> tuple[System, PflowSettings]:
@@ -190,9 +206,13 @@ def solve_case(
     first = _lowest(ss)
     if first >= COLLAPSED_PU or settings.flat_start or held is None:
         return ss, settings
+    starts = starting_voltages(held.document, afresh=True)
+    if starts == starting_voltages(held.document):
+        return ss, settings
     again = make()
-    _start_at(again, held, starting_voltages(held.document, afresh=True))
-    with pflow_options_applied(again, **options) as settings:
+    _start_at(again, held, starts)
+    # ANDES has said once that it found nothing, and says it no second time.
+    with pflow_options_applied(again, **options) as settings, _saying_no_error(first < 0.0):
         solve_pflow(again, settings.method)
     if _lowest(again) <= first:
         return ss, settings
