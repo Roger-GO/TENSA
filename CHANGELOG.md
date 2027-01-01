@@ -4,6 +4,9 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- The DOI of 0.8.0 on Zenodo, 10.5281/zenodo.25881961, in `CITATION.cff` and on the Citing page.
+
 ## [0.8.0] - 2027-01-01
 
 ### Highlights

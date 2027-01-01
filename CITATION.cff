@@ -16,6 +16,9 @@ identifiers:
     value: "10.5281/zenodo.24451319"
     description: "Every version of TENSA. Resolves to the newest release."
   - type: doi
+    value: "10.5281/zenodo.25881961"
+    description: "TENSA 0.8.0."
+  - type: doi
     value: "10.5281/zenodo.24451320"
     description: "TENSA 0.7.0."
 license: GPL-3.0-or-later

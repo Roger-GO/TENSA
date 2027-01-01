@@ -22,7 +22,7 @@ As BibTeX, with `version` set to the one you ran (`tensa --version` prints it) a
 }
 ```
 
-TENSA's DOI is [10.5281/zenodo.24451319](https://doi.org/10.5281/zenodo.24451319). It covers every version and resolves to the newest release. Each release also has a DOI of its own on Zenodo. The DOI of version 0.7.0 is [10.5281/zenodo.24451320](https://doi.org/10.5281/zenodo.24451320).
+TENSA's DOI is [10.5281/zenodo.24451319](https://doi.org/10.5281/zenodo.24451319). It covers every version and resolves to the newest release. Each release also has a DOI of its own on Zenodo. The DOI of version 0.8.0 is [10.5281/zenodo.25881961](https://doi.org/10.5281/zenodo.25881961), and that of 0.7.0 is [10.5281/zenodo.24451320](https://doi.org/10.5281/zenodo.24451320).
 
 ## ANDES
 
