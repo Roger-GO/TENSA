@@ -10,6 +10,10 @@ What pandapower's own functions would answer otherwise:
 - It has no curve that mixes a quadratic unit with a piecewise one, and leaves the cost at the
   first point of a piecewise curve out. The first is refused, and the cost is worked out from
   the curves of the case at the dispatch.
+- Its solver sets out from multipliers of 1. Where a pu of power costs thousands of times that,
+  it can take ever shorter steps and stop, though the case has a dispatch. The same problem is
+  then given to it with every cost divided by one number, which moves no dispatch, and the
+  prices are multiplied back (``_scaled_costs``).
 """
 
 from __future__ import annotations
@@ -94,6 +98,43 @@ def _put_costs(built: BuiltNetwork) -> None:
                 cp1_eur_per_mw=c1,
                 cp0_eur=c0,
             )
+
+
+#: The marginal cost in $/h of a pu of the dearest unit, once the costs are scaled.
+_SCALED_TO = 100.0
+#: What the products of multipliers and slacks may come to then: a part of the cost as small as
+#: the solver's own 1e-6 is of costs that are not scaled.
+_SCALED_TOLERANCE = 1e-8
+
+
+def _dearest(net: Any) -> float:
+    """The largest marginal cost in $/MWh any unit has within its limits."""
+    found = [0.0]
+    for row in net.poly_cost.itertuples():
+        for end in ("min_p_mw", "max_p_mw"):
+            p = float(net[row.et].at[row.element, end])
+            found.append(abs(row.cp1_eur_per_mw + (2 * row.cp2_eur_per_mw2 * p if math.isfinite(p) else 0.0)))
+    found += [abs(slope) for points in net.pwl_cost.points for _low, _high, slope in points]
+    return max(found)
+
+
+@contextmanager
+def _scaled_costs(net: Any, by: float) -> Iterator[None]:
+    """Every cost of ``net`` times ``by`` for one solve, and its prices as of the costs given."""
+    poly, piecewise = net.poly_cost.copy(), net.pwl_cost.copy()
+    columns = [name for name in net.poly_cost if name.startswith("cp") or name.startswith("cq")]
+    net.poly_cost[columns] *= by
+    if len(piecewise):
+        net.pwl_cost["points"] = [
+            [[low, high, slope * by] for low, high, slope in points] for points in piecewise.points
+        ]
+    try:
+        yield
+        for name in ("lam_p", "lam_q"):
+            if name in net.res_bus:
+                net.res_bus[name] /= by
+    finally:
+        net["poly_cost"], net["pwl_cost"] = poly, piecewise
 
 
 class _ToEarth:
@@ -223,17 +264,28 @@ class OptimalPowerFlow:
 
     def solve(self, factor: float = 1.0) -> str | None:
         """Dispatch the units with every load times ``factor``; why not, when it cannot."""
+        net = self.built.net
+        net.load["scaling"] = factor
+        why = self._run()
+        dearest = _dearest(net) * float(net.sn_mva)
+        if why is not None and dearest > 0.0:
+            with _scaled_costs(net, _SCALED_TO / dearest):
+                why = self._run(PDIPM_COMPTOL=_SCALED_TOLERANCE)
+        return why
+
+    def _run(self, **settings: float) -> str | None:
         import pandapower as pp
         from pandapower.optimal_powerflow import OPFNotConverged
 
         net = self.built.net
-        net.load["scaling"] = factor
         try:
             if self.dc:
-                pp.rundcopp(net, numba=False)
+                pp.rundcopp(net, numba=False, **settings)
             else:
                 with _power_limits(self.built):
-                    pp.runopp(net, calculate_voltage_angles=True, numba=False, OPF_FLOW_LIM=0)
+                    pp.runopp(
+                        net, calculate_voltage_angles=True, numba=False, OPF_FLOW_LIM=0, **settings
+                    )
         except (OPFNotConverged, np.linalg.LinAlgError, RuntimeError) as exc:
             return str(exc)
         return None
