@@ -141,10 +141,27 @@ describe('the list', () => {
   it('groups the analyses and says which ones the case is ready for', async () => {
     renderPanel();
     await screen.findByTestId('analysis-option-contingency');
-    expect(screen.getByText('7 of 8 ready for this case')).toBeInTheDocument();
+    expect(screen.getByText('4 of 8 ready to run, 3 need settings')).toBeInTheDocument();
     const faults = screen.getByRole('group', { name: 'Faults' });
     expect(within(faults).getByRole('option')).toHaveTextContent('Needs 1 value');
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Power flow');
+  });
+
+  it('reads Ready only once the settings a run has to be given are filled in', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await pick('pflow_series');
+    const row = screen.getByTestId('analysis-option-pflow_series');
+    expect(row).toHaveTextContent('Needs 1 setting');
+    expect(row).not.toHaveTextContent('Ready');
+    expect(within(row).getByTitle('Still needs: Load at each step')).toBeInTheDocument();
+    expect(
+      screen.getByText('Still needs a value that fits: Load at each step.'),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Load at each step (required)'), '1 0.9');
+    expect(row).toHaveTextContent('Ready');
+    expect(screen.queryByText(/Still needs a value/)).toBeNull();
+    expect(screen.getByText('5 of 8 ready to run, 2 need settings')).toBeInTheDocument();
   });
 
   it('says once of a system with no bus what comes first', async () => {
@@ -525,13 +542,13 @@ describe('the options', () => {
     await pick('contingency');
     await user.click(runButton());
     expect(
-      screen.getByText('Not started. These fields need values that fit: From area, To area.'),
+      screen.getByText('Not started. Still needs a value that fits: From area, To area.'),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: /From area/ })).toHaveFocus());
     expect(useAnalysesStore.getState().shown).toBe('contingency');
     await user.keyboard('1');
     expect(
-      screen.getByText('Not started. This field needs a value that fits: To area.'),
+      screen.getByText('Not started. Still needs a value that fits: To area.'),
     ).toBeInTheDocument();
   });
 

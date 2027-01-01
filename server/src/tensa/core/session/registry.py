@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from tensa.core.errors import SessionBusyError, WorkerDiedError
 from tensa.core.jobs import JobRecord, JobStatus
-from tensa.core.messages import MessageLog
+from tensa.core.messages import NOTICE_LOGGER, MessageLog
 from tensa.core.session.base import _Session
 from tensa.core.session.buffers import RUN_BUFFER_RETENTION_SECONDS
 from tensa.core.session.errors import SweepInProgressError, WorkerError
@@ -97,16 +97,31 @@ def _current_inflight_job(sess: _Session) -> JobRecord | None:
 def _absorb_log(sess: _Session, message: object) -> None:
     """Move what ANDES logged, carried on a worker message as ``log`` (and
     ``log_dropped``), into the session's message log. Any message may carry it:
-    a result, an error, a streamed frame."""
+    a result, an error, a streamed frame.
+
+    Each is marked with the engine that said it. What the process of the case says of its own
+    outside a run is TENSA's."""
     if not isinstance(message, dict):
         return
     entries = message.get("log")
     dropped = message.get("log_dropped")
     if entries or dropped:
         sess.messages.extend(
-            entries if isinstance(entries, list) else [],
+            [
+                {"engine": _said_by(sess, entry), **entry}
+                for entry in (entries if isinstance(entries, list) else [])
+                if isinstance(entry, dict)
+            ],
             dropped if isinstance(dropped, int) else 0,
         )
+
+
+def _said_by(sess: _Session, entry: dict[str, Any]) -> str:
+    """The engine an entry of the log of ``sess`` is from, or empty for TENSA."""
+    of_the_run = str(entry.get("source", "")).startswith(("run_", "init_"))
+    if sess.owner_id is not None or of_the_run or entry.get("logger") != NOTICE_LOGGER:
+        return sess.engine
+    return ""
 
 
 def _answers_a_close(sess: _Session, message: object, seq: int) -> bool:

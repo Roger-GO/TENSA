@@ -22,6 +22,7 @@ function message(overrides: Partial<SessionMessage> & { seq: number }): SessionM
   return {
     time: 1_700_000_000,
     level: 'info',
+    engine: 'andes',
     logger: 'andes.routines.pflow',
     source: 'run_pflow',
     text: 'a message',
@@ -83,6 +84,8 @@ describe('the filter', () => {
     expect(matchesWords(m, filterWords('time domain'))).toBe(true);
     expect(matchesWords(m, filterWords('run_tds'))).toBe(true);
     expect(matchesWords(m, filterWords('timer'))).toBe(true);
+    expect(matchesWords({ ...m, engine: 'veragrid' }, filterWords('veragrid'))).toBe(true);
+    expect(matchesWords(m, filterWords('veragrid'))).toBe(false);
   });
 
   it('keeps everything when nothing is typed', () => {
@@ -122,8 +125,8 @@ describe('messagesToText', () => {
       message({ seq: 2, time: at, level: 'warning', source: '', text: 'between commands' }),
     ]);
     expect(text.split('\n')).toEqual([
-      '14:03:02  ERROR  Power flow  Power flow failed after 3 iterations',
-      '14:03:02  WARNING  between commands',
+      '14:03:02  ERROR  ANDES  Power flow  Power flow failed after 3 iterations',
+      '14:03:02  WARNING  ANDES  between commands',
     ]);
   });
 
@@ -132,7 +135,7 @@ describe('messagesToText', () => {
     const text = messagesToText([
       message({ seq: 1, time: at, level: 'warning', text: 'limits\n| Idx |\n| 3 |', repeat: 4 }),
     ]);
-    expect(text).toBe('14:03:02  WARNING  Power flow  limits\n| Idx |\n| 3 | (x4)');
+    expect(text).toBe('14:03:02  WARNING  ANDES  Power flow  limits\n| Idx |\n| 3 | (x4)');
   });
 
   it('is empty for no messages', () => {

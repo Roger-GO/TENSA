@@ -1905,9 +1905,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read what ANDES said while the session's commands ran.
-         * @description The messages ANDES logged for this session, oldest first, at most
-         *     ``limit`` of them. Warnings and errors are what to look for after a run that
+         * Read what the engines and TENSA said while the session's commands ran.
+         * @description What the engines and TENSA said in this session, oldest first, at most
+         *     ``limit`` of them: why a run failed or ended early, what an engine left out of
+         *     the case, and what ANDES logs as it works. Warnings and errors are what to look for after a run that
          *     gave an odd result; ``info`` adds how each run went (iteration counts, the
          *     events a time-domain run applied). A read costs the worker nothing and does
          *     not wait for a command in progress.
@@ -2405,7 +2406,7 @@ export interface components {
             study: boolean;
             /**
              * Ready
-             * @description Whether the loaded case meets every requirement.
+             * @description Whether the loaded case meets every requirement. The options that are ``required`` are still to be given with the run.
              */
             ready: boolean;
             /**
@@ -9272,8 +9273,8 @@ export interface components {
         };
         /**
          * SessionMessageSchema
-         * @description One message in a session's log: something ANDES reported while the
-         *     session's worker ran a command.
+         * @description One message in a session's log: something an engine or TENSA reported while
+         *     a command ran.
          */
         SessionMessageSchema: {
             /**
@@ -9283,23 +9284,28 @@ export interface components {
             seq: number;
             /**
              * Time
-             * @description Unix time, in seconds, at which ANDES logged the message.
+             * @description Unix time, in seconds, at which it was said.
              */
             time: number;
             /**
              * Level
-             * @description ``info`` for what ANDES reports about a run's progress, ``warning`` for something that may make a result wrong (a device whose initialisation failed, a limit that was not adjusted), ``error`` for what stopped the command.
+             * @description ``info`` for how a run went and what was assumed for it, ``warning`` for something that may make a result wrong (a device whose initialisation failed, a limit that was not adjusted), ``error`` for what stopped the command.
              * @enum {string}
              */
             level: "info" | "warning" | "error";
             /**
+             * Engine
+             * @description The engine that said it, or null for what TENSA says itself.
+             */
+            engine?: string | null;
+            /**
              * Logger
-             * @description Name of the logger that said it: an ANDES module (``andes.routines.pflow``), or ``tensa.notice`` for what the server worked out itself because ANDES does not log it (a generator switched from PV to PQ, a load turned into an impedance).
+             * @description Name of the logger that said it: an ANDES module (``andes.routines.pflow``), or ``tensa.notice`` for what TENSA says: why a run of an engine failed or ended early, what was left out or assumed, a generator switched from PV to PQ.
              */
             logger: string;
             /**
              * Source
-             * @description The command the worker was running: ``load_case``, ``run_pflow``, ``run_tds``, ``run_eig``, ... Empty for a message logged between commands.
+             * @description The command the worker was running: ``load_case``, ``run_pflow``, ``run_tds``, ``run_eig``, ..., or the analysis an engine was asked for (``uc``). Empty for a message logged between commands.
              */
             source: string;
             /**
@@ -9309,7 +9315,7 @@ export interface components {
             text: string;
             /**
              * Repeat
-             * @description How many times in a row ANDES logged this exact message, which is kept once (a solver that warns on every step). The count can grow after the message was read: it is then numbered again.
+             * @description How many times in a row this exact message was said, which is kept once (a solver that warns on every step). The count can grow after the message was read: it is then numbered again.
              */
             repeat: number;
         };

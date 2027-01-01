@@ -53,6 +53,7 @@ function message(overrides: Partial<SessionMessage> & { seq: number }): SessionM
   return {
     time: new Date(2026, 9, 5, 14, 3, 2).getTime() / 1000,
     level: 'info',
+    engine: 'andes',
     logger: 'andes.routines.pflow',
     source: 'run_pflow',
     text: `message ${overrides.seq}`,
@@ -137,13 +138,23 @@ describe('<MessagesPanel /> the list', () => {
     const [warning, error] = rows() as [HTMLElement, HTMLElement];
     expect(warning).toHaveTextContent('14:03:02');
     expect(warning).toHaveTextContent('Warning');
-    expect(within(warning).getByTestId('message-source')).toHaveTextContent('Time domain');
+    expect(within(warning).getByTestId('message-source')).toHaveTextContent('ANDES, Time domain');
     expect(within(warning).getByTestId('message-source')).toHaveAttribute(
       'title',
-      'andes.core.discrete',
+      'ANDES, Time domain (andes.core.discrete)',
     );
     expect(error).toHaveTextContent('Error');
-    expect(within(error).getByTestId('message-source')).toHaveTextContent('Power flow');
+    expect(within(error).getByTestId('message-source')).toHaveTextContent('ANDES, Power flow');
+  });
+
+  it('names the engine that said a message, and TENSA for its own', () => {
+    fill([
+      message({ seq: 1, level: 'error', engine: 'veragrid', text: 'no answer' }),
+      message({ seq: 2, level: 'warning', engine: null, text: 'left out' }),
+    ]);
+    render(<MessagesPanel />);
+    const said = screen.getAllByTestId('message-source').map((cell) => cell.textContent);
+    expect(said).toEqual(['VeraGrid, Power flow', 'TENSA, Power flow']);
   });
 
   it('keeps the lines of a table, in a monospace block that wraps', () => {
@@ -173,7 +184,7 @@ describe('<MessagesPanel /> the list', () => {
   it('is a log region that does not announce every message that arrives', () => {
     fill(SAMPLE);
     render(<MessagesPanel />);
-    const list = screen.getByRole('log', { name: 'Messages from ANDES' });
+    const list = screen.getByRole('log', { name: 'Messages of the session' });
     expect(list).toHaveAttribute('aria-live', 'off');
   });
 
@@ -336,9 +347,9 @@ describe('<MessagesPanel /> copy and clear', () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     const text = writeText.mock.calls[0]![0] as string;
     expect(text).toContain(
-      'WARNING  Time domain  PV.qlim: adjusted limit <lower>\n| Idx | Input |',
+      'WARNING  ANDES  Time domain  PV.qlim: adjusted limit <lower>\n| Idx | Input |',
     );
-    expect(text).toContain('ERROR  Power flow  Power flow failed after 25 iterations');
+    expect(text).toContain('ERROR  ANDES  Power flow  Power flow failed after 25 iterations');
     // Only what is on show: the information messages are hidden.
     expect(text).not.toContain('Converged');
     expect(toastMock.success).toHaveBeenCalledWith('Copied 2 messages.');
@@ -405,9 +416,10 @@ describe('<MessagesPanel /> when there is nothing to list', () => {
     expect(api.pullMessages).not.toHaveBeenCalled();
   });
 
-  it('says ANDES has not said anything yet', () => {
+  it('says what will be there, of whichever engine', () => {
     render(<MessagesPanel />);
-    expect(screen.getByText('ANDES has not said anything yet')).toBeInTheDocument();
+    expect(screen.getByText('No messages yet')).toBeInTheDocument();
+    expect(screen.queryByText(/ANDES/)).toBeNull();
   });
 
   it('says there are no warnings or errors when only information was logged, and offers it', async () => {

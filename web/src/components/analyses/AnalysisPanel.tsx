@@ -18,6 +18,7 @@ import { AnalysisList } from './AnalysisList';
 import { AnalysisSetup } from './AnalysisSetup';
 import { analysesWithSetups } from './routineSetups';
 import { canRun } from './options';
+import { useSettingsInTheWay } from './useSettingsInTheWay';
 
 export function AnalysisPanel() {
   const selection = useCaseStore((s) => s.selection);
@@ -38,6 +39,7 @@ export function AnalysisPanel() {
   const setListed = useAnalysesStore((s) => s.setListed);
   const answered = list.data?.analyses ?? null;
   useEffect(() => setListed(answered), [answered, setListed]);
+  const settings = useSettingsInTheWay(answered);
 
   if (selection === null) {
     return (
@@ -59,6 +61,11 @@ export function AnalysisPanel() {
   const analyses = listed.length > 0 ? listed : analysesWithSetups(engineList);
   const analysis = analyses.find((entry) => entry.routine === picked) ?? null;
   const pick = (routine: AnalysisRoutine) => selectRoutine(routine);
+  const able = listed.filter(canRun);
+  const unset = able.filter((entry) => settings.has(entry.routine)).length;
+  const readyText =
+    `${able.length - unset} of ${listed.length} ready to run` +
+    (unset === 0 ? '' : `, ${unset} ${unset === 1 ? 'needs' : 'need'} settings`);
 
   return (
     <div data-testid="analysis-panel" className="flex h-full min-h-0 flex-col">
@@ -69,7 +76,7 @@ export function AnalysisPanel() {
             {listed.length > 0 && noBus
               ? 'Add a bus first: every analysis needs one.'
               : listed.length > 0
-                ? `${listed.filter(canRun).length} of ${listed.length} ready for this case`
+                ? readyText
                 : waiting
                   ? 'Checking what the case is ready for…'
                   : 'Some of the analyses'}
@@ -102,6 +109,7 @@ export function AnalysisPanel() {
             picked={picked}
             onPick={pick}
             noBus={noBus}
+            settings={settings}
             className="min-h-0"
           />
         ) : null}

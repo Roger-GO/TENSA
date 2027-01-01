@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 
 from tensa.api.app import make_app
+from tensa.core.messages import MessageLog
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.engines.ops import engines_with_op
 
@@ -62,6 +63,7 @@ def _seed_session(client: httpx.AsyncClient, session_id: str, engine: str) -> No
             self.engine = engine_name
             self.closed = False
             self.ran: dict[str, str] = {}
+            self.messages = MessageLog()
 
     manager._sessions[session_id] = _Record(session_id, engine)  # type: ignore[assignment]
 

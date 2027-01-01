@@ -1,5 +1,5 @@
 /**
- * Read what ANDES says while it works, in the Messages tab.
+ * Read what the engines say while they work, in the Messages tab.
  *
  *   load IEEE 14 -> run a power flow that holds generators at their Q limits ->
  *   the tab carries a warning count -> the warning names the generators ->
@@ -84,7 +84,7 @@ test('a power flow that holds generators at a limit leaves a warning to read', a
   await expect(warning).toHaveAttribute('data-level', 'warning');
   await expect(warning).toContainText('switched from PV to PQ');
   await expect(warning).toContainText(/PV \d+ at qmax/);
-  await expect(warning.getByTestId('message-source')).toHaveText('Power flow');
+  await expect(warning.getByTestId('message-source')).toHaveText('ANDES, Power flow');
 
   // ---- the information messages are one toggle away -------------------------
   // Only the warning shows at first; ANDES's own account of the run is hidden.
@@ -103,7 +103,7 @@ test('a power flow that holds generators at a limit leaves a warning to read', a
   await expect(page.getByTestId('message-row')).toHaveCount(1);
   await expect(page.getByTestId('message-row')).toContainText('Parsing input file');
   await expect(page.getByTestId('message-row').getByTestId('message-source')).toHaveText(
-    'Load case',
+    'ANDES, Load case',
   );
   await page.getByTestId('messages-filter-clear').click();
 
@@ -135,7 +135,7 @@ test('the events of a time-domain run are listed once it has run', async ({ page
   await page.getByTestId('messages-level-info').click();
   const trip = page.getByTestId('message-row').filter({ hasText: /status changed to 0 at t=2/ });
   await expect(trip).toHaveCount(1, { timeout: 30_000 });
-  await expect(trip.getByTestId('message-source')).toHaveText('Time domain');
+  await expect(trip.getByTestId('message-source')).toHaveText('ANDES, Time domain');
   await expect(
     page.getByTestId('message-row').filter({ hasText: /Simulation to t=[\d.]+ sec completed/ }),
   ).toHaveCount(1);

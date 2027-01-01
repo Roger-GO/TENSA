@@ -9,10 +9,11 @@ engine package; the engines run in their own worker processes.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
@@ -25,10 +26,11 @@ from tensa.api.routes.results_doc import _eig_result, _key_book, _pflow_result
 from tensa.api.schemas.keys import KeyEntrySchema
 from tensa.api.schemas.tds import TdsTraces, TdsTraceSeries
 from tensa.core.errors import ElementValidationError, EngineUnavailableError
+from tensa.core.messages import MessageLevel
 from tensa.core.pflow_options import MAX_ITERATIONS_MAX
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.core.session.calculate import by_the_ids_of_the_case, refuse_left_out, refuse_unfit
-from tensa.core.session.side import SideSessionsFullError
+from tensa.core.session.side import SideSession, SideSessionsFullError
 from tensa.core.stream import decode_batch
 from tensa.engines import routine_unavailable
 from tensa.engines.analyses import analysis
@@ -761,6 +763,30 @@ def notes_of_a_run(notes: Iterable[str], unused: Iterable[str] = ()) -> list[str
     return [note for note in dict.fromkeys(notes) if note not in left_out]
 
 
+@contextlib.asynccontextmanager
+async def _telling(manager: SessionManager, owner_id: str, side: SideSession) -> AsyncIterator[None]:
+    """What the engine logs meanwhile goes to the messages of the session."""
+    with manager.telling(owner_id, side):
+        yield
+
+
+def said_of_a_run(outcome: EngineAnalysisOutcome) -> list[tuple[MessageLevel, str]]:
+    """What the messages of the session say of an outcome: why it failed, what of its models may
+    change the numbers, and the rest of its notes."""
+    said: list[tuple[MessageLevel, str]] = []
+    if outcome.problem is not None:
+        said.append(("error", str(outcome.problem.get("detail") or "The run failed.")))
+    document = outcome.document
+    early = outcome.out_of_step is not None or (
+        document is not None and document.status != "completed"
+    )
+    for place, note in enumerate(outcome.notes):
+        # The first note of a run that ended early says so.
+        warns = (early and place == 0) or note in outcome.model_notes
+        said.append(("warning" if warns else "info", note))
+    return said
+
+
 async def run_on_engine(
     manager: SessionManager,
     owner_id: str,
@@ -797,7 +823,7 @@ async def run_on_engine(
             leave_out=leave_out or not uses_models,
         )
         side = await manager.side_session(owner_id, engine)
-        async with side.lock:
+        async with side.lock, _telling(manager, owner_id, side):
             starting = await manager.get_ready(side)
             await manager.forget_stop(side.session_id)
             # What the last run left is gone, so nothing of it can be read or started from.
@@ -858,4 +884,5 @@ __all__ = [
     "operation_args",
     "operation_for",
     "run_on_engine",
+    "said_of_a_run",
 ]

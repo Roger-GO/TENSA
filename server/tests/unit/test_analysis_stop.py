@@ -25,6 +25,12 @@ class _Manager:
     def session_job_registry(self, _home: str) -> Any:
         return SimpleNamespace(get_job=lambda _job: self.record, update_progress=lambda *_: None)
 
+    def last_message(self, _home: str) -> int:
+        return 0
+
+    def say(self, *_: Any) -> None:
+        pass
+
     def broadcast_job_event(self, *_: Any) -> None:
         pass
 
@@ -46,6 +52,7 @@ async def _stopped(monkeypatch: pytest.MonkeyPatch, routine: str, polite: set[st
         return False
 
     monkeypatch.setattr(analyses, "run_on_engine", run)
+    monkeypatch.setattr(analyses, "said_of_a_run", lambda _outcome: [])
     monkeypatch.setattr(analyses, "STOP_GRACE_SECONDS", 0.6)
     body = SimpleNamespace(engines=["andes", "sienna", "veragrid"], routine=routine)
     going = SimpleNamespace(done={})

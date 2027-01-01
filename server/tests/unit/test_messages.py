@@ -698,3 +698,22 @@ def test_a_repeat_after_a_clear_starts_a_message() -> None:
     log.clear()
     log.extend([_entry("x")])
     assert [(m.seq, m.repeat) for m in log.page().messages] == [(2, 1)]
+
+
+def test_the_same_text_from_two_engines_is_two_messages() -> None:
+    log = MessageLog()
+    for engine in ("andes", "veragrid", "veragrid"):
+        log.extend([{"time": 1.0, "logger": "andes", "source": "run_pflow", "level": "error", "engine": engine, "text": "no answer"}])
+
+    assert [(m.engine, m.repeat) for m in log.page().messages] == [("andes", 1), ("veragrid", 2)]
+
+
+def test_what_was_said_since_a_message_is_by_engine_and_text() -> None:
+    log = MessageLog()
+    assert log.last() == 0
+    log.extend([{"time": 1.0, "logger": "andes", "source": "run_pflow", "level": "info", "engine": "andes", "text": "before"}])
+    before = log.last()
+    log.extend([{"time": 1.0, "logger": "andes", "source": "run_pflow", "level": "error", "engine": "andes", "text": "after"}])
+
+    assert log.last() == before + 1
+    assert log.said_since(before) == {("andes", "after")}

@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from tensa.api._run_as_job import _run_as_job
-from tensa.api.analysis_runs import EngineAnalysisOutcome, finite_json, run_on_engine
+from tensa.api.analysis_runs import EngineAnalysisOutcome, finite_json, run_on_engine, said_of_a_run
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.routes.compare import _pair_out, _row_out, _series_out
 from tensa.api.schemas import (
@@ -731,7 +731,10 @@ async def _run_engines(
     """
 
     async def one(engine: str) -> EngineAnalysisOutcome:
+        before = manager.last_message(owner_id)
         outcome = await run_on_engine(manager, owner_id, engine, body, exchange)
+        with contextlib.suppress(SessionExpiredError):  # closed meanwhile, with its messages
+            manager.say(owner_id, engine, body.routine, said_of_a_run(outcome), before)
         going.done[engine] = outcome
         registry = manager.session_job_registry(owner_id)
         registry.update_progress(job_id, len(going.done) / len(body.engines))

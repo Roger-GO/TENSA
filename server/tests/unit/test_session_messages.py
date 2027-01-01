@@ -244,7 +244,9 @@ def test_the_route_lists_what_the_session_holds(client: tuple[TestClient, _Sessi
         (3, "error", "run_pflow", "bad"),
     ]
     first = body["messages"][0]
-    assert set(first) == {"seq", "time", "level", "logger", "source", "text", "repeat"}
+    assert set(first) == {
+        "seq", "time", "level", "engine", "logger", "source", "text", "repeat"
+    }
     assert first["time"] == 1700000000.5
     assert first["logger"] == "andes.routines.pflow"
     assert (body["first_seq"], body["last_seq"], body["next_after"], body["dropped"]) == (

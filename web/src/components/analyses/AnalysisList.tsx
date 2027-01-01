@@ -16,6 +16,7 @@ export function AnalysisList({
   picked,
   onPick,
   noBus = false,
+  settings,
   className,
 }: {
   analyses: readonly AnalysisReadiness[];
@@ -23,6 +24,8 @@ export function AnalysisList({
   onPick: (routine: AnalysisRoutine) => void;
   /** Whether the system has no bus yet, which is said over the list and not in every row. */
   noBus?: boolean;
+  /** The names of the settings in the way of each that has one. */
+  settings: ReadonlyMap<AnalysisRoutine, readonly string[]>;
   className?: string;
 }) {
   const id = useId();
@@ -119,6 +122,7 @@ export function AnalysisList({
             </div>
             {rows.map((analysis) => {
               const can = canRun(analysis);
+              const unset = can ? settings.get(analysis.routine) : undefined;
               return (
                 <div
                   key={analysis.routine}
@@ -139,6 +143,7 @@ export function AnalysisList({
                 >
                   <span className="text-foreground min-w-0">{analysis.label}</span>
                   <span
+                    title={unset === undefined ? undefined : `Still needs: ${unset.join(', ')}`}
                     className={cn(
                       'text-right text-[11px]',
                       can || !analysis.engines.some((entry) => entry.available)
@@ -146,7 +151,7 @@ export function AnalysisList({
                         : 'text-danger',
                     )}
                   >
-                    {noBus && !analysis.ready ? '' : readinessText(analysis)}
+                    {noBus && !analysis.ready ? '' : readinessText(analysis, unset?.length)}
                   </span>
                 </div>
               );

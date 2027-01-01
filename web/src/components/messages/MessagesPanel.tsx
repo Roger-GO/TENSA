@@ -1,17 +1,16 @@
 /**
  * MessagesPanel.
  *
- * Bottom-drawer "Messages" tab: what ANDES said while the session's commands ran.
- * A power flow that stopped short of its limit, a device whose initialisation
- * failed, a limit ANDES did not adjust, a fault applied at t = 2 s: ANDES logs
- * them all, and until this tab nothing showed them. Each message carries its
- * level (error, warning or information), the command that was running and the
- * time; a table ANDES logged keeps its lines.
+ * Bottom-drawer "Messages" tab: the log of the session, where every engine and
+ * TENSA itself say why a run failed or ended early, what was left out of the case
+ * or assumed for it, and how a run went. Each message carries its level (error,
+ * warning or information), who said it, the command that was running and the
+ * time; a table an engine logged keeps its lines.
  *
  * Warnings and errors show at first. The information messages are how each run
  * went (iteration counts, the case file read), and a button on each level's count
  * adds them. A filter box narrows the list to the messages that hold every word
- * typed (in the text, the command or the ANDES module). Copy puts the messages on
+ * typed (in the text, the engine, the command or the module). Copy puts the messages on
  * show on the clipboard as text; Clear empties the server's log as well as the
  * tab. The list stays at the newest message while it is scrolled to the end and
  * leaves the reader's place alone otherwise.
@@ -38,6 +37,7 @@ import {
   formatMessageTime,
   messagesToText,
   sourceLabel,
+  speakerLabel,
   unheldQLimitCount,
   unheldQLimitText,
   visibleMessages,
@@ -65,10 +65,10 @@ const LEVEL_TOGGLE_LABEL: Record<MessageLevel, string> = {
 
 /** What a level holds, for its toggle's tooltip, where a first-time reader looks for it. */
 const LEVEL_TOGGLE_ABOUT: Record<MessageLevel, string> = {
-  error: 'what ANDES could not do',
+  error: 'what failed, and why',
   warning:
-    'what ANDES warns about, and after a power flow the generators held at a Q limit and the loads treated as constant impedance',
-  info: 'how each run went: iteration counts, the case file read, events such as a line trip',
+    'what may change a result: a run that ended early, a model left out, a generator held at a Q limit, a load treated as a constant impedance',
+  info: 'how each run went and what was assumed for it: iteration counts, the case file read, events such as a line trip',
 };
 
 const LEVEL_PILL: Record<MessageLevel, string> = {
@@ -94,7 +94,7 @@ function messageCount(n: number): string {
 }
 
 function MessageRow({ message }: { message: SessionMessage }) {
-  const source = sourceLabel(message.source);
+  const source = [speakerLabel(message), sourceLabel(message.source)].filter(Boolean).join(', ');
   return (
     <div
       data-testid="message-row"
@@ -102,7 +102,7 @@ function MessageRow({ message }: { message: SessionMessage }) {
       data-seq={message.seq}
       className={cn(
         'border-border grid grid-cols-[4.25rem_4.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 border-b px-2 py-1',
-        'sm:grid-cols-[4.25rem_4.5rem_7rem_minmax(0,1fr)]',
+        'sm:grid-cols-[4.25rem_4.5rem_11rem_minmax(0,1fr)]',
         LEVEL_ROW[message.level],
       )}
     >
@@ -124,7 +124,7 @@ function MessageRow({ message }: { message: SessionMessage }) {
       </span>
       <span
         className="text-muted-foreground hidden truncate sm:block"
-        title={message.logger}
+        title={`${source} (${message.logger})`}
         data-testid="message-source"
       >
         {source}
@@ -135,7 +135,7 @@ function MessageRow({ message }: { message: SessionMessage }) {
           <span
             className="text-muted-foreground ml-1.5 font-sans text-[10px]"
             data-testid="message-repeat"
-            title={`ANDES said this ${message.repeat} times in a row`}
+            title={`Said ${message.repeat} times in a row`}
           >
             ×{message.repeat}
           </span>
@@ -299,7 +299,7 @@ export function MessagesPanel() {
         <EmptyState
           icon={<InboxIcon className="size-8" />}
           title="No session yet"
-          description="What ANDES says while it loads and runs a case shows up here."
+          description="Why a run failed, and what an engine left out or assumed, shows up here."
           emptyStateKey="messages-no-session"
           className="py-2"
         />
@@ -309,8 +309,8 @@ export function MessagesPanel() {
       return (
         <EmptyState
           icon={<InboxIcon className="size-8" />}
-          title="ANDES has not said anything yet"
-          description="Load a case or run something: its warnings and errors appear here."
+          title="No messages yet"
+          description="If an engine fails, stops early, or leaves something out of the case, it says so here. The results are under their own tabs."
           emptyStateKey="messages-none"
           className="py-2"
         />
@@ -320,7 +320,7 @@ export function MessagesPanel() {
       return (
         <EmptyState
           title="No message matches the filter"
-          description="Every word typed has to be in the message, the command or the ANDES module."
+          description="Every word typed has to be in the message, or in the engine or the command it came from."
           emptyStateKey="messages-no-match"
           className="py-2"
         />
@@ -448,7 +448,7 @@ export function MessagesPanel() {
           onScroll={onScroll}
           role="log"
           aria-live="off"
-          aria-label="Messages from ANDES"
+          aria-label="Messages of the session"
           data-testid="messages-list"
           className="min-h-0 flex-1 overflow-auto font-mono text-xs"
         >

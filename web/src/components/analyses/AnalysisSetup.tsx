@@ -40,6 +40,7 @@ import {
   choiceProblems,
   needLabel,
   readOptions,
+  settingsInTheWay,
   asFilled,
   withTypical,
   type OptionDrafts,
@@ -216,13 +217,7 @@ function GenericSetup({
   const tolerances = compares ? readTolerances(form.tolerances) : { values: {}, errors: {} };
   // The fields that stop the run, by the names they have in the form.
   const wrong = [
-    ...options.filter(({ name }) => name in read.errors).map(({ label }) => label),
-    ...own.flatMap(({ engine, options: fields }) => {
-      const errors = readOwn.find((entry) => entry.engine === engine)?.errors ?? {};
-      return fields
-        .filter(({ name }) => name in errors)
-        .map(({ label }) => `${label} (${engineLabel(engine)})`);
-    }),
+    ...settingsInTheWay(analysis, form, engines, engineLabel),
     ...TOLERANCE_FIELDS.filter(({ name }) => name in tolerances.errors).map(
       ({ label }) => `the tolerance ${midSentence(label)}`,
     ),
@@ -445,11 +440,9 @@ function GenericSetup({
             {held}
           </p>
         ) : null}
-        {!running && tried && wrong.length > 0 ? (
+        {!running && held === null && wrong.length > 0 ? (
           <p role="status" className="text-muted-foreground text-xs">
-            Not started.{' '}
-            {wrong.length === 1 ? 'This field needs a value' : 'These fields need values'} that{' '}
-            {wrong.length === 1 ? 'fits' : 'fit'}: {wrong.join(', ')}.
+            {tried ? 'Not started. ' : ''}Still needs a value that fits: {wrong.join(', ')}.
           </p>
         ) : (
           <RunStatus routine={routine} />

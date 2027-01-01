@@ -58,6 +58,8 @@ def session_id(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 
 def test_the_listing_says_what_the_case_allows(session_id: str) -> None:
     listed = {row["routine"]: row for row in mcp_server.list_analyses(session_id)}
+    assert listed["pflow"]["options_to_give"] == []
+    assert listed["pflow_series"]["options_to_give"] == ["load_profile"]
     assert listed["pflow"]["ready"] and set(listed["pflow"]["engines"]) >= {
         "andes", "pandapower", "veragrid",
     }

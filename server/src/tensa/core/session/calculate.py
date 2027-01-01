@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import math
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,7 +26,7 @@ from tensa.core.errors import (
     SessionBusyError,
     SetupFailedError,
 )
-from tensa.core.messages import MessageLog
+from tensa.core.messages import NOTICE_LOGGER, MessageLevel, MessageLog
 from tensa.core.session.base import _Session
 from tensa.core.session.errors import SessionExpiredError, SweepInProgressError, WorkerError
 from tensa.core.session.registry import _current_inflight_job
@@ -135,6 +135,29 @@ class CalculateMixin(SideMixin):
     # ---- one run -----
 
     async def _run_on(
+        self,
+        sess: _Session,
+        engine: str,
+        op: str,
+        args: dict[str, Any],
+        run: Runner,
+        leave_out: bool,
+        *,
+        wait: bool,
+    ) -> Any:
+        before = sess.messages.last()
+        try:
+            payload = await self._run_there(sess, engine, op, args, run, leave_out, wait=wait)
+        except WorkerError as exc:
+            if op not in READS:
+                _say(sess, engine, op, [("error", str(exc))], before)
+            raise
+        if op == "run_pflow" and engine != "andes" and not payload.get("converged", True):
+            # ANDES logs that itself.
+            _say(sess, engine, op, [("error", "The power flow did not converge.")], before)
+        return payload
+
+    async def _run_there(
         self,
         sess: _Session,
         engine: str,
@@ -332,6 +355,26 @@ class CalculateMixin(SideMixin):
         found = {"engine": engine, "case": case, "volts": volts, "output": output}
         await self.invoke(sess.session_id, "keep_solution", found, within_run=True)
 
+    def telling(self, owner_id: str, side: SideSession) -> Any:
+        """Have what the engine of ``side`` says go to the messages of the session ``owner_id``."""
+        return self._telling(self._require_session(owner_id), side)
+
+    def last_message(self, owner_id: str) -> int:
+        """The number of the newest message of a session, for ``say``."""
+        return self._require_session(owner_id).messages.last()
+
+    def say(
+        self,
+        owner_id: str,
+        engine: str,
+        source: str,
+        said: Iterable[tuple[MessageLevel, str]],
+        since: int,
+    ) -> None:
+        """Put what came of a run of ``engine`` in the messages of a session, without what the
+        engine has said itself since the message numbered ``since``."""
+        _say(self._require_session(owner_id), engine, source, said, since)
+
     @contextlib.contextmanager
     def _telling(self, sess: _Session, side: SideSession) -> Any:
         """Have what the engine says go to the messages of the session."""
@@ -401,6 +444,30 @@ def refuse_left_out(side: SideSession) -> None:
     _refuse(side.engine, side.left_out)
 
 
+def _say(
+    sess: _Session,
+    engine: str,
+    source: str,
+    said: Iterable[tuple[MessageLevel, str]],
+    since: int,
+) -> None:
+    there = sess.messages.said_since(since)
+    sess.messages.extend(
+        [
+            {
+                "level": level,
+                "time": time.time(),
+                "logger": NOTICE_LOGGER,
+                "engine": engine,
+                "source": source,
+                "text": text,
+            }
+            for level, text in said
+            if (engine, text) not in there
+        ]
+    )
+
+
 def _say_left_out(
     sess: _Session,
     engine: str,
@@ -420,8 +487,8 @@ def _say_left_out(
     case = CaseDocument.model_validate(document) if document else None
     units = [] if case is None else units_left_without(case, lacking)
     text = " ".join([said_of(engine, lacking), "The run is without them.", *said_of_units(units)])
-    said = {"level": "warning", "time": time.time(), "logger": "tensa.notice", "source": op, "text": text}
-    sess.messages.extend([said])
+    said = {"level": "warning", "time": time.time(), "logger": NOTICE_LOGGER, "source": op, "text": text}
+    sess.messages.extend([{**said, "engine": engine}])
 
 
 def _refuse(engine: str, lacking: list[dict[str, str]]) -> None:

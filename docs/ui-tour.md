@@ -165,7 +165,7 @@ An analysis is chosen, set up and run in the **Analysis** tab of the right sideb
 
 ### The list
 
-TENSA has 48 analyses, listed in groups: **Power flow**, **Dynamics**, **Operation**, **Faults**, **Data**, **Voltage stability**, **Security**, **Planning** and **Power quality**. When a case opens, TENSA looks at what it holds and says beside each analysis whether it can run: **Ready**, what it still needs (**Needs costs**, **Needs ratings**), or **Not available** when no engine here can run it. The line above the list counts the ready ones, such as `28 of 48 ready for this case` for the IEEE 14 case that comes with TENSA.
+TENSA has 48 analyses, listed in groups: **Power flow**, **Dynamics**, **Operation**, **Faults**, **Data**, **Voltage stability**, **Security**, **Planning** and **Power quality**. When a case opens, TENSA looks at what it holds and says beside each analysis whether it can run: **Ready** when pressing Run would run it, **Needs 2 settings** when the case has all it takes and some settings of the analysis are still empty, what the case itself lacks (**Needs costs**, **Needs ratings**), or **Not available** when no engine here can run it. Point at a row that needs settings to see their names; they are also beside the Run button once the analysis is picked. The row changes to **Ready** as they are filled in. The line above the list counts both, such as `17 of 48 ready to run, 11 need settings`.
 
 Type in **Search analyses** to narrow the list; the arrow keys move through it and `Enter` picks. **Hide list** folds it away to leave the height to the setup. [Analyses](reference/analyses.md) describes every one of them, with the engines that run it and its options.
 
@@ -194,7 +194,7 @@ The **Results** bar has a tab for each kind of answer:
 - **Analyses** has the answers of every analysis run on chosen engines, described below.
 - **Violations** lists every limit a power flow breaks (voltage, line loading, generator reactive power), with a count on the tab.
 - **Activity** lists the jobs of this page load, in flight or finished, with a cancel button for a running one and a retry for a failed one.
-- **Messages** lists what the engine said while it loaded the case and ran: a device that failed to initialise, a power flow that stopped at its iteration limit, a fault applied at a given time. A count on the tab shows when there is something to read.
+- **Messages** is the log of the session. Results say what was calculated; this tab says what happened on the way, whichever engine ran: why a run failed or stopped early, what an engine left out of the case or assumed for it, a fault applied at a given time. Each line names the engine, or TENSA for what it says itself. Warnings and errors show at first, and **Info** adds how each run went. A count on the tab shows when there is something to read.
 
 `Ctrl+Shift+M` (or **Expand plot**) opens the **results view**, which hides the diagram and the sidebars and gives these tabs the whole window. **Show diagram** brings them back.
 

@@ -66,7 +66,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `load_case` | Loads a case file by its path in the workspace, with optional additional files such as a `.dyr` |
 | `start_blank_system` | Starts an empty system, to build a case element by element |
 | `reload_case` | Goes back to the case as its file has it, or with `keep_edits` to the case as it stands without its disturbances |
-| `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, and the engines that run it |
+| `list_analyses` | Lists every analysis with whether the open case has the data for it, what is missing, the options a run has to be given, and the engines that run it |
 | `describe_analysis` | Gives the options of one analysis, those only one engine takes, and its result tables |
 | `analysis_needs` | Names each value an analysis waits for: the element, the field, its unit, what it is for, and a suggestion with its source where there is one. It also says what is assumed where the case says nothing |
 | `fill_values` | Puts those values in the case, on any number of elements at once, all of them or none, as one edit |
@@ -88,7 +88,7 @@ On Windows the command is the `tensa.exe` in the environment's `Scripts` folder,
 | `list_tds_controllers` | Lists the controllers a run takes and the devices they can command |
 | `get_response_metrics` | Runs a simulation and describes how each named variable responds: peak, nadir, settling time, overshoot, damping |
 | `get_operating_point` | Reads bus voltages and angles, line flows, generator outputs and load consumption |
-| `get_messages` | Reads what ANDES said while the commands ran: warnings and errors by default |
+| `get_messages` | Reads what every engine said while the commands ran: warnings and errors by default |
 | `run_eig` | Runs the small-signal eigenvalue analysis. ANDES solves the power flow first if there is none; Sienna needs `run_pflow` before it |
 | `get_keys` | Lists the key of every element (`bus:7`, `gen:1-1`), which names it the same way in every engine |
 | `describe_element` | Lists the models that can be added by group, or the fields of one: what each is, its unit, its default, whether it is required and what a reference names |

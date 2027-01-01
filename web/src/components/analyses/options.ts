@@ -305,9 +305,51 @@ export function canRun(analysis: AnalysisReadiness): boolean {
   return analysis.ready && analysis.engines.some((entry) => entry.available);
 }
 
-/** Whether an analysis can run now, in a few words. */
-export function readinessText(analysis: AnalysisReadiness): string {
+/** What was typed for an analysis, as far as its settings go. */
+export interface TypedSettings {
+  options: OptionDrafts;
+  engineOptions: Readonly<Record<string, OptionDrafts>>;
+}
+
+/**
+ * The settings that stop a run on `engines`, by the names they have in the form: one that has
+ * to be given and is empty, and one with a value that does not fit. The list of the analyses and
+ * the form both ask here, so one that reads Ready runs when Run is pressed.
+ */
+export function settingsInTheWay(
+  analysis: AnalysisReadiness,
+  typed: TypedSettings,
+  engines: readonly string[],
+  engineName: (engine: string) => string,
+): string[] {
+  const chosen = analysis.engines.filter((entry) => engines.includes(entry.engine));
+  const shared = asFilled(analysis.options, typed.options);
+  const wrong = {
+    ...readOptions(shared, typed.options).errors,
+    ...choiceProblems(analysis.options, typed.options, chosen, engineName),
+  };
+  return [
+    ...shared.filter(({ name }) => name in wrong).map(({ label }) => label),
+    ...chosen.flatMap(({ engine, options }) => {
+      const drafts = typed.engineOptions[engine] ?? {};
+      const own = asFilled(options, drafts);
+      const errors = readOptions(own, drafts).errors;
+      return own
+        .filter(({ name }) => name in errors)
+        .map(({ label }) => `${label} (${engineName(engine)})`);
+    }),
+  ];
+}
+
+/**
+ * Whether an analysis can run now, in a few words. `settings` is how many of its settings are
+ * still in the way (`settingsInTheWay`).
+ */
+export function readinessText(analysis: AnalysisReadiness, settings = 0): string {
   if (!analysis.engines.some((entry) => entry.available)) return 'Not available';
+  if (analysis.ready && settings > 0) {
+    return `Needs ${settings} ${settings === 1 ? 'setting' : 'settings'}`;
+  }
   if (analysis.ready) return 'Ready';
   const values = analysis.missing.reduce((sum, entry) => sum + entry.values, 0);
   if (values > 0) return `Needs ${values} ${values === 1 ? 'value' : 'values'}`;

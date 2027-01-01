@@ -1209,7 +1209,8 @@ def list_analyses(session_id: str, ready_only: bool = False) -> Any:
     can be compared). values_to_fill is how many values make one that is not ready so:
     analysis_needs names them and fill_values puts them in the case. some_wait is what only
     some of its engines or options need, with the engines or the option before each.
-    describe_analysis gives one's options and result tables.
+    options_to_give names the options run_analysis has to be given for it, for which there is
+    no default. describe_analysis gives one's options and result tables.
     """
     entries = _api("GET", f"/sessions/{session_id}/analyses")["analyses"]
     return [
@@ -1218,6 +1219,11 @@ def list_analyses(session_id: str, ready_only: bool = False) -> Any:
             "missing": [item["detail"] for item in entry["missing"]],
             "values_to_fill": sum(item["values"] for item in entry["missing"]),
             "some_wait": [_said_of_some(item) for item in entry["conditional"]],
+            "options_to_give": [
+                option["name"]
+                for option in entry["options"]
+                if option["required"] and option.get("default") is None
+            ],
             "engines": [item["engine"] for item in entry["engines"] if item["available"]],
             "unavailable": {
                 item["engine"]: item["reason"] for item in entry["engines"] if not item["available"]

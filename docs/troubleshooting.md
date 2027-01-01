@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with what the program tells you. The terminal where `tensa serve` runs prints the address it serves, the workspace it uses, and every warning and error the server raises. In the UI, the **Messages** tab lists what ANDES logged while it loaded the case and ran, and a run that fails says why in a banner or a toast. `tensa --version` prints the TENSA and ANDES versions, which a bug report needs. [Seeing what the server did](#seeing-what-the-server-did) says how to get more out of the server.
+Start with what the program tells you. The terminal where `tensa serve` runs prints the address it serves, the workspace it uses, and every warning and error the server raises. In the UI, the **Messages** tab lists what every engine said while a case was loaded or an analysis ran, and a run that fails says why in a banner or a toast. `tensa --version` prints the TENSA and ANDES versions, which a bug report needs. [Seeing what the server did](#seeing-what-the-server-did) says how to get more out of the server.
 
 The first sections are for every operating system. Sections for [Linux](#linux), [macOS](#macos) and [Windows](#windows) follow.
 

@@ -130,6 +130,10 @@ METHODS: dict[str, str] = {
     "_ask_case": "calculate",
     "_keep_solution": "calculate",
     "_telling": "calculate",
+    "_run_there": "calculate",
+    "telling": "calculate",
+    "last_message": "calculate",
+    "say": "calculate",
 }
 
 

@@ -4,6 +4,7 @@ gave the answer."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -71,6 +72,9 @@ def _outcome(document: Any, case: CaseDocument, name: str, monkeypatch: pytest.M
         async def forget_stop(self, *_: Any) -> None: ...
 
         async def hand_over(self, *_: Any) -> None: ...
+
+        def telling(self, *_: Any) -> Any:
+            return contextlib.nullcontext()
 
     async def answered(*_: Any) -> Any:
         return analysis_runs._Answered(document, [])

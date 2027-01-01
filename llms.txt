@@ -335,10 +335,11 @@ Elements:        GET /topology/schema ("models": every model ANDES can hold but 
                  the loads and shunts of a bus added up; what it leaves out is logged in GET /sessions/{id}/messages))
 Jobs:            GET /sessions/{id}/jobs[?kind=&status=] · GET/DELETE /sessions/{id}/jobs/{job_id}
                  (statuses: pending running done failed cancelled)
-Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /sessions/{id}/messages  (what ANDES logged while a command ran:
-                 {"messages":[{"seq","time","level","logger","source","text","repeat"}],"first_seq","last_seq","next_after","dropped"};
-                 level is info, warning or error, source the command (load_case, run_pflow, run_tds, ...); level=warning returns warnings and
-                 errors only; logger tensa.notice marks what the server worked out itself, a generator held at a Q limit or a load turned into an impedance, which ANDES does not log;
+Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /sessions/{id}/messages  (what every engine and TENSA said while a command ran:
+                 {"messages":[{"seq","time","level","engine","logger","source","text","repeat"}],"first_seq","last_seq","next_after","dropped"};
+                 level is info, warning or error, source the command (load_case, run_pflow, run_tds, ...) or the analysis, engine who said it (null for TENSA); level=warning returns warnings and
+                 errors only; an engine that fails leaves its problem as an error, and its notes as warnings (a model left out, a run that ended early) or info;
+                 logger tensa.notice marks what the server worked out itself, a generator held at a Q limit or a load turned into an impedance;
                  a message that repeats the newest one is kept once, its repeat count growing; it is then numbered again, so reading on by after returns it with the larger count;
                  paths of the server are not in the text (the workspace is written relative to itself, the home directory as ~, any other absolute path as <path>);
                  pass next_after back as after to read on; a read does not wait for a run in progress)
@@ -527,7 +528,7 @@ response and needs no Arrow decoding.
 - TDS batch endpoint is synchronous with a 300 s server-side cap; for long runs use the WS stream.
 - After any run, GET /operating-point reflects the final state (TDS end point, not the initial PF).
 - A run that converged can still carry warnings (a device whose initialisation failed, a limit ANDES did not adjust). After an odd
-  result, GET /sessions/{id}/messages?level=warning shows what ANDES said about it.
+  result, GET /sessions/{id}/messages?level=warning shows what the engines said about it.
 - Snapshots restore by replay (reload the case, re-add the recorded disturbances, setup, PF). The
   ANDES solver-state blob is opt-in on both ends: "include_dill": true on POST .../snapshot writes it
   and "use_dill_optimization": true on POST .../snapshot/restore tries it first.

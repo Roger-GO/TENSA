@@ -191,7 +191,10 @@ class AnalysisListEntry(BaseModel):
     group: str = Field(description="The group the run controls show it under.")
     description: str = Field(description="What the analysis calculates.")
     study: bool = Field(description="Whether it runs through run_routine.")
-    ready: bool = Field(description="Whether the loaded case meets every requirement.")
+    ready: bool = Field(
+        description="Whether the loaded case meets every requirement. The options that are "
+        "``required`` are still to be given with the run."
+    )
     missing: list[AnalysisMissing] = Field(description="Unmet requirements; empty when ready.")
     conditional: list[AnalysisMissing] = Field(
         description="What only some of its engines or some of its options wait for. It does not "
