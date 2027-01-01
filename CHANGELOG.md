@@ -33,6 +33,7 @@ All notable changes to TENSA are documented here. The format follows [Keep a Cha
 - A fault study of VeraGrid says how it has the loads, and a run that fails says what failed and what to try.
 - The `.veragrid` export has the costs, the ramps, the minimum times, the angle limits of lines, the rated windings, the batteries, the steps of switched shunts and the load profiles of the case. It says what it fills in and what it leaves out.
 - A session no longer crashes when a system with another sparsity pattern is solved after a first one (KVXOPT's KLU kept the pattern of the first).
+- `pip install "tensa[sienna]"` installs `h5py`, which reads the load profiles of a system Sienna saved. Without VeraGrid beside it, which brings `h5py` too, a case opened from such a file had no load profiles.
 
 ## [0.7.0] - 2026-11-22
 

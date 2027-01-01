@@ -1382,10 +1382,10 @@ def _load_profiles(path: Path, owners: Mapping[str, str], say: Callable[[str], N
     uuid of each series, and what they are is in an SQLite database that one dataset holds.
     """
     try:
-        import h5py  # type: ignore[import-untyped]
+        import h5py
         import numpy
     except ImportError:
-        say("the time series are left out, because h5py is not installed")
+        say('the time series are left out, because h5py is not installed (pip install "tensa[sienna]")')
         return []
     import sqlite3
 

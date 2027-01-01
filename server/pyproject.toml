@@ -91,8 +91,11 @@ desktop = [
 # "=<version>" of its juliapkg.json), and the worker starts it offline on the
 # PythonCall the shipped Manifest holds (engines/sienna/envs/dyn); the two move
 # together, by hand.
+# h5py reads the time series PowerSystems keeps in an HDF5 file beside a system it saved
+# (engines/sienna/read.py); without it the load profiles of such a case are left out.
 sienna = [
     "juliacall==0.9.37",
+    "h5py>=3.12",
 ]
 # The pandapower analysis engine; 3.5 is the verified API and 4 is the next major.
 pandapower = ["pandapower>=3.5,<4"]
@@ -229,7 +232,8 @@ follow_imports = "skip"
 # unresolved under the default CI type-check. ``juliacall`` (the Sienna engine's
 # embedded Julia, imported only inside ``engines/sienna/bridge.py``) ships no stubs
 # and is not installed by ``[dev]`` either, so one override covers it whether it is
-# installed or not.
+# installed or not. ``h5py`` (the same extra, imported only to read a time series file)
+# is the same.
 module = [
     "andes",
     "andes.*",
@@ -244,6 +248,8 @@ module = [
     "webview.*",
     "juliacall",
     "juliacall.*",
+    "h5py",
+    "h5py.*",
 ]
 ignore_missing_imports = true
 
