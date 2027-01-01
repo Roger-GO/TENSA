@@ -37,6 +37,7 @@ from tensa.core.wrapper.results import (
     TdsInitResult,
 )
 from tensa.engines.andes.loads import let_events_reach_zip
+from tensa.engines.andes.raised_limits import notes_on_limits, watch_limits
 from tensa.engines.andes.without_models import give_their_power, notes_on_units
 
 if TYPE_CHECKING:
@@ -382,6 +383,7 @@ class TdsMixin(WrapperBase):
         keep_voltages_sound(ss)
         self._andes_ran_last = True
         judge_machines_in_step(ss)
+        watch_limits(ss)
         try:
             ss.TDS.run()
         except Exception as exc:  # noqa: BLE001
@@ -403,7 +405,11 @@ class TdsMixin(WrapperBase):
             integrator=integrator,
             aborted=stopped,
             message=fell_out(ss) or moving,
-            notes=[*notes_on_units(ss), *notes_on_loads(ss, self.held.document)],
+            notes=[
+                *notes_on_limits(ss, self.held),
+                *notes_on_units(ss),
+                *notes_on_loads(ss, self.held.document),
+            ],
         )
 
 

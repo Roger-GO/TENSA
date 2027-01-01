@@ -38,6 +38,7 @@ from tensa.core.wrapper.at_rest import not_at_rest, reactive_outputs
 from tensa.core.wrapper.base import WrapperBase, _sanitize_message, set_up
 from tensa.core.wrapper.load_model import check_load_model, notes_on_loads, set_load_model
 from tensa.core.wrapper.pflow import solve_case
+from tensa.engines.andes.raised_limits import notes_on_limits, watch_limits
 from tensa.engines.andes.references import device_position
 from tensa.engines.andes.stand_ins import STAND_INS
 from tensa.engines.andes.without_models import give_their_power, notes_on_units
@@ -84,6 +85,7 @@ class EigMixin(WrapperBase):
         try:
             # The analysis would start the models itself and take the step at 0 s, and leave
             # nothing of the check to read.
+            watch_limits(ss)
             ss.TDS.init()
             moving = not_at_rest(ss, self.held, gives)
             ss.TDS.itm_step()
@@ -128,6 +130,7 @@ class EigMixin(WrapperBase):
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
             notes=[
                 *([moving] if moving else []),
+                *notes_on_limits(ss, self.held),
                 *notes_on_units(ss),
                 *notes_on_loads(ss, self.held.document),
             ],

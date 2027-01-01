@@ -61,7 +61,7 @@ def _parts(expression: Any) -> list[Any]:
     return [part for part in parts if part is not None and not isinstance(part, str)]
 
 
-def _nodes(expression: Any) -> Iterator[Any]:
+def nodes_of(expression: Any) -> Iterator[Any]:
     """An expression and every one inside it, once each however often it is used, with the parts
     of one before the one itself."""
     seen: set[int] = set()
@@ -103,7 +103,7 @@ def _with_shared_parts(compiler: type) -> type:
 
     class Compiler(compiler):  # type: ignore[misc]
         def compile(self, expression: Any) -> Any:
-            nodes = list(_nodes(expression))
+            nodes = list(nodes_of(expression))
             leaves = {node.uid: self.render(node) for node in nodes if isinstance(node, Var)}
             uses = Counter(id(part) for node in nodes for part in _parts(node))
             named: dict[int, str] = {}
@@ -140,7 +140,7 @@ def stops_of(state: Any, slope: Any) -> tuple[Any, Any, Any] | None:
         return None
     steps = [
         node.arg
-        for node in _nodes(slope.right)
+        for node in nodes_of(slope.right)
         if getattr(node, "op", None) == "heaviside"
     ]
     gaps = [
@@ -317,4 +317,4 @@ def prepared(solver: Any, events: Iterable[float] = ()) -> Any:
     return solver
 
 
-__all__ = ["prepared", "shared_parts", "stops_of"]
+__all__ = ["nodes_of", "prepared", "shared_parts", "stops_of"]

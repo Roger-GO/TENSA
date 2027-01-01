@@ -147,6 +147,7 @@ Size: S is a day or less, M a few days, L a week or more.
 | E139 | An exciter at its usual values was refused by VeraGrid, because its default was a text in the list of kinds. | Dynamics in VeraGrid | Done: the default of a number is a number. |
 | E140 | Two engines can give short-circuit currents 20 % apart, since one follows IEC 60909 and one puts the fault on the power flow. The page says it in the notes under the table. | Short circuit, protection | Said in one line above the comparison. Still to do: offer the same method in both where an engine has it. |
 | E141 | A required choice that has one sensible answer is left empty: the faulted bus of a protection run, the buses to keep, the first element out. | Protection, equivalent, cascade | Done for the choices of an analysis: the element selected on the diagram is offered. |
+| E142 | A limit that is lower than what the power flow needs gave different answers in different engines and no word of why. | Time domain, eigenvalues | Done: the answer names the model, its start and its limit, and what the engine did. Next: show it on the value in the Properties panel, with a button that puts the limit where the model starts. | M |
 
 ## Faster
 
@@ -175,3 +176,5 @@ Size: S is a day or less, M a few days, L a week or more.
 | D4 | Sienna has one row for two circuits between the same buses in its PTDF and LODF. | Network matrices | Split the row by the susceptance of each circuit. | S |
 | D5 | An IEEEST on anything but the rotor speed runs in ANDES and is refused in Sienna, whose stabiliser does not start from it or measures something else. | Dynamics | Report it to PowerSimulationsDynamics. | S |
 | D6 | ANDES by itself stops when some faults clear, and after others leaves a bus at zero volts and reports the run as solved. On IEEE 39 a fault of three cycles at bus 19 is enough. | Time domain | Done in TENSA: every step is checked and solved again. Report it to ANDES with the two cases of `test_faults_that_clear.py`. | S |
+| D7 | Sienna checks the wrong quantity of a SEXS for its ceiling, and hands the machine a field beyond it, so a run that starts there says nothing of it. | Time domain | Report it to PowerSimulationsDynamics; until then, have TENSA compare the start with the limit. | S |
+| D8 | The first optimal power flow of Sienna in a session takes 50 to 130 s and its two-stage day 50 to 90 s; the eigenvalues of 140 buses take VeraGrid 290 s. | Speed | Keep one warm worker for Sienna; ask VeraGrid for a sparse linearisation. | L |

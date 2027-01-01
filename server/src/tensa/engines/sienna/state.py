@@ -59,6 +59,7 @@ from tensa.engines.sienna.matrix_io import matrix_notes, outage_factors, read_ma
 from tensa.engines.sienna.operations import check_case, running_case
 from tensa.engines.sienna.session_case import SiennaCase, log_notes
 from tensa.engines.sienna.sim import SimResult, check_load_profile, sim_result
+from tensa.engines.sienna.starts import notes_on_start, start_refused
 from tensa.engines.sienna.uc import UcResult, check_uc_overrides, check_uc_request, uc_result
 from tensa.engines.starting import COLLAPSED_PU, started_again, starting_voltages
 from tensa.engines.voltage_limits import opf_voltage_limits
@@ -430,7 +431,7 @@ class SiennaState(SiennaCase):
         except SiennaError as exc:
             stage = getattr(exc, "stage", "eig")
             raise EigComputationError(
-                f"eigenvalue analysis failed at {stage}: {exc}"
+                f"eigenvalue analysis failed at {stage}: {start_refused(exc)}"
             ) from exc
 
         # State names: the unit key of the machine the state belongs to, then
@@ -473,6 +474,7 @@ class SiennaState(SiennaCase):
         log_notes(answer.get("notes", []))
         self.eig_notes = [
             SIENNA_EIG_NOTE,
+            *notes_on_start(answer.get("notes", [])),
             *self._beyond_limits(),
             *self._load_notes(load_model, loads),
             *(str(text) for text in answer.get("changed") or []),
@@ -1038,6 +1040,8 @@ class SiennaState(SiennaCase):
                 on_step=hook,
                 **ext_kw,
             )
+        except SiennaError as exc:
+            raise start_refused(exc) from exc
         finally:
             # As the ANDES runs do (worker.py): an abort sent while nothing ran
             # stops this run at once, and is spent by it, so it never reaches
@@ -1107,6 +1111,7 @@ class SiennaState(SiennaCase):
                 ]
                 variables.append({"name": build_name("angle_rel", key), "values": values})
         notes.append(_ROTOR_REL_NOTE)
+        notes.extend(notes_on_start(answer.get("notes", [])))
         notes.extend(self._beyond_limits())
         notes.extend(self._load_notes(load_model, answer.get("loads") or {}))
         notes.extend(str(text) for text in answer.get("changed") or [])

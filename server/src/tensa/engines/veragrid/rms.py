@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import metadata
@@ -32,6 +32,7 @@ from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms_loads import attach_loads, attach_powers
 from tensa.engines.veragrid.rms_solver import prepared, shared_parts
 from tensa.engines.veragrid.rotor import rotor_of
+from tensa.engines.veragrid.start import notes_on_start
 from tensa.engines.veragrid.static import case_angles, give_units_their_share, newton_options
 from tensa.engines.zero_sequence import named
 
@@ -164,13 +165,13 @@ def _drop_apart(grid: Any, keys: KeyMap) -> list[str]:
 
 
 @contextmanager
-def _modes_as_they_are() -> Iterator[None]:
+def _modes_as_they_are(say: Callable[[Any], None]) -> Iterator[None]:
     """Have VeraGrid's generalized eigenvalue problem solved without the shift it adds.
 
     VeraGrid adds 1e-7 to the whole diagonal of a problem with a derivative of an algebraic
     variable in it. That moves every mode, and the one of the angle reference, which is zero,
     comes out at some 1e-6 to 1e-4 and is then taken for one that grows. Its own answer is kept
-    where the problem has no solution without the shift.
+    where the problem has no solution without the shift. ``say`` is handed the problem first.
     """
     from VeraGridEngine.Simulations.SmallSignalStabilityRms import small_signal_driver as driver
 
@@ -179,6 +180,7 @@ def _modes_as_they_are() -> Iterator[None]:
     def dense(problem: Any, x: Any, dx: Any, verbose: int = 0) -> Any:
         from scipy import linalg, sparse  # type: ignore[import-untyped]
 
+        say(problem)
         answer = own(problem, x, dx, verbose)
         if problem.get_diff_var_number() == 0:
             return answer
@@ -241,8 +243,12 @@ def run_eig(
     notes += attach_rms(grid, keys, document, load_model)
     pf_results = _solved_power_flow(grid, keys, document)
     driver: Any = None
+
+    def say(problem: Any) -> None:
+        notes.extend(notes_on_start(problem, keys, document))
+
     try:
-        with shared_parts(), _modes_as_they_are():
+        with shared_parts(), _modes_as_they_are(say):
             driver = SmallSignalStabilityRmsDriver(
                 grid,
                 rms_options=RmsOptions(),
@@ -936,6 +942,7 @@ def run_tds(
                 super()._build_back_euler_solver(*args, **kwargs),
                 [float(event.time) for event in grid.rms_events],
             )
+            notes.extend(notes_on_start(solver.problem, keys, document))
             kept.append(_SolverThatKeeps(solver))
             return kept[-1]
 
