@@ -182,7 +182,9 @@ async function checkResults(page: Page): Promise<void> {
   // One engine alone runs from its own form.
   if (solvers.length < 2) {
     await page.getByTestId('run-pflow-button').click();
-    await expect(page.getByTestId('pflow-success-toast')).toBeVisible({ timeout: 60_000 });
+    await expect(
+      page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
+    ).toBeVisible({ timeout: 60_000 });
   }
   const answers = solvers.length < 2 ? {} : await runOn(page, 'pflow', solvers);
   for (const [engine, tables] of Object.entries(answers)) {

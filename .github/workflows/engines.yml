@@ -2,8 +2,9 @@ name: engines
 
 # The pandapower and VeraGrid engines are extras that the jobs of server.yml do
 # not install, so their tests skip there. This workflow installs both and runs
-# every test that names one of them. The tests that also need Julia are marked
-# `sienna` and run in sienna.yml.
+# every test that names one of them, and the comparisons with outside values in
+# tests/published, which run on every engine they find and name few of them. The
+# tests that also need Julia run in sienna.yml.
 
 on:
   push:
@@ -64,7 +65,7 @@ jobs:
       - name: Tests that name pandapower or VeraGrid
         working-directory: server
         run: |
-          mapfile -t files < <(grep -rlE "pandapower|veragrid" tests --include="test_*.py" | sort | awk "NR % 4 == ${{ matrix.part }} % 4")
+          mapfile -t files < <({ grep -rlE "pandapower|veragrid" tests --include="test_*.py"; ls tests/published/test_*.py; } | sort -u | awk "NR % 4 == ${{ matrix.part }} % 4")
           echo "${#files[@]} files"
           python -m pytest -m "not acceptance and not sienna" -rs --durations=15 \
             --junitxml="$RUNNER_TEMP/junit-engines.xml" "${files[@]}" | tee "$RUNNER_TEMP/engines.log"

@@ -794,6 +794,21 @@ def test_the_engines_workflow_installs_both_engines_and_runs_every_part_of_their
     assert '-m "not acceptance and not sienna"' in run
     # The step pipes into tee, which needs pipefail to show a failure.
     assert job["defaults"]["run"]["shell"] == "bash"
+    # The comparisons with outside values name few engines, so no search finds them all.
+    assert "ls tests/published/test_*.py; } | sort -u" in run
+
+
+def test_the_comparisons_with_outside_values_run_on_every_engine_in_one_job() -> None:
+    """A test of ``tests/published`` runs on the engines it finds and skips with none, so only a
+    job that has all of them, and lets nothing skip, shows that each one was held to its values.
+    The files carry no ``sienna`` mark: the part's own ``-m`` comes after the step's and wins."""
+    job = _sienna_workflow()["jobs"]["sienna"]
+    (part,) = [p for p in job["strategy"]["matrix"]["include"] if p["part"] == "published"]
+    assert part["tests"] == 'tests/published -m "not acceptance"'
+    run = _run_text(job)
+    assert '"./server[dev,sienna,pandapower,veragrid]"' in run
+    assert "pytest -m sienna ${{ matrix.tests }}" in run
+    assert "server/tests/published/**" in _triggers(_sienna_workflow())["push"]["paths"]
 
 
 def test_the_sienna_job_passes_pytest_no_option_of_a_plugin_the_dev_extra_lacks() -> None:
