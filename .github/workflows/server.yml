@@ -139,8 +139,8 @@ jobs:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
     needs: web-dist
     runs-on: ${{ matrix.os }}
-    # The Linux leg with coverage took 35 minutes before the tests of the neutral case joined it.
-    timeout-minutes: 75
+    # The Linux leg with coverage takes 40 to 70 minutes, depending on the runner.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
