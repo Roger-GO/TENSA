@@ -56,3 +56,17 @@ def test_a_key_the_file_has_outgrown_is_passed_over(tmp_path: Path) -> None:
     assert "gen:10-WIND1" not in keys
     assert "load:10-GONE" not in keys
     assert any(key.startswith("gen:90-") for key in keys)
+
+
+@pytest.mark.parametrize("form", ["xlsx", "json"])
+def test_every_device_has_its_key_again_and_what_it_refers_to(form: str, tmp_path: Path) -> None:
+    wrapper = Wrapper(workspace=tmp_path)
+    wrapper.load_document(whole_system(0))
+    wrapper.add_element("BusFreq", {"idx": "meter", "bus": 10})
+    before = {device.key: (device.kind, device.refs) for device in wrapper.held.document.devices}
+    assert "busfreq:meter" in before, "a key no numbering of its bus would give"
+    wrapper.save_case(form, str(tmp_path / f"case.{form}"))
+    read = read_case_file(tmp_path / f"case.{form}").held.document
+    again = {device.key: (device.kind, device.refs) for device in read.devices}
+    assert {key: told for key, told in again.items() if key in before} == again
+    assert again["busfreq:meter"] == before["busfreq:meter"]

@@ -247,10 +247,11 @@ def case_of_system(
 
     identity = _identity_of(case_path)
     saved = case_path is not None and case_path.suffix.lower() in (".xlsx", ".json")
+    of_devices: dict[tuple[str, str], str] = {}
     if case_path is not None and saved:
         book = book or KeyBook()
-        take_the_keys_of(ss, case_path, book)
-    book = assign_andes_keys(ss, identity, book)
+        of_devices = take_the_keys_of(ss, case_path, book)
+    book = assign_andes_keys(ss, identity, book, of_devices)
     loaded = LoadedSystem(
         ss=ss,
         snapshot=snapshot_of(

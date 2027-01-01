@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from tensa.core.own_sheets import PREFIX, read_sheet, write_sheet
 from tensa.core.pflow_options import fixed_q
 from tensa.engines.andes.bases import numbers_of_andes
-from tensa.engines.andes.keys import is_transformer_row
+from tensa.engines.andes.keys import is_transformer_row, keyed_as_a_device
 from tensa.engines.andes.loads import VoltageLoads, voltage_loads
 from tensa.engines.keys import KeyEntry, named
 from tensa.engines.language.differences import SECTIONS, Difference, differences, same
@@ -38,7 +38,7 @@ from tensa.engines.left_out import BOOKKEEPING
 #: The sheet, or the key of a JSON file, with the units that hold no voltage. ANDES skips it.
 SHEET = f"{PREFIX}FixedQ"
 
-#: The same with the key of each element of the network, by the model and the idx that has it.
+#: The same with the key of each element but the buses and the events, by the model and the idx that has it.
 KEYS_SHEET = f"{PREFIX}Keys"
 
 #: The same with the values of the case that ANDES's own sheets read back as another.
@@ -71,15 +71,21 @@ def _solved(document: CaseDocument, handles: Mapping[str, Handle]) -> Any | None
     return beside._require_loaded() if beside.run_pflow(tolerance=1e-10).converged else None
 
 
-def take_the_keys_of(ss: Any, path: Path, book: KeyBook) -> None:
+def take_the_keys_of(ss: Any, path: Path, book: KeyBook) -> dict[tuple[str, str], str]:
     """Give the elements of ``ss``, which was read from ``path``, the keys the file has for them.
+    Answers the keys of its devices, by model and idx, for ``assign_andes_keys``, which knows
+    the unit each works for.
 
     A row that no longer tells what it did is passed over: ANDES may have written the file
     since, with an element deleted, or moved to another bus than its key names.
     """
+    devices: dict[tuple[str, str], str] = {}
     for row in read_sheet(path, KEYS_SHEET):
         name, key = str(row.get("model")), str(row.get("key"))
-        if name not in _KEYED or (model := ss.models.get(name)) is None:
+        if name not in _KEYED:
+            devices[name, str(row.get("idx"))] = key
+            continue
+        if (model := ss.models.get(name)) is None:
             continue
         at = {str(idx): place for place, idx in enumerate(model.idx.v)}.get(str(row.get("idx")))
         if at is None or book.entry_of(key) is not None:
@@ -90,6 +96,7 @@ def take_the_keys_of(ss: Any, path: Path, book: KeyBook) -> None:
             if name == "Line" and is_transformer_row(ss, at):
                 bucket = "transformer"
             book.assign(KeyEntry(key, bucket, name, model.idx.v[at], "file"))
+    return devices
 
 
 def with_units_that_hold_nothing(
@@ -197,7 +204,9 @@ def write_andes_file(
         [
             {"model": name, "idx": idx, "key": key}
             for key, (name, idx) in handles.items()
-            if name in _KEYED and idx in ss.models[name].idx.v
+            if (name in _KEYED or keyed_as_a_device(name))
+            and name in ss.models
+            and idx in ss.models[name].idx.v
         ],
     )
     return notes

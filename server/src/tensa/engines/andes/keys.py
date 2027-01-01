@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
@@ -650,6 +650,40 @@ def _unit_of_device(
     return None
 
 
+def keyed_as_a_device(model_name: str) -> bool:
+    """Whether step 6 keys the elements of a model: every one but the network's and the events."""
+    return model_name not in _EXCLUDED_MODELS
+
+
+def _take_kept(
+    ss: Any, book: KeyBook, bus_numbers: dict[str, int], kept: Mapping[tuple[str, str], str]
+) -> None:
+    """Give the devices the keys a file has for them, by model and idx.
+
+    A key that no longer tells where its device is (the unit it works for, or its bus) is
+    passed over: something may have written the file since.
+    """
+    index = _model_index(ss)
+    for (model_name, idx), key in kept.items():
+        position = dict(index.get(idx, [])).get(model_name)
+        if position is None or not keyed_as_a_device(model_name) or book.entry_of(key) is not None:
+            continue
+        model = getattr(ss, model_name)
+        unit = _unit_of_device(ss, model_name, position, index)
+        unit_key = book.key_of(*unit) if unit is not None else None
+        own = _values(model, "idx")[position]
+        if unit_key is not None:
+            if key.startswith(f"{unit_key}/"):
+                book.assign(KeyEntry(key, "dynamic", model_name, own, "file"))
+            continue
+        bus_values = _values(model, "bus")
+        bus = bus_numbers.get(str(bus_values[position])) if position < len(bus_values) else None
+        if key == other_key(model_name, idx) or (
+            bus is not None and key.startswith(f"{model_name.lower()}:{bus}-")
+        ):
+            book.assign(KeyEntry(key, "other", model_name, own, "file"))
+
+
 def _assign_dynamic_and_other(
     ss: Any, book: KeyBook, bus_numbers: dict[str, int]
 ) -> None:
@@ -727,14 +761,18 @@ def _assign_dynamic_and_other(
 
 
 def assign_andes_keys(
-    ss: Any, identity: CaseIdentity | None, book: KeyBook | None = None
+    ss: Any,
+    identity: CaseIdentity | None,
+    book: KeyBook | None = None,
+    kept: Mapping[tuple[str, str], str] | None = None,
 ) -> KeyBook:
     """Assign a key to every element of the ANDES ``System`` ``ss``.
 
     ``identity`` is what ``tensa.engines.identity.read_identity`` gave for the
     file the system was loaded from, or ``None``. When ``book`` is given,
     elements that already have a key keep it and only new ones are assigned,
-    and a problem the book already notes is not noted a second time.
+    and a problem the book already notes is not noted a second time. ``kept`` has the keys
+    the file has for its devices, by model and idx.
     """
     if book is None:
         book = KeyBook()
@@ -743,6 +781,7 @@ def assign_andes_keys(
     _assign_lines(ss, identity, book, bus_numbers, added_buses)
     _assign_generators(ss, book, bus_numbers)
     _assign_devices_on_buses(ss, identity, book, bus_numbers)
+    _take_kept(ss, book, bus_numbers, kept or {})
     _assign_dynamic_and_other(ss, book, bus_numbers)
     seen = set(book.problems[:noted])
     fresh: list[str] = []
