@@ -1,6 +1,6 @@
 /**
- * Tests for ``<EigSweepPanel />``: the parameter sweep form of the EIG
- * sub-mode (pickers fed from the topology and the alterable-params hook, the
+ * Tests for the parameter sweep: its form in the setup of the eigenvalue
+ * analysis (pickers fed from the topology and the alterable-params hook, the
  * linear value list, the cap and inline validation), the root locus plot, its
  * legend and the per-value table of a result, and the error surfaces.
  */
@@ -10,8 +10,14 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { EigSweepPanel, sweepValues, valueOpacity } from '@/components/analyze/EigSweepPanel';
+import {
+  EigSweepResults,
+  EigSweepSetup,
+  sweepValues,
+  valueOpacity,
+} from '@/components/analyze/EigSweepPanel';
 import { queryKeys } from '@/api/queries';
+import { chooseEngines, engineEntry } from '../../helpers/engines';
 import { useAnalyzeStore } from '@/store/analyze';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
@@ -20,8 +26,19 @@ import { useSweepStore } from '@/store/sweep';
 import { useJobsStore } from '@/store/jobs';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { EigSweepResponse, PflowResult, TopologySummary } from '@/api/types';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 const SESSION_ID = parseSessionId('sess-1');
+
+/** The form and the results, which the app shows in two places. */
+function Sweep() {
+  return (
+    <>
+      <EigSweepSetup />
+      <EigSweepResults />
+    </>
+  );
+}
 
 // The GENROU idxs are numbers, as a case file read by ANDES holds them; the
 // server takes an idx as text.
@@ -37,14 +54,15 @@ const TOPOLOGY = {
   ],
   loads: [{ idx: 'PQ_1', name: 'L1', kind: 'PQ', params: {} }],
   shunts: [{ idx: 'SH_1', name: 'S1', kind: 'Shunt', params: {} }],
-  controllers: [{ idx: 'EX_1', name: 'E1', kind: 'EXDC2', params: {} }],
+  controllers: [{ idx: 'EX_1', name: 'E1', kind: 'EXDC2', group: 'Exciter', params: {} }],
 } as unknown as TopologySummary;
 
-function withQueryClient(ui: ReactNode) {
+function withQueryClient(ui: ReactNode, topology: TopologySummary = TOPOLOGY) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The topology and the alterable params come from the query cache: seed both
   // so the pickers are fed without a fetch.
-  client.setQueryData(queryKeys.topology(SESSION_ID), TOPOLOGY);
+  client.setQueryData(queryKeys.topology(SESSION_ID), topology);
+  client.setQueryData(queryKeys.topologySchema, TOPOLOGY_SCHEMA);
   client.setQueryData(queryKeys.alterableParams(SESSION_ID, 'GENROU'), {
     model: 'GENROU',
     params: ['M', 'D', 'ra'],
@@ -57,6 +75,7 @@ function withQueryClient(ui: ReactNode) {
 }
 
 const FAKE_PFLOW_RESULT: PflowResult = {
+  engine: 'andes',
   run_id: 'pf-1',
   converged: true,
   iterations: 4,
@@ -75,6 +94,7 @@ const FAKE_PFLOW_RESULT: PflowResult = {
  * mode with a positive real part (and one exactly on the axis).
  */
 const SWEEP_RESULT: EigSweepResponse = {
+  engine: 'andes',
   model: 'GENROU',
   idx: '1',
   param: 'M',
@@ -220,7 +240,7 @@ describe('valueOpacity', () => {
   });
 });
 
-describe('<EigSweepPanel />', () => {
+describe('<Sweep />', () => {
   let fetchSpy: MockInstance<typeof fetch>;
 
   beforeEach(() => {
@@ -233,15 +253,30 @@ describe('<EigSweepPanel />', () => {
     resetStores();
   });
 
-  it('renders the disclosure, the labelled fields and the empty state, says no error yet and sends nothing', () => {
-    render(withQueryClient(<EigSweepPanel />));
+  it('does not sweep a model the engine of the run lacks, and says so', () => {
+    chooseEngines('eig', ['andes'], engineEntry('andes', { ops: ['run_eig_sweep'] }));
+    const topology: TopologySummary = {
+      ...TOPOLOGY,
+      controllers: [
+        ...(TOPOLOGY.controllers ?? []),
+        { idx: 'PSS_1', name: 'S1', kind: 'PSS2A', group: 'PSS', params: {} },
+      ],
+    };
+    render(withQueryClient(<Sweep />, topology));
+    expect(screen.getByRole('option', { name: 'PSS2A' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'EXDC2' })).toBeEnabled();
+    expect(screen.getByTestId('eig-sweep-model-lacked')).toHaveTextContent(
+      'ANDES has no model named PSS2A, so its runs cannot act on it.',
+    );
+  });
+
+  it('renders the disclosure, the labelled fields and no result, says no error yet and sends nothing', () => {
+    render(withQueryClient(<Sweep />));
     expect(screen.getByText('Parameter sweep')).toBeInTheDocument();
     for (const name of ['model', 'device (idx)', 'param', 'start', 'end', 'points']) {
       expect(screen.getByLabelText(name)).toBeInTheDocument();
     }
-    expect(screen.getByTestId('eig-sweep-empty')).toHaveTextContent(
-      'Run a sweep to see the root locus.',
-    );
+    expect(screen.queryByTestId('eig-sweep-locus')).not.toBeInTheDocument();
     expect(document.getElementById('eig-sweep-points-hint')).toHaveTextContent(
       'At most 200 points: each one costs a power flow and an eigenvalue analysis of the case.',
     );
@@ -249,23 +284,15 @@ describe('<EigSweepPanel />', () => {
     expect(sweepCalls(fetchSpy)).toHaveLength(0);
   });
 
-  it('disables Run sweep with the readiness reason of the eigenvalue routine without a power flow', () => {
-    render(withQueryClient(<EigSweepPanel />));
-    expect(screen.getByTestId('analyze-run-eig-sweep')).toBeDisabled();
-    expect(screen.getByTestId('analyze-run-eig-sweep-hint')).toHaveTextContent(
-      'Run PFlow first; EIG requires a converged operating point.',
-    );
-  });
-
-  it('enables Run sweep once a power flow has converged', () => {
-    usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+  it('enables Run sweep with no power flow before it, which each point solves', () => {
+    render(withQueryClient(<Sweep />));
     expect(screen.getByTestId('analyze-run-eig-sweep')).toBeEnabled();
+    expect(screen.queryByTestId('analyze-run-eig-sweep-hint')).not.toBeInTheDocument();
   });
 
   it('lists every model of the topology, then the devices and the alterable params of the one picked', async () => {
     const user = userEvent.setup();
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     expect(optionValues('eig-sweep-model')).toEqual([
       'Bus',
       'EXDC2',
@@ -292,12 +319,13 @@ describe('<EigSweepPanel />', () => {
 
   it('sends the model, the idx as text, the parameter and the linear list of values', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '3', { idx: '2' });
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     await waitFor(() => expect(sweepCalls(fetchSpy)).toHaveLength(1));
     expect(String(sweepCalls(fetchSpy)[0]![0])).toBe('/api/sessions/sess-1/eig/sweep');
     expect(sentBody(fetchSpy)).toStrictEqual({
+      engine: 'andes',
       model: 'GENROU',
       idx: '2',
       param: 'M',
@@ -307,7 +335,7 @@ describe('<EigSweepPanel />', () => {
 
   it('sends one value for one point and a falling list for a start above the end', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    const first = render(withQueryClient(<EigSweepPanel />));
+    const first = render(withQueryClient(<Sweep />));
     let user = await fillForm('2.5', '9', '1');
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     await waitFor(() => expect(sweepCalls(fetchSpy)).toHaveLength(1));
@@ -315,7 +343,7 @@ describe('<EigSweepPanel />', () => {
     first.unmount();
 
     fetchSpy.mockClear();
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     user = await fillForm('8', '2', '4');
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     await waitFor(() => expect(sweepCalls(fetchSpy)).toHaveLength(1));
@@ -324,7 +352,7 @@ describe('<EigSweepPanel />', () => {
 
   it('takes 200 points, the most the server takes', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '200', '200');
     expect(screen.queryByTestId('error-eig-sweep-points')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
@@ -336,7 +364,7 @@ describe('<EigSweepPanel />', () => {
 
   it('refuses 0, 201, 2.5 and -3 points inline with the cap, and sends nothing', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '');
     const field = screen.getByTestId('field-eig-sweep-points');
     for (const bad of ['0', '201', '2.5', '-3']) {
@@ -353,7 +381,7 @@ describe('<EigSweepPanel />', () => {
 
   it('refuses a bound that is not a finite number, and sends nothing', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('abc', 'Infinity', '3');
     expect(screen.getByTestId('error-eig-sweep-start')).toHaveTextContent('Enter a finite number.');
     expect(screen.getByTestId('error-eig-sweep-end')).toHaveTextContent('Enter a finite number.');
@@ -364,7 +392,7 @@ describe('<EigSweepPanel />', () => {
   it('names every missing field once Run is pressed, and sends nothing', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
     const user = userEvent.setup();
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     expect(screen.getByTestId('error-eig-sweep-model')).toHaveTextContent('Choose a model.');
     expect(screen.getByTestId('error-eig-sweep-idx')).toHaveTextContent('Choose a device.');
@@ -379,7 +407,7 @@ describe('<EigSweepPanel />', () => {
 
   it('sends no device of the model picked before, once another model is picked', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '3', { idx: '2', param: 'D' });
     await user.selectOptions(screen.getByTestId('eig-sweep-model'), 'PQ');
     await user.selectOptions(screen.getByTestId('eig-sweep-param'), 'p0');
@@ -390,7 +418,7 @@ describe('<EigSweepPanel />', () => {
 
   it('registers the sweep as a job of kind eig for the Activity panel', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '3');
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     await waitFor(() => expect(Object.values(useJobsStore.getState().jobs)).toHaveLength(1));
@@ -406,7 +434,7 @@ describe('<EigSweepPanel />', () => {
 
   it('draws one dot per eigenvalue of every point, every one inside the plot', () => {
     useAnalyzeStore.getState().setEigSweepResult(SWEEP_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const dots = screen
       .getByTestId('eig-sweep-locus')
       .querySelectorAll('[data-testid^="eig-sweep-locus-point-"]');
@@ -427,7 +455,7 @@ describe('<EigSweepPanel />', () => {
 
   it('draws the zero eigenvalue at the origin, where the two axes cross', () => {
     useAnalyzeStore.getState().setEigSweepResult(SWEEP_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const imagAxis = screen.getByTestId('eig-sweep-imag-axis');
     const realAxis = screen.getByTestId('eig-sweep-real-axis');
     for (const pointIdx of [0, 1, 2]) {
@@ -442,7 +470,7 @@ describe('<EigSweepPanel />', () => {
 
   it('puts an eigenvalue with a positive real part right of the imaginary axis, a negative one left', () => {
     useAnalyzeStore.getState().setEigSweepResult(SWEEP_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     expect(Number(dot(2, 0).getAttribute('cx'))).toBeGreaterThan(160);
     expect(Number(dot(0, 0).getAttribute('cx'))).toBeLessThan(160);
     // A positive imaginary part is drawn above the real axis (smaller y).
@@ -452,7 +480,7 @@ describe('<EigSweepPanel />', () => {
 
   it('fades the dots from 1 at the largest value to 0.25 at the smallest', () => {
     useAnalyzeStore.getState().setEigSweepResult(SWEEP_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     for (const modeIdx of [0, 1, 2]) {
       expect(dot(0, modeIdx)).toHaveAttribute('opacity', '0.25');
       expect(dot(1, modeIdx)).toHaveAttribute('opacity', '0.625');
@@ -465,7 +493,7 @@ describe('<EigSweepPanel />', () => {
       ...SWEEP_RESULT,
       points: [...SWEEP_RESULT.points].reverse(),
     });
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     expect(dot(0, 0)).toHaveAttribute('opacity', '1');
     expect(dot(2, 0)).toHaveAttribute('opacity', '0.25');
     expect(screen.getByTestId('eig-sweep-legend-min')).toHaveTextContent('1');
@@ -474,7 +502,7 @@ describe('<EigSweepPanel />', () => {
 
   it('names the parameter and the range of values in the legend', () => {
     useAnalyzeStore.getState().setEigSweepResult({ ...SWEEP_RESULT, param: 'D', idx: '4' });
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     expect(screen.getByTestId('eig-sweep-legend-name')).toHaveTextContent('D of GENROU 4');
     expect(screen.getByTestId('eig-sweep-legend-min')).toHaveTextContent(/^1$/);
     expect(screen.getByTestId('eig-sweep-legend-max')).toHaveTextContent(/^3$/);
@@ -492,7 +520,7 @@ describe('<EigSweepPanel />', () => {
 
   it('lists per value the unstable modes, not counting the zero eigenvalue, and the smallest damping ratio', () => {
     useAnalyzeStore.getState().setEigSweepResult(SWEEP_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const table = screen.getByTestId('eig-sweep-table');
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
@@ -517,14 +545,14 @@ describe('<EigSweepPanel />', () => {
       422,
     );
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '3');
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     const banner = await screen.findByTestId('eig-sweep-error');
     expect(banner).toHaveTextContent(
       'eigenvalue sweep failed at value 2.0 (point 1): the power flow did not converge',
     );
-    expect(screen.getByTestId('eig-sweep-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('eig-sweep-locus')).not.toBeInTheDocument();
   });
 
   it('shows the server detail of a parameter it does not take', async () => {
@@ -534,7 +562,7 @@ describe('<EigSweepPanel />', () => {
       404,
     );
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('0.1', '0.2', '2', { model: 'PQ', idx: 'PQ_1', param: 'Ppf' });
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     expect(await screen.findByTestId('eig-sweep-error')).toHaveTextContent(
@@ -555,7 +583,7 @@ describe('<EigSweepPanel />', () => {
       409,
     );
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '3');
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     const banner = await screen.findByTestId('eig-sweep-prerequisite-error');
@@ -563,15 +591,30 @@ describe('<EigSweepPanel />', () => {
     expect(within(banner).getByRole('button', { name: /run power flow/i })).toBeInTheDocument();
   });
 
-  it('draws the answer of a run, and the empty state again once the store drops it', async () => {
+  it('draws the answer of a run, and nothing once the store drops it', async () => {
     usePflowStore.getState().setLastRun(FAKE_PFLOW_RESULT);
-    render(withQueryClient(<EigSweepPanel />));
+    render(withQueryClient(<Sweep />));
     const user = await fillForm('1', '3', '3');
     await user.click(screen.getByTestId('analyze-run-eig-sweep'));
     expect(await screen.findByTestId('eig-sweep-locus')).toBeInTheDocument();
     act(() => {
       useAnalyzeStore.getState().clearEigSweepResult();
     });
-    expect(screen.getByTestId('eig-sweep-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('eig-sweep-locus')).not.toBeInTheDocument();
+  });
+
+  it('brings a new result into sight once, not each time the view is opened', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      useAnalyzeStore.getState().setEigSweepResult(SWEEP_RESULT);
+      const first = render(withQueryClient(<EigSweepResults />));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      first.unmount();
+      render(withQueryClient(<EigSweepResults />));
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 });

@@ -59,7 +59,7 @@ which writes the site to `site/` and turns every warning into a failure. A link 
 - Link to other pages with relative paths to the `.md` file (`[Install](install.md)`), and to a heading with its anchor (`concepts.md#trust-model`). Links to the repository go to GitHub with a full address.
 - Plain sentences, in the voice of the other pages. No em dashes and no emoji.
 - Give every code block its language. When a command differs on Windows, use the tabs the install page uses, with the PowerShell version beside the POSIX one.
-- Name the buttons and menus as the UI does, in bold: **Run PF**, **Reset run**.
+- Name the buttons and menus as the UI does, in bold: **Run power flow**, **Save system as**.
 - A flag, a route or a menu item that a page names has to exist. The tests in `server/tests/unit/test_docs_site.py` check the `tensa` commands and flags the pages use, the links between pages, and that every page is in the navigation.
 
 ## Screenshots
@@ -72,7 +72,7 @@ cd web
 node scripts/docs-screenshots.mjs http://127.0.0.1:18800
 ```
 
-It needs the built UI and Playwright's Chromium (`pnpm exec playwright install chromium`, once). It writes `ui-overview.jpg`, `ui-tds.jpg`, `ui-eig.jpg`, `ui-cpf.jpg` and `hero.jpeg` into `docs/img/`. The browser it drives is headless, so no window opens. For the hero image it arranges the diagram of the Kundur case wide, and that arrangement is kept beside the case in the workspace as the app keeps one made by hand, which is one more reason to give the script a workspace of its own. Keep the images JPEG and under about 200 KB each. CI refuses a change that adds a file over 1 MiB, which [CONTRIBUTING.md](https://github.com/Roger-GO/TENSA/blob/main/CONTRIBUTING.md#media-and-other-large-files) explains.
+It needs the built UI, the VeraGrid engine (`pip install "tensa[veragrid]"`) and Playwright's Chromium (`pnpm exec playwright install chromium`, once). It writes `ui-overview.jpg`, `ui-analyses.jpg`, `ui-tds.jpg`, `ui-eig.jpg`, `ui-cpf.jpg` and `hero.jpeg` into `docs/img/`. The browser it drives is headless, so no window opens. For the hero image it arranges the diagram of the Kundur case wide, and that arrangement is kept beside the case in the workspace as the app keeps one made by hand, which is one more reason to give the script a workspace of its own. Keep the images JPEG and under about 200 KB each. CI refuses a change that adds a file over 1 MiB, which [CONTRIBUTING.md](https://github.com/Roger-GO/TENSA/blob/main/CONTRIBUTING.md#media-and-other-large-files) explains.
 
 ## Publish on GitHub Pages
 

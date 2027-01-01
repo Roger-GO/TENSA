@@ -21,6 +21,7 @@ from tensa.api.app import make_app
 from tensa.api.routes.tds import list_tds_controllers, run_tds
 from tensa.api.schemas import TdsRunRequest
 from tensa.core.session import SessionManager, _Session
+from tests._bare_cases import whole_case
 
 pytestmark = pytest.mark.unit
 
@@ -38,8 +39,9 @@ class _FakeRequest:
 
 
 def _manager(answer: dict[str, Any]) -> tuple[SessionManager, list[tuple[str, dict[str, Any]]]]:
-    """A manager with one session whose worker answers every op with ``answer``,
-    and the ``(op, args)`` it was sent."""
+    """A manager with one session whose worker answers every op of an engine with ``answer``,
+    and the ``(op, args)`` it was sent. The case, which a run is checked against first, is a
+    whole one."""
     mgr = SessionManager()
     mgr._sessions["s1"] = _Session(  # noqa: SLF001
         session_id="s1", process=None, ctrl=_FakeCtrl(), data=_FakeCtrl(), abort_event=None
@@ -47,6 +49,9 @@ def _manager(answer: dict[str, Any]) -> tuple[SessionManager, list[tuple[str, di
     sent: list[tuple[str, dict[str, Any]]] = []
 
     async def invoke(_session_id: str, op: str, args: dict[str, Any], **_kwargs: Any) -> Any:
+        if op == "export_exchange":
+            document = whole_case(machines=True)
+            return {"document": document.model_dump(mode="json", by_alias=True)}
         sent.append((op, args))
         return answer
 
@@ -143,7 +148,7 @@ def test_the_catalogue_route_asks_the_worker_and_types_its_answer() -> None:
     result = asyncio.run(list_tds_controllers("s1", _FakeRequest(mgr)))  # type: ignore[arg-type]
 
     assert sent == [("list_tds_controllers", {})]
-    assert result.model_dump() == catalogue
+    assert result.model_dump() == {"engine": "andes", **catalogue}
 
 
 def test_the_request_schema_documents_both_kinds_and_every_field() -> None:

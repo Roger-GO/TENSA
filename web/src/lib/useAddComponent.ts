@@ -6,17 +6,17 @@
  * row does. `place(kind)` puts a draft of that kind on the diagram, which is what a
  * row dropped where no diagram is drawn yet does (a drop on a diagram is the
  * canvas's own, since only it knows where the pointer was let go). With no case
- * open either first starts a blank system. `blockedReason` says why a row can do
+ * open either first starts a blank system of 60 Hz and 100 MVA, with no question: the New
+ * system button is the way to another frequency or base. `blockedReason` says why a row can do
  * neither right now, in a sentence the palette shows, so a row that does nothing is
  * never a mystery.
  */
 import { ProblemDetailsError } from '@/api/client';
 import { useBlankSystem, useCurrentTopology } from '@/api/queries';
-import { runLockNotice } from '@/lib/runLock';
+import { blankSelection, USUAL_BASE } from '@/lib/blankSystem';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 import { toast } from '@/lib/toast';
-import { useReloadDiscardsEdits } from '@/lib/useResetRunAction';
 import { useCaseStore } from '@/store/case';
-import { usePflowStore } from '@/store/pflow';
 import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 
@@ -26,8 +26,6 @@ const REOPENING = 'The case this page had open is being opened again.';
 export interface AddComponent {
   /** Why nothing can be added now, or `null` when it can. */
   blockedReason: string | null;
-  /** Whether that reason is a run that has fixed the system, which Reset run undoes. */
-  lockedByRun: boolean;
   /**
    * Open the Add element panel on `kind` (starting a blank system first when no case is
    * open). Does nothing while `blockedReason` is set. A failure to start the blank
@@ -48,23 +46,18 @@ export function useAddComponent(): AddComponent {
   const setCase = useCaseStore((s) => s.setCase);
   const openAddPanel = useCaseStore((s) => s.openAddPanel);
   const topology = useCurrentTopology();
-  const pfRunning = usePflowStore((s) => s.isRunning);
+  const runUnderWay = useRunUnderWay();
   const blank = useBlankSystem();
-  const discardsEdits = useReloadDiscardsEdits();
   const reopening = useReloadedCaseStore((s) => s.closed !== null);
 
   let blockedReason: string | null = null;
-  let lockedByRun = false;
   if (sessionId === null) blockedReason = 'The server session is not ready yet.';
   else if (blank.isPending) blockedReason = 'Starting a new system.';
   // After a reload of the page: a blank system started now would be in the
   // way of the case that is on its way back (`useReopenAfterReload`).
   else if (selection === null && reopening) blockedReason = REOPENING;
   else if (selection !== null && topology === null) blockedReason = 'The case is still loading.';
-  else if (topology?.state === 'committed') {
-    blockedReason = runLockNotice(discardsEdits);
-    lockedByRun = true;
-  } else if (pfRunning) blockedReason = 'Wait for the power flow to finish.';
+  else blockedReason = runUnderWay;
 
   // Start a blank system, then do `then` with it open.
   const onBlankSystem = (then: () => void, onError?: (message: string) => void) => {
@@ -72,7 +65,7 @@ export function useAddComponent(): AddComponent {
     const fail = onError ?? ((message: string) => toast.error(message));
     blank.mutate(sessionId, {
       onSuccess: () => {
-        setCase({ primaryPath: null, addfiles: [], blank: true });
+        setCase(blankSelection(USUAL_BASE));
         then();
       },
       onError: (err) => {
@@ -105,5 +98,5 @@ export function useAddComponent(): AddComponent {
     else onBlankSystem(placeDraft, onError);
   };
 
-  return { blockedReason, lockedByRun, add, place };
+  return { blockedReason, add, place };
 }

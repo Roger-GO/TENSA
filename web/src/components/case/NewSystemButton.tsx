@@ -1,29 +1,25 @@
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { useBlankSystem } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { blankSelection, type SystemBase } from '@/lib/blankSystem';
+import { cn } from '@/lib/cn';
+import { LazyMount } from '@/components/ui/Lazy';
+import { describeError } from '@/lib/describeError';
+import { lazyNamed } from '@/lib/lazyNamed';
 import { ProblemDetailsError } from '@/api/client';
 
+const NewSystemDialog = lazyNamed(
+  () => import('@/components/case/NewSystemDialog'),
+  'NewSystemDialog',
+  'overlay',
+);
+
 /**
- * NewSystemButton — workspace-picker affordance that creates a blank
- * `andes.System()` and switches the canvas to the empty-state prompt.
- *
- * Behavior:
- *
- * - With no current case: clicking fires `useBlankSystem()` directly.
- * - With a loaded case: shows a destructive-confirmation modal first
- *   (per R18 — discarding the loaded system loses PF results).
- * - On 409 from the substrate (a System is already loaded): the
- *   substrate's contract; the modal flow guards against this so the
- *   error path is rarely reached.
+ * NewSystemButton: starts a system with nothing in it, to be built in the page. It opens
+ * the dialog that asks for the frequency and the base of the new system and, with a system
+ * open, says that the open one goes with its results (R18). The server is then told to put
+ * the empty system in its place.
  */
 export interface NewSystemButtonProps {
   className?: string;
@@ -34,87 +30,69 @@ export function NewSystemButton({ className }: NewSystemButtonProps) {
   const selection = useCaseStore((s) => s.selection);
   const setCase = useCaseStore((s) => s.setCase);
   const blank = useBlankSystem();
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const hasLoadedCase = selection !== null;
-
-  const fireBlank = () => {
+  const start = (base: SystemBase) => {
     if (!sessionId) return;
     setError(null);
-    blank.mutate(sessionId, {
-      onSuccess: () => {
-        setCase({ primaryPath: null, addfiles: [], blank: true });
+    blank.mutate(
+      { sessionId, base, replace: selection !== null },
+      {
+        onSuccess: () => setCase(blankSelection(base)),
+        onError: (err) => {
+          setError(
+            err instanceof ProblemDetailsError && err.status === 409
+              ? 'A system is already loaded. Reload the page and try again.'
+              : `${describeError(err)}.`,
+          );
+        },
       },
-      onError: (err) => {
-        if (err instanceof ProblemDetailsError && err.status === 409) {
-          setError('A system is already loaded; discard it first or open a fresh tab.');
-        } else if (err instanceof Error) {
-          setError(err.message);
-        }
-      },
-    });
-  };
-
-  const handleClick = () => {
-    if (hasLoadedCase) {
-      setConfirmOpen(true);
-      return;
-    }
-    fireBlank();
+    );
   };
 
   return (
     <>
       <div className={className}>
-        <Button
+        <button
           type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleClick}
+          onClick={() => setAsking(true)}
           disabled={!sessionId || blank.isPending}
           data-testid="new-system-button"
-          className="w-full"
+          title="Start with an empty system and build it here."
+          className={cn(
+            'border-border text-primary rounded-[var(--radius-sm)] border px-2 py-0.5',
+            'text-[11px] font-medium',
+            'hover:bg-muted transition-colors duration-[var(--duration-fast)]',
+            'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+            'disabled:cursor-not-allowed disabled:opacity-60',
+          )}
         >
-          {blank.isPending ? 'Creating…' : '+ New system'}
-        </Button>
+          {blank.isPending ? 'Creating…' : 'New system'}
+        </button>
         {error ? (
-          <p role="alert" data-testid="new-system-error" className="text-danger mt-1 text-[10px]">
+          <p
+            role="alert"
+            data-testid="new-system-error"
+            className="text-danger mt-1 text-[10px] break-words"
+          >
             {error}
           </p>
         ) : null}
       </div>
-      <Dialog
-        open={confirmOpen}
-        onOpenChange={(next) => {
-          if (!next) setConfirmOpen(false);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Discard current system?</DialogTitle>
-          <DialogDescription className="mt-2">
-            Starting a new blank system will discard the loaded case + any PF results. This cannot
-            be undone.
-          </DialogDescription>
-          <DialogFooter className="mt-4">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
-              Keep current
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                setConfirmOpen(false);
-                fireBlank();
-              }}
-              data-testid="new-system-confirm"
-            >
-              Discard &amp; start blank
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LazyMount when={asking} onLoadFailed={() => setAsking(false)}>
+        <NewSystemDialog
+          open={asking}
+          replaces={
+            selection === null ? 'nothing' : selection.primaryPath === null ? 'built' : 'file'
+          }
+          onCancel={() => setAsking(false)}
+          onStart={(base) => {
+            setAsking(false);
+            start(base);
+          }}
+        />
+      </LazyMount>
     </>
   );
 }

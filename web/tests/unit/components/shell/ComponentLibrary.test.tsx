@@ -28,17 +28,20 @@ import userEvent from '@testing-library/user-event';
 
 import { ProblemDetailsError } from '@/api/client';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
-import type { TopologySummary } from '@/api/types';
+import type { TopologySchema, TopologySummary } from '@/api/types';
 import { ELEMENT_KINDS, groupElementKinds } from '@/components/elements/elementKinds';
 import { COMPONENT_DND_MIME, ComponentLibrary } from '@/components/shell/ComponentLibrary';
-import { provideResetRun } from '@/lib/resetRunRequest';
 import { useCaseStore } from '@/store/case';
 import { DEFAULT_LAYOUT, useLayoutStore } from '@/store/layout';
 import { usePflowStore } from '@/store/pflow';
+import { useRunsStore } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
+/** Not in yet, as on a first visit, unless a test says otherwise. */
+let mockSchema: TopologySchema | undefined;
 const blankMutate = vi.fn();
 let blankPending = false;
 const loadCaseMutate = vi.fn();
@@ -48,6 +51,7 @@ vi.mock('@/api/queries', async () => {
   return {
     ...actual,
     useCurrentTopology: () => MOCK_TOPOLOGY,
+    useTopologySchema: () => ({ data: mockSchema }),
     useBlankSystem: () => ({ mutate: blankMutate, isPending: blankPending }),
     // What the note of a case closed by a reload asks for.
     useListWorkspaceFiles: () => ({ data: { files: [{ name: 'kundur_full.xlsx' }] } }),
@@ -72,7 +76,7 @@ function topology(state: TopologySummary['state']): TopologySummary {
   };
 }
 
-/** A case is open and no run has locked it: the state in which a row adds. */
+/** A case is open and no run is under way: the state in which a row adds. */
 function openCase() {
   MOCK_TOPOLOGY = topology('pre-setup');
   useCaseStore.setState({
@@ -105,6 +109,7 @@ function dataTransferStub() {
 
 beforeEach(() => {
   MOCK_TOPOLOGY = null;
+  mockSchema = undefined;
   blankPending = false;
   blankMutate.mockReset();
   loadCaseMutate.mockReset();
@@ -167,7 +172,7 @@ describe('<ComponentLibrary />', () => {
   it('names each row "Add <kind>" and describes it by its line', () => {
     openCase();
     render(<ComponentLibrary />);
-    expect(screen.getByRole('button', { name: 'Add PV generator' })).toBe(row('PV'));
+    expect(screen.getByRole('button', { name: 'Add Generator' })).toBe(row('PV'));
     expect(row('PV')).toHaveAccessibleDescription(
       'Holds its active power and its bus voltage in the power flow.',
     );
@@ -236,7 +241,8 @@ describe('<ComponentLibrary /> search', () => {
     expect(shownKinds()).toEqual(['ESD1']);
     await user.clear(search());
     await user.type(search(), 'gen');
-    expect(shownKinds()).toEqual(['PV', 'Slack', 'GENROU', 'GENCLS']);
+    // A name that begins with it before one that has it further on.
+    expect(shownKinds()).toEqual(['PV', 'GENROU', 'GENSAL', 'GENCLS', 'Slack']);
     await user.type(search(), ' classic');
     expect(shownKinds()).toEqual(['GENCLS']);
   });
@@ -355,7 +361,6 @@ describe('<ComponentLibrary /> click to add', () => {
       'A line or transformer dropped on a bus starts there: click the bus it goes to.',
     );
     // No way out of a lock is offered while nothing is locked.
-    expect(screen.queryByTestId('component-library-reset-run')).not.toBeInTheDocument();
   });
 
   it('says that a click starts a blank system while no case is open', () => {
@@ -564,7 +569,7 @@ describe('<ComponentLibrary /> Tab key', () => {
 
   it('keeps a row that cannot add as a stop: it still says why when it has the focus', () => {
     openCase();
-    MOCK_TOPOLOGY = topology('committed');
+    usePflowStore.setState({ isRunning: true });
     renderBeforeSomething();
     expect(row('Bus')).toHaveAttribute('aria-disabled', 'true');
     expect(tabStops()).toEqual(['Bus']);
@@ -585,36 +590,37 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
     expect(bus).toHaveAccessibleDescription(/A node of the network/);
   }
 
-  it('says a run has locked the system, and what unlocks it, and does nothing on a click', async () => {
+  it('adds after a run as before it', async () => {
     MOCK_TOPOLOGY = topology('committed');
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('cases/ieee14.raw'), addfiles: [] },
     });
     const user = userEvent.setup();
     render(<ComponentLibrary />);
-    expectBlocked(/A run has fixed the system\. Reset run lets you edit again/);
-    // The way out is a button in the message itself, not somewhere to go and find.
-    const reset = screen.getByTestId('component-library-reset-run');
-    expect(reset).toHaveTextContent('Reset run');
-    const resetRun = vi.fn();
-    provideResetRun(resetRun);
-    try {
-      await user.click(reset);
-      expect(resetRun).toHaveBeenCalledTimes(1);
-    } finally {
-      provideResetRun(null);
-    }
+    expect(row('Bus')).not.toHaveAttribute('aria-disabled');
     await user.click(row('Bus'));
-    await user.keyboard('{Enter}');
-    expect(useCaseStore.getState().addPanelOpen).toBe(false);
-    expect(blankMutate).not.toHaveBeenCalled();
+    expect(useCaseStore.getState().addPanelOpen).toBe(true);
+  });
+
+  it('does nothing on a click while a run is under way', async () => {
+    openCase();
+    useRunsStore.getState().startRun({ runId: 'r1', tf: 5, columnNames: ['Bus_1_v'] });
+    try {
+      const user = userEvent.setup();
+      render(<ComponentLibrary />);
+      expectBlocked(/Wait for the time-domain run to finish, or stop it/);
+      await user.click(row('Bus'));
+      await user.keyboard('{Enter}');
+      expect(useCaseStore.getState().addPanelOpen).toBe(false);
+      expect(blankMutate).not.toHaveBeenCalled();
+    } finally {
+      useRunsStore.getState().clearRuns();
+    }
   });
 
   it('blocks every row, and the search still works on them', async () => {
-    MOCK_TOPOLOGY = topology('committed');
-    useCaseStore.setState({
-      selection: { primaryPath: parseWorkspacePath('cases/ieee14.raw'), addfiles: [] },
-    });
+    openCase();
+    usePflowStore.setState({ isRunning: true });
     const user = userEvent.setup();
     render(<ComponentLibrary />);
     for (const kind of ELEMENT_KINDS) {
@@ -626,10 +632,8 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
   });
 
   it('does not start a drag from a row while it is blocked', () => {
-    MOCK_TOPOLOGY = topology('committed');
-    useCaseStore.setState({
-      selection: { primaryPath: parseWorkspacePath('cases/ieee14.raw'), addfiles: [] },
-    });
+    openCase();
+    usePflowStore.setState({ isRunning: true });
     render(<ComponentLibrary />);
     const setData = vi.fn();
     fireEvent.dragStart(row('Bus'), {
@@ -672,5 +676,108 @@ describe('<ComponentLibrary /> when nothing can be added', () => {
     blankPending = true;
     render(<ComponentLibrary />);
     expectBlocked(/Starting a new system/);
+  });
+});
+
+describe('<ComponentLibrary /> with every model of the catalogue', () => {
+  beforeEach(() => {
+    openCase();
+    mockSchema = TOPOLOGY_SCHEMA;
+  });
+
+  it('opens on the common kinds, and lists every model under groups that are closed', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    expect(shownKinds()).toEqual(ELEMENT_KINDS.map((k) => k.value));
+    await user.click(screen.getByTestId('component-library-all'));
+    // Some 150 rows are not put in front of anybody: the groups are, with how many each has.
+    expect(shownKinds()).toEqual([]);
+    const headings = screen.getAllByTestId(/^component-library-toggle-/);
+    expect(headings.map((h) => h.getAttribute('aria-expanded'))).toEqual(
+      headings.map(() => 'false'),
+    );
+    const generators = screen.getByTestId('component-library-toggle-Generators');
+    expect(generators).toHaveTextContent(/^Generators10$/);
+
+    await user.click(generators);
+    expect(generators).toHaveAttribute('aria-expanded', 'true');
+    // The common ones first, then the rest.
+    expect(shownKinds().slice(0, 5)).toEqual(['PV', 'Slack', 'GENROU', 'GENSAL', 'GENCLS']);
+    expect(shownKinds()).toContain('CSVGN1');
+    expect(shownKinds()).not.toContain('ESAC6A');
+    await user.click(generators);
+    expect(shownKinds()).toEqual([]);
+
+    await user.click(screen.getByTestId('component-library-common'));
+    expect(shownKinds()).toHaveLength(ELEMENT_KINDS.length);
+  });
+
+  it('has every model the server has the parameters of under one of the groups', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.click(screen.getByTestId('component-library-all'));
+    for (const heading of screen.getAllByTestId(/^component-library-toggle-/)) {
+      await user.click(heading);
+    }
+    const shown = new Set(shownKinds());
+    const common = new Map(ELEMENT_KINDS.map((k) => [k.submitModel, k.value]));
+    for (const model of Object.keys(TOPOLOGY_SCHEMA.models)) {
+      expect(shown, model).toContain(common.get(model) ?? model);
+    }
+    expect(screen.getByRole('region', { name: 'DC network' })).toBeInTheDocument();
+    // Every group of the catalogue has a place of its own.
+    expect(screen.queryByRole('region', { name: 'Other models' })).toBeNull();
+  }, 20_000);
+
+  it('walks the headings and the rows with the arrow keys, as one stop for Tab', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.click(screen.getByTestId('component-library-all'));
+    search().focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('component-library-toggle-Network')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{ArrowDown}');
+    expect(row('Bus')).toHaveFocus();
+    const list = screen.getByTestId('component-library-list');
+    expect(list.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  });
+
+  it('says on each row which engines run the kind, and what ANDES does without it', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    const engines = (kind: string) =>
+      screen.getByTestId(`component-library-engines-${kind}`).textContent;
+    expect(engines('GENROU')).toBe('Runs in ANDES, Sienna, VeraGrid');
+    expect(engines('Bus')).toBe('Runs in every engine');
+    await user.type(search(), 'esac6a');
+    expect(engines('ESAC6A')).toBe('Runs in Sienna, VeraGrid; ANDES runs it as SEXS');
+    await user.clear(search());
+    await user.type(search(), 'pss2a');
+    expect(engines('PSS2A')).toBe('Runs in VeraGrid; ANDES leaves it out');
+  });
+
+  it('searches all of them, by name, by group and by what the server says of a model', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.type(search(), 'motor');
+    expect(shownKinds()).toEqual(['Motor3', 'Motor5']);
+    await user.clear(search());
+    await user.type(search(), 'hydro');
+    expect(shownKinds()).toEqual(['GENSAL', 'HYGOV', 'HYGOV4', 'HYGOVDB']);
+    await user.clear(search());
+    await user.type(search(), 'hvdc converter');
+    expect(shownKinds()).toEqual(['VSCShunt']);
+    await user.clear(search());
+    await user.type(search(), 'uel');
+    expect(shownKinds()).toEqual(['MNLEX1', 'MNLEX2', 'MNLEX3']);
+  });
+
+  it('opens the form on a model that is not a common one', async () => {
+    const user = userEvent.setup();
+    render(<ComponentLibrary />);
+    await user.type(search(), 'motor5');
+    await user.click(row('Motor5'));
+    expect(useCaseStore.getState()).toMatchObject({ addPanelOpen: true, addPanelKind: 'Motor5' });
   });
 });

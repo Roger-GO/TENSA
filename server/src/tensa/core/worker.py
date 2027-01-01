@@ -47,6 +47,7 @@ Wire protocol on the control Pipe (parent → worker):
     {"op": "reload_case", "args": {}, "seq": N}
     {"op": "topology", "args": {}, "seq": N}
     {"op": "alterable_params", "args": {"model": "Bus"}, "seq": N}
+    {"op": "hello", "args": {}, "seq": N}
     {"op": "shutdown", "args": {}, "seq": N}
 
 Wire protocol on the data Pipe (worker → parent):
@@ -63,6 +64,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import faulthandler
+import logging
 import mimetypes
 import os
 import signal
@@ -73,24 +75,24 @@ import tempfile
 import threading
 import time
 import zoneinfo
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from multiprocessing.connection import Connection
 from multiprocessing.synchronize import Event as EventType
-from typing import Any
+from typing import Any, Final
 
 from tensa.core.dae_vars import as_dict, dae_variables, resolve_dae_vars, search_dae_variables
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
 from tensa.core.errors import (
     AndesAppError,
-    DisturbanceCommitError,
-    EigComputationError,
     ElementHasDependentsError,
     EngineUnsupportedError,
+    FillError,
     NoCaseLoadedError,
     TdsRequestError,
     short_repr,
 )
 from tensa.core.messages import (
+    NOTICE_LOGGER,
     PathScrubber,
     attach_log,
     begin_command,
@@ -121,15 +123,18 @@ from tensa.core.tds_controllers import ControllerBank, parse_controllers
 from tensa.core.tds_controllers import log_notices as log_controller_notices
 from tensa.core.tds_steps import StepClock, stored_step
 from tensa.core.wrapper import Wrapper, tds_fixed_step, validate_step_size
+from tensa.core.wrapper.load_model import check_load_model
 from tensa.core.wrapper.tds import validate_integrator
 from tensa.engines import frames
 from tensa.engines.base import EngineRuntime, TdsStreamPlan
-from tensa.engines.ops import ENGINE_OPS, engines_with_op
+from tensa.engines.ops import answers, engines_with_op
 from tensa.engines.registry import load_runtime
+from tensa.engines.routines import run_routine
 from tensa.engines.series_names import (
     build_name,
     neutral_name_andes,
     state_name_andes,
+    unit_key_of_machine,
 )
 
 
@@ -319,6 +324,8 @@ def _interpreter_roots() -> tuple[str, ...]:
 
 # Opens of these are the import system reading the interpreter's own code; not
 # worth a log line wherever the file lives.
+_notices = logging.getLogger(NOTICE_LOGGER)
+
 _QUIET_OPEN_SUFFIXES = (".py", ".pyc", ".so", ".pyd", ".pth")
 
 # The ``tempfile`` module says what it creates through two audit events, which the hook
@@ -351,8 +358,8 @@ def _owner_marker_files(owner_pid: int | None, platform: str | None = None) -> t
 
     The marker records when its owner started, which on Linux is a field of
     ``/proc/<pid>/stat`` (``process_start_time``), so that a later server can tell a reused
-    pid. A Sienna state writes the marker on every load and an ANDES worker's clone manager
-    when it makes its scratch folder. The pid is the one the marker names: ``owner_pid``,
+    pid. A Sienna state writes the marker on every load and an ANDES worker when it writes
+    an exchange file. The pid is the one the marker names: ``owner_pid``,
     the server's, as the worker was handed it, or the worker's own when it was handed none,
     which is the marker code's own default. Only that pid's ``stat``, never ``/proc`` as a
     whole: another process's file there (its ``environ``, its memory) is no part of it.
@@ -372,8 +379,36 @@ def _routine_trees() -> tuple[str, ...]:
     zone, and the database holds time zones and nothing of a case. A Python the distribution
     packages keeps it under the interpreter's own tree, where it was quiet already; a
     Python from a toolcache or a framework build does not.
+
+    ``matplotlib``, which VeraGrid and pandapower import, keeps its list of the fonts of the
+    machine in a cache folder of its own, where :func:`_matplotlib_folders` looks for it.
     """
-    return tuple(_normalized_path(directory) for directory in zoneinfo.TZPATH)
+    return tuple(
+        _normalized_path(directory) for directory in (*zoneinfo.TZPATH, *_matplotlib_folders())
+    )
+
+
+def _matplotlib_folders() -> tuple[str, ...]:
+    """The folders ``matplotlib`` keeps its settings and font list in, as it chooses them.
+
+    Worked out here and not asked of the library, whose import takes seconds a worker of
+    ANDES has no need to spend.
+    """
+    own = os.environ.get("MPLCONFIGDIR")
+    if own:
+        return (own,)
+    home = os.path.expanduser("~")
+    folders = [os.path.join(home, ".matplotlib")]
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            folders.append(os.path.join(local, "matplotlib"))
+    elif sys.platform.startswith("linux"):
+        for name, usual in (("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config")):
+            folders.append(
+                os.path.join(os.environ.get(name) or os.path.join(home, usual), "matplotlib")
+            )
+    return tuple(folders)
 
 
 def _remember_temp_path(made: set[str], path: object) -> None:
@@ -469,7 +504,7 @@ def _install_strict_fs_audit_hook(
     Python's default, which prints warnings, so the debug lines are for a developer who
     configures one.
 
-    ``engine`` names the engine the session runs. A Sienna worker's Julia
+    ``engine`` names the engine of this worker. A Sienna worker's Julia
     opens ``lock.pid`` and ``pyjuliapkg/meta.json`` in the Sienna project
     folder when it starts, which is outside the workspace and routine for
     that engine, so the project folder is a routine tree then and only then.
@@ -525,21 +560,6 @@ def _install_strict_fs_audit_hook(
     sys.addaudithook(_hook)
 
 
-def _run_eig_andes(wrapper: Any, args: dict[str, Any]) -> Any:
-    """The ANDES ``run_eig`` handler: ``EIG.run()`` takes no public arguments,
-    so a ``load_model`` that is not ``None`` is refused as an option the ANDES
-    engine does not have (it converts loads to constant impedance for the
-    analysis, which is what ``impedance`` asks for; the other two it cannot
-    do)."""
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise EigComputationError(
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {load_model} is not available with it"
-        )
-    return wrapper.run_eig()
-
-
 def _serialize_dataclass(obj: Any) -> Any:
     """Convert a dataclass (or list/dict thereof) to a plain Python object
     that can be pickled across the Pipe and re-built on the parent side.
@@ -580,7 +600,7 @@ def _handle_load_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_reload_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(wrapper.reload_case())
+    return _serialize_dataclass(wrapper.reload_case(keep_edits=bool(args.get("keep_edits", False))))
 
 
 def _handle_topology(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -611,98 +631,162 @@ def _handle_list_keys(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
 
 def _handle_operating_point(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(wrapper.operating_point())
+    """The voltages the last run left, of the ``engine`` named or of the one that ran last, as
+    ``point``, with that ``engine``."""
+    engine = args.get("engine") or wrapper.ran_last()
+    return {"engine": engine, "point": _serialize_dataclass(wrapper.operating_point(engine))}
 
 
 def _handle_fidelity(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """The fidelity entries of the loaded case: none. ANDES is the reference
-    engine for every model it holds (spec section 8), and its reader reports no
-    record it left out, so nothing of an ANDES case is other than exact. The
-    case must be loaded: with none the wrapper's :class:`NoCaseLoadedError`
-    propagates, as the ``topology`` op's does."""
-    from tensa.engines.fidelity import fidelity_entries
+    """The fidelity entries of the loaded case in ANDES. The states are found by comparing with
+    ANDES (spec section 8), so those of its own models are a device whose data it does not act
+    on. Beside them are the devices it has no model of their kind for. With no case the wrapper's
+    :class:`NoCaseLoadedError` propagates, as the ``topology`` op's does."""
+    from tensa.engines.andes.models import differing_devices
+    from tensa.engines.fidelity import difference_entry, other_model_entries
 
-    wrapper.topology_snapshot()
-    return fidelity_entries("andes", [], [])
+    entries = other_model_entries(wrapper.held.document)
+    entries += [difference_entry(name, key) for name, key in differing_devices(wrapper)]
+    return sorted(entries, key=lambda entry: str(entry["key"]))
+
+
+def _handle_export_exchange(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """The open case for an engine; nothing of it changes. With ``runs`` it is for a run on it,
+    which ``note_run`` tells the case of once it begins, and with ``goes_through`` for one that
+    goes through what happens to the case, so what is left out of that is said."""
+    exchange = wrapper.exchange()
+    if args.get("runs"):
+        wrapper.hand_out()
+    if args.get("goes_through"):
+        for note in exchange["acting_notes"]:
+            _notices.warning("%s", note)
+    return exchange
+
+
+def _handle_note_run(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """The run ``export_exchange`` handed the case out for begins: nothing refused it."""
+    wrapper.note_run_of_handed()
+    return None
+
+
+def _handle_keep_solution(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Keep the power flow another engine found of the case, unless it was changed meanwhile."""
+    from tensa.core.case_files import Solution
+
+    if wrapper.exchange()["fingerprint"] == args["case"]:
+        wrapper.keep_solution(
+            Solution(
+                engine=str(args["engine"]),
+                volts={str(key): (float(v), float(a)) for key, (v, a) in args["volts"].items()},
+                output={str(key): (float(p), float(q)) for key, (p, q) in args["output"].items()},
+            )
+        )
+    return None
+
+
+def _handle_load_document(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Open the case of an exchange, whose data files are in its ``folder``."""
+    from pathlib import Path
+
+    from tensa.engines.exchange import held_case_of
+
+    case = held_case_of(args)
+    folder = args.get("folder")
+    wrapper.load_document(case.document, case.handles, Path(folder) if folder else None)
+    return {"notes": []}
 
 
 def _handle_case_document(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """The neutral case document of the loaded case (spec section 5). With no
     case loaded the wrapper's :class:`NoCaseLoadedError` propagates, as the
     ``topology`` op's does."""
-    from tensa.engines.andes.case_doc import build_case_document
-
-    return build_case_document(wrapper).model_dump(mode="json", by_alias=True)
+    return wrapper.case_document().model_dump(mode="json", by_alias=True)
 
 
 def _handle_add_disturbance(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    spec = _disturbance_from_dict(args["spec"])
-    return wrapper.add_disturbance(spec)
+    """Hold a disturbance for the next run: a ``spec`` of the disturbance route, or ``neutral``,
+    one of a study document."""
+    if (neutral := args.get("neutral")) is not None:
+        return wrapper.add_neutral_disturbance(neutral)
+    return wrapper.add_disturbance(_disturbance_from_dict(args["spec"]))
+
+
+def _handle_go_through(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Have the next run go through the ``disturbances`` of a study document and nothing else."""
+    wrapper.go_through(args["disturbances"])
+    return None
 
 
 def _handle_list_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """Return the current ``_disturbance_log`` as JSON-serialisable dicts.
-
-    Each entry is a Pydantic ``DisturbanceSpec`` (FaultSpec / ToggleSpec /
-    AlterSpec); ``model_dump()`` round-trips through the discriminator so
-    the parent side can re-build them via ``_disturbance_from_dict`` when
-    needed (Unit 7 snapshot replay).
-    """
-    return [spec.model_dump() for spec in wrapper.list_disturbances()]
-
-
-def _handle_replay_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """Replay the recorded disturbance log onto the current pre-setup System.
-
-    Returns the count of specs replayed. No-op when the System is post-setup
-    (logs a warning wrapper-side and returns 0).
-    """
-    return int(wrapper.replay_disturbances())
+    """The disturbances of the next run: ``specs`` each as it was given, and ``neutral``, all of
+    them as disturbances of a study document."""
+    return {
+        "specs": wrapper.disturbances_as_given(),
+        "neutral": wrapper.told(),
+    }
 
 
 def _handle_clear_disturbances(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    """Clear the disturbance replay log without touching the System."""
+    """Forget the disturbances of the next run."""
     wrapper.clear_disturbances()
     return None
 
 
 def _handle_add_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(
-        wrapper.add_element(args["model"], args["params"])
-    )
+    from tensa.engines.language.element_fields import in_model_terms
+
+    model, params = in_model_terms(wrapper.held, args["model"], args["params"])
+    return _serialize_dataclass(wrapper.add_element(model, params))
 
 
 def _handle_edit_element(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(
-        wrapper.edit_element(args["model"], args["idx"], args["params"])
-    )
+    from tensa.engines.language.element_fields import in_model_terms
+
+    idx = args["idx"]
+    model, params = in_model_terms(wrapper.held, args["model"], args["params"], idx)
+    return _serialize_dataclass(wrapper.edit_element(model, idx, params))
 
 
 def _handle_create_blank(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return _serialize_dataclass(wrapper.create_blank())
+    return _serialize_dataclass(wrapper.create_blank(**args))
 
 
 def _handle_save_case(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    from tensa.core.first_save import named_after, open_what_was_saved
     from tensa.core.layout import carry_layout_sidecar
-    from tensa.core.matpower_writer import bus_numbers
+    from tensa.engines.file_numbers import numbered_for_files
 
-    path = wrapper.save_case(args["format"], args["filename"])
+    # Set for a save the user asked for; a file written for an export is no one's case.
+    keep = bool(args.get("open_first", False))
+    with named_after(wrapper, args["filename"]) if keep else contextlib.nullcontext():
+        path = wrapper.save_case(args["format"], args["filename"])
     # A case saved under a new name opens with the diagram the open one has.
     # (A client that shows the diagram writes its current layout afterwards;
     # this is what a save through the API alone gets.) A ``.raw`` or ``.m``
     # file keeps no device idx, so the system read back from it is numbered
-    # afresh. A ``.m`` whose buses were numbered afresh as well (a bus idx that
-    # is not a positive integer) keeps nothing a layout could be matched by, so
-    # a copy gets none, and a stale one beside it is removed.
+    # afresh. One whose buses go by another number in the file (a bus idx that
+    # is a text, or that the format has no room for) keeps nothing a layout could
+    # be matched by, so a copy gets none, and a stale one beside it is removed.
     source = wrapper._case_path  # noqa: SLF001
-    if (
-        args["format"] == "m"
-        and bus_numbers(wrapper._require_loaded())[1]  # noqa: SLF001
-        and not wrapper._is_open_case_file(path)  # noqa: SLF001
-    ):
-        source = None
-    carry_layout_sidecar(source, path, renumbered=args["format"] in ("raw", "m"))
-    return str(path)
+    renumbered = args["format"] in ("raw", "m")
+    if renumbered:
+        held = wrapper.held
+        written = numbered_for_files(held.document).buses
+        if any(str(held.handles[bus.key][1]) != str(bus.number) for bus in written):
+            source = None
+    carry_layout_sidecar(source, path, renumbered=renumbered)
+    opened = keep and open_what_was_saved(wrapper, path, args["format"])
+    return {"path": str(path), "notes": wrapper.save_notes, "opened": opened}
+
+
+def _handle_fill_values(wrapper: Wrapper, args: dict[str, Any]) -> Any:
+    """Fill values into the case. The reply is the new topology with, beside it, ``filled``
+    (what each field was before) and ``reset`` (whether a run had set the system up)."""
+    result = wrapper.fill_values(args["values"])
+    payload: dict[str, Any] = _serialize_dataclass(result.topology)
+    payload["filled"] = [_serialize_dataclass(entry) for entry in result.filled]
+    payload["reset"] = result.reset
+    return payload
 
 
 def _handle_undo_last_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -743,56 +827,30 @@ def _handle_model_doc(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     return {"model": model, "doc": wrapper.model_doc(model)}
 
 
-# ---- clone-on-write (Unit 21) ----------------------------------------------
+#: The settings of a power flow, which the wrapper checks the values of.
+_PFLOW_SETTINGS: Final = (
+    "tolerance",
+    "max_iterations",
+    "flat_start",
+    "enforce_q_limits",
+    "method",
+    "n_factorize",
+    "linesearch",
+)
 
 
-def _handle_init_clone(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.init_clone()
+def _pflow_settings(given: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of a power flow a request names."""
+    return {key: given[key] for key in _PFLOW_SETTINGS if given.get(key) is not None}
 
 
-def _handle_apply_clone_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.apply_clone_edit(
-        args["model"], args["idx"], args["param"], args["value"]
-    )
-
-
-def _handle_undo_clone_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.undo_clone_edit()
-
-
-def _handle_redo_clone_edit(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.redo_clone_edit()
-
-
-def _handle_save_clone_as(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.save_clone_as(args["name"], overwrite=bool(args.get("overwrite", False)))
-
-
-def _handle_reset_clone(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.reset_clone()
-
-
-def _handle_clone_diff(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    return wrapper.clone_diff(args["model"], args["idx"])
+def _starts_from(args: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of the power flow an analysis starts from (``pflow`` of its request)."""
+    return _pflow_settings(args.get("pflow") or {})
 
 
 def _handle_run_pflow(wrapper: Wrapper, args: dict[str, Any]) -> Any:
-    # Only the settings the request names are forwarded; the wrapper refuses a
-    # value out of range, so the worker does not rely on the REST body's checks.
-    options = {
-        key: args[key]
-        for key in (
-            "tolerance",
-            "max_iterations",
-            "flat_start",
-            "enforce_q_limits",
-            "method",
-            "n_factorize",
-            "linesearch",
-        )
-        if args.get(key) is not None
-    }
-    result = wrapper.run_pflow(**options)
+    result = wrapper.run_pflow(**_pflow_settings(args))
     if result.converged:
         # Two effects of a solved power flow that ANDES does not log (a generator held
         # at a reactive limit, a load turned into an impedance): say them as warnings.
@@ -854,19 +912,11 @@ def _handle_run_eig(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     into ``{real, imag}`` pairs, damping ratios, frequencies, mode
     count, state names, ``tds_initialized`` flag).
 
-    ANDES's ``EIG.run()`` takes no public arguments, so a ``load_model``
-    that is not ``None`` and not ``impedance`` is refused as an option the
-    ANDES engine does not have: it converts loads to constant impedance
-    for the analysis, which is what ``impedance`` asks for, and the other
-    two it cannot do.
+    ``load_model`` says what the loads are in it (``impedance``, ``power`` or ``as-case``).
     """
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise EigComputationError(
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {load_model} is not available with it"
-        )
-    return _serialize_dataclass(wrapper.run_eig())
+    return _serialize_dataclass(
+        wrapper.run_eig(load_model=args.get("load_model"), pflow=_starts_from(args))
+    )
 
 
 def _handle_run_eig_sweep(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -883,6 +933,7 @@ def _handle_run_eig_sweep(wrapper: Wrapper, args: dict[str, Any]) -> Any:
             idx=args["idx"],
             param=args["param"],
             values=args["values"],
+            pflow=_starts_from(args),
         )
     )
 
@@ -925,6 +976,7 @@ def _handle_run_cpf(wrapper: Wrapper, args: dict[str, Any]) -> Any:
             corrector_max_iter=args.get("corrector_max_iter"),
             step_min=args.get("step_min"),
             step_max=args.get("step_max"),
+            pflow=_starts_from(args),
         )
     )
 
@@ -943,6 +995,7 @@ def _handle_run_cpf_qv(wrapper: Wrapper, args: dict[str, Any]) -> Any:
             bus_idx=bus_idx,
             q_range=q_range,
             enforce_q_limits=args.get("enforce_q_limits"),
+            pflow=_starts_from(args),
         )
     )
 
@@ -979,7 +1032,7 @@ def _handle_generate_measurements_from_pflow(
     seed_raw = args.get("noise_seed")
     seed = int(seed_raw) if seed_raw is not None else None
     return _serialize_dataclass(
-        wrapper.generate_measurements_from_pflow(noise_seed=seed)
+        wrapper.generate_measurements_from_pflow(noise_seed=seed, pflow=_starts_from(args))
     )
 
 
@@ -1154,8 +1207,8 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     today (per Unit 1a's finding that disturbance / sim-params / results
     state lives in the runs slice on the web side, not the substrate):
 
-    - ``disturbances``: list of disturbance-spec dicts as the frontend
-      committed them. Empty list when no disturbances were registered.
+    - ``disturbances``: list of disturbance-spec dicts to put in the bundle, in the place of
+      those of the session, which are taken when it is left out.
     - ``sim_params``: optional dict (``tf``, ``h``, ``vars``,
       ``decimation``, ``max_rate_hz``). ``None`` skips the file.
     - ``results_csv``: optional long-form CSV body (UTF-8 string).
@@ -1169,7 +1222,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
 
     - The case file(s), read verbatim from the workspace when the
       wrapper's ``_edit_log`` is empty (no edits since load), or
-      written via ``Wrapper.save_case('xlsx', ...)`` when the case is
+      written via ``Wrapper.save_case('tensa', ...)`` when the case is
       dirty. ``case_canonical_export`` in the manifest reflects which
       path was taken.
     - The ANDES + ``tensa`` version strings.
@@ -1179,11 +1232,8 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """
     from pathlib import Path
 
-    # ANDES version is the only ANDES-side fact we need; lazy-import keeps
-    # the worker startup cost paid by other handlers.
-    import andes
-
     from tensa import __version__ as tensa_version
+    from tensa import andes_version
     from tensa.core.bundle import (
         BundleInputs,
         assemble_bundle,
@@ -1191,6 +1241,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         check_exportable_case_files,
         licence_notice,
     )
+    from tensa.core.case_disturbances import specs_of
     from tensa.core.layout import (
         LayoutError,
         check_layout_size,
@@ -1220,7 +1271,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         case_canonical_export = True
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "blank-system.xlsx"
-            wrapper.save_case("xlsx", str(target))
+            wrapper.save_case("tensa", str(target))
             case_files = ((target.name, target.read_bytes()),)
     elif edit_log:
         # Edited session: canonicalize via xlsx export. The original case
@@ -1231,7 +1282,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         with tempfile.TemporaryDirectory() as td:
             stem = case_path.stem
             target = Path(td) / f"{stem}.xlsx"
-            wrapper.save_case("xlsx", str(target))
+            wrapper.save_case("tensa", str(target))
             case_files = ((target.name, target.read_bytes()),)
     else:
         # Pristine session: ship the original case file (and any addfiles)
@@ -1243,7 +1294,9 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     # back a bundle that cannot be opened.
     check_exportable_case_files(case_files)
 
-    raw_disturbances = args.get("disturbances") or []
+    raw_disturbances = args.get("disturbances")
+    if raw_disturbances is None:
+        raw_disturbances = specs_of(wrapper._pending)  # noqa: SLF001
     if not isinstance(raw_disturbances, list):
         raise AndesAppError(
             "'disturbances' must be a list of disturbance-spec dicts"
@@ -1301,7 +1354,7 @@ def _handle_export_bundle(wrapper: Wrapper, args: dict[str, Any]) -> Any:
         sim_params=sim_params,
         results_csv=results_csv,
         run_id=run_id,
-        andes_version=str(getattr(andes, "__version__", "unknown")),
+        andes_version=andes_version(),
         tensa_version=str(tensa_version),
         layout=layout,
         notice=licence_notice(case_files, None if case_path is None else case_path.name),
@@ -1554,7 +1607,9 @@ def _handle_run_sweep_iteration(
     if not isinstance(specs_raw, list):
         raise AndesAppError("'specs' must be a list of disturbance specs")
     try:
-        specs = [_disturbance_from_dict(raw) for raw in specs_raw]
+        specs: list[Any] = [
+            raw["neutral"] if "neutral" in raw else _disturbance_from_dict(raw) for raw in specs_raw
+        ]
     except (AttributeError, TypeError, ValueError) as exc:  # a pydantic error is a ValueError
         raise AndesAppError(f"'specs' holds a disturbance that cannot be read: {exc}") from exc
 
@@ -1676,9 +1731,8 @@ def _andes_tds_stream_prep(wrapper: Wrapper, args: dict[str, Any]) -> _AndesStre
                 ) from exc
         tds_config_overrides = coerced
 
-    # QNDF on a System that has already stepped, an unknown override key, or an
-    # override value that breaks its rule: the same refusals ``Wrapper.run_tds``
-    # raises, asked for up front.
+    # An unknown override key, or an override value that breaks its rule: the same
+    # refusals ``Wrapper.run_tds`` raises, asked for up front.
     wrapper.check_tds_request(integrator_raw, tds_config_overrides)
 
     # The ANDES variables the run records beyond the streamed groups: each must be
@@ -1740,15 +1794,8 @@ def _andes_tds_stream_prep(wrapper: Wrapper, args: dict[str, Any]) -> _AndesStre
             "'vars' must be a list of variable-group names"
         )
 
-    # Resolve the System ONCE (after load); we need its Bus model to list
-    # the columns. If the wrapper has no System loaded the run will fail
-    # later — surface the same error path as before.
-    ss = wrapper._require_loaded()  # noqa: SLF001 — internal access by design
-    # Ensure setup so Bus.v exists; the wrapper would do this anyway when
-    # run_tds runs PF first.
-    wrapper._ensure_setup()  # noqa: SLF001
-    if not bool(getattr(ss.PFlow, "converged", False)):
-        ss.PFlow.run()
+    # The System the run is on, set up and at its power flow, for the columns to be listed off.
+    ss = wrapper.start_tds(load_model=args.get("load_model"), pflow=_starts_from(args))
 
     # Whether the run steps at a fixed size, so the algorithm label can be
     # honest: boxcar mean over adaptive-step samples is best-effort. Read
@@ -1852,10 +1899,10 @@ def _neutral_stream_columns(
 
     Every column is renamed with ``tensa.engines.series_names``: a group
     column by ``neutral_name_andes``, a ``dae_vars`` column by
-    ``state_name_andes`` (``state|<key>#<variable>``). A column that has no
-    neutral name (an element the book does not key) raises
-    :class:`TdsRequestError` naming the columns, before the run starts: never
-    a stream with a column silently renamed or dropped.
+    ``state_name_andes`` (``state|<key>#<variable>``). A variable of a device
+    the case has no key for keeps the name it was asked by, and a group column
+    without a key raises :class:`TdsRequestError` before the run starts: never
+    a stream with a column silently dropped.
 
     The relative quantities follow the renamed columns: ``angle_rel|<bus
     key>`` for every bus when the ``bus_v`` group is streamed, against the
@@ -1874,12 +1921,7 @@ def _neutral_stream_columns(
             unnamed.append(column)
         else:
             renamed.append(neutral)
-    for name in dae_names:
-        neutral = state_name_andes(name, book)
-        if neutral is None:
-            unnamed.append(name)
-        else:
-            renamed.append(neutral)
+    renamed += [state_name_andes(name, book) or name for name in dae_names]
     if unnamed:
         raise TdsRequestError(
             f"no neutral name for column(s) {short_repr(unnamed, 80)}: the book "
@@ -1923,19 +1965,12 @@ def _neutral_stream_columns(
         weights: list[float] = []
         for idx in syngen_idx_values:
             model = ss.SynGen.idx2model(idx)
-            entry = next(
-                (
-                    e
-                    for e in book.entries()
-                    if e.bucket == "dynamic" and e.model == model.class_name and str(e.idx) == str(idx)
-                ),
-                None,
-            )
-            if entry is None:  # the columns above were renamed, so this cannot happen
+            key = unit_key_of_machine(book, str(idx))
+            if key is None:  # the columns above were renamed, so this cannot happen
                 raise TdsRequestError(
                     f"the book does not key {model.class_name} {short_repr(idx)}"
                 )
-            unit_keys.append(entry.key.partition("/")[0])
+            unit_keys.append(key)
             # ANDES's M is 2H on the machine base Sn; the weight is H * Sn.
             # ANDES's M is 2H on the machine base Sn as the case gives it
             # (``vin``); ``setup()`` puts ``v`` on the system base, so the
@@ -2027,20 +2062,13 @@ def _handle_run_tds(
     The final ``{"type": "result", ...}`` message lands as usual at end of run.
     """
     # Everything the run would refuse for reasons known from the request and the
-    # System's state is checked here, before any stream metadata goes out and
+    # case is checked here, before any stream metadata goes out and
     # before the abort bridge starts: a refused run must not start a stream the
     # client then sees fail, nor leave a bridge thread polling (a refusal sets
     # no ``abort_flag``). The route layers validate ``h`` and the integrator
     # too; the worker does not rely on that.
-    # ANDES turns loads into constant impedance for a time-domain run
-    # (PQ.config.p2z), which is what ``impedance`` asks for; it has no other.
-    load_model = args.get("load_model")
-    if load_model is not None and load_model != "impedance":
-        raise TdsRequestError(
-            "the ANDES engine converts loads to constant impedance for a "
-            f"time-domain run; load_model {load_model} is not available with it"
-        )
     stream = bool(args.get("stream"))
+    check_load_model(args.get("load_model"))
     prep: _AndesStreamPrep | None = None
     if stream:
         if data_pipe is None or seq is None:
@@ -2083,9 +2111,8 @@ def _handle_run_tds(
                     ) from exc
             tds_config_overrides = coerced
 
-        # QNDF on a System that has already stepped, an unknown override key, or an
-        # override value that breaks its rule: the same refusals ``Wrapper.run_tds``
-        # raises, asked for up front.
+        # An unknown override key, or an override value that breaks its rule: the same
+        # refusals ``Wrapper.run_tds`` raises, asked for up front.
         wrapper.check_tds_request(integrator_raw, tds_config_overrides)
 
         # The ANDES variables the run records beyond the streamed groups.
@@ -2100,29 +2127,15 @@ def _handle_run_tds(
         controllers = wrapper.tds_controllers(parse_controllers(args.get("controllers")))
 
         # The names the recorded traces carry: with ``names: "neutral"`` each
-        # variable is renamed ``state|<key>#<variable>``, and a name that
-        # cannot be renamed fails the request before the run, as the stream's
-        # rule 3 does. No relative quantities are added to the batch traces.
+        # variable is renamed ``state|<key>#<variable>``, and one of a device
+        # with no key keeps its own, as in a stream. No relative quantities are added to the batch traces.
         names = _check_names_arg(args)
         if names == "neutral":
             book = wrapper.keys()
-            renamed_traces: list[str] = []
-            unnamed = []
-            for name in dae_names:
-                neutral = state_name_andes(name, book)
-                if neutral is None:
-                    unnamed.append(name)
-                else:
-                    renamed_traces.append(neutral)
-            if unnamed:
-                raise TdsRequestError(
-                    f"no neutral name for variable(s) {short_repr(unnamed, 80)}: "
-                    "the book does not key the device; run with names 'engine' "
-                    "to record them as ANDES names them"
-                )
-            trace_names = renamed_traces
+            trace_names = [state_name_andes(name, book) or name for name in dae_names]
         else:
             trace_names = None
+        wrapper.start_tds(load_model=args.get("load_model"), pflow=_starts_from(args))
 
     abort_flag = threading.Event()
     if abort_event.is_set():
@@ -2245,7 +2258,9 @@ def _handle_init_tds(wrapper: Wrapper, args: dict[str, Any]) -> Any:
     """Initialise TDS without stepping and report the diagnostics. A run, not a
     read: with no case loaded it raises the same no-case error as ``run_tds``."""
     # Passed on as sent: the wrapper refuses a value that is not a bool.
-    return _serialize_dataclass(wrapper.init_tds(test_init=args.get("test_init", True)))
+    return _serialize_dataclass(
+        wrapper.init_tds(test_init=args.get("test_init", True), pflow=_starts_from(args))
+    )
 
 
 def _handle_list_tds_controllers(wrapper: Wrapper, args: dict[str, Any]) -> Any:
@@ -2285,14 +2300,19 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "operating_point": _handle_operating_point,
     "fidelity": _handle_fidelity,
     "case_document": _handle_case_document,
+    "export_exchange": _handle_export_exchange,
+    "keep_solution": _handle_keep_solution,
+    "note_run": _handle_note_run,
+    "load_document": _handle_load_document,
     "add_disturbance": _handle_add_disturbance,
+    "go_through": _handle_go_through,
     "list_disturbances": _handle_list_disturbances,
-    "replay_disturbances": _handle_replay_disturbances,
     "clear_disturbances": _handle_clear_disturbances,
     "add_element": _handle_add_element,
     "edit_element": _handle_edit_element,
     "create_blank": _handle_create_blank,
     "save_case": _handle_save_case,
+    "fill_values": _handle_fill_values,
     "undo_last_edit": _handle_undo_last_edit,
     "redo_edit": _handle_redo_edit,
     "delete_element": _handle_delete_element,
@@ -2303,14 +2323,6 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "model_doc": _handle_model_doc,
     "list_dae_variables": _handle_list_dae_variables,
     "list_tds_controllers": _handle_list_tds_controllers,
-    # Unit 21 — clone-on-write file edits (init / edit / undo / redo / save-as / reset).
-    "init_clone": _handle_init_clone,
-    "apply_clone_edit": _handle_apply_clone_edit,
-    "undo_clone_edit": _handle_undo_clone_edit,
-    "redo_clone_edit": _handle_redo_clone_edit,
-    "save_clone_as": _handle_save_clone_as,
-    "reset_clone": _handle_reset_clone,
-    "clone_diff": _handle_clone_diff,
     "export_bundle": _handle_export_bundle,
     # Unit 10 — bundle import + conflict resolution.
     "import_bundle": _handle_import_bundle,
@@ -2349,6 +2361,8 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     # below, it needs the abort event) ``run_sweep_iteration``.
     "sweep_plan": _handle_sweep_plan,
     "adopt_sweep_source": _handle_adopt_sweep_source,
+    # A study that every engine answers in one shape (engines/routines.py).
+    "run_routine": lambda state, args: run_routine("andes", state, args),
     # run_tds is special-cased — it needs the abort_event. Dispatched separately.
 }
 
@@ -2411,16 +2425,15 @@ def worker_main(
     that warns on out-of-workspace file opens (see
     ``_install_strict_fs_audit_hook`` for caveats).
 
-    ``session_id`` (Unit 21) is forwarded so the wrapper's clone-on-write
-    manager can name its per-session scratch dir
-    ``<workspace>/.sessions/<session_id>/clone/`` — the same id the parent
+    ``session_id`` names the session's scratch dir,
+    ``<workspace>/.sessions/<session_id>/`` — the same id the parent
     SessionManager uses to clean up the dir on session reap.
 
     ``owner_pid`` is the parent server's pid. It goes into the scratch dir's
     owner marker so a later server can tell the dir was abandoned (see
     ``core/session_dirs.py``).
 
-    ``engine`` names the engine the session runs (``tensa.engines``); the worker
+    ``engine`` names the engine of this worker (``tensa.engines``); it
     loads its runtime and warms up only it. The default is ``andes``, and an ANDES
     worker behaves exactly as before.
 
@@ -2454,16 +2467,14 @@ def worker_main(
             # first reply through the same log capture every op's messages use:
             # the notice logger, which the capture listens to (``tensa.worker``
             # is not captured, and a line logged there never reaches the user).
-            import logging
-
-            from tensa.core.messages import NOTICE_LOGGER
-
-            logging.getLogger(NOTICE_LOGGER).info(
+            _notices.info(
                 "The Sienna engine was started and warmed up in %d s.",
                 round(warmed),
             )
         _install_strict_fs_audit_hook(workspace, engine, owner_pid)
-        return _serve_commands(ctrl, data, abort_event, workspace, session_id, owner_pid, engine)
+        return _serve_commands(
+            ctrl, data, abort_event, workspace, session_id, owner_pid, engine, warm=warmed is not None
+        )
     finally:
         uninstall_capture()
 
@@ -2476,9 +2487,14 @@ def _serve_commands(
     session_id: str | None,
     owner_pid: int | None,
     engine: str = "andes",
+    *,
+    warm: bool = False,
 ) -> int:
     """The command loop of :func:`worker_main`: read a command, run it, send the
-    reply (with what ANDES logged while it ran), until ``shutdown`` or a closed pipe."""
+    reply (with what ANDES logged while it ran), until ``shutdown`` or a closed pipe.
+
+    ``warm`` says that the engine has done its warm-up. ``get_ready`` does it where it has not,
+    so that a caller can tell the time an engine takes to start from that of its first run."""
 
     runtime = load_runtime(engine)
     # ``workspace`` is forwarded so the wrapper's snapshot methods
@@ -2501,6 +2517,15 @@ def _serve_commands(
         seq = command.get("seq")
         args = command.get("args") or {}
 
+        if op == "hello":  # asked before a first command too long for a pipe with no reader
+            data.send({"type": "result", "seq": seq, "payload": None})
+            continue
+        if op == "get_ready":
+            if not warm:
+                runtime.warm_up()
+                warm = True
+            data.send({"type": "result", "seq": seq, "payload": None})
+            continue
         if op == "shutdown":
             with contextlib.suppress(BrokenPipeError, OSError):
                 data.send({"type": "result", "seq": seq, "payload": None})
@@ -2508,22 +2533,13 @@ def _serve_commands(
 
         begin_command(str(op))
         try:
-            if op not in ENGINE_OPS[engine]:
+            if not answers(engine, str(op)):
                 others = engines_with_op(str(op))
                 if others:
                     raise EngineUnsupportedError(str(op), engine, others)
                 raise AndesAppError(f"unknown op: {op!r}")
             payload = runtime.dispatch(state, str(op), args, abort_event, data, seq)
             reply({"type": "result", "seq": seq, "payload": payload})
-        except DisturbanceCommitError as exc:
-            reply(
-                {
-                    "type": "error",
-                    "seq": seq,
-                    "category": "disturbance-commit",
-                    "detail": str(exc),
-                }
-            )
         except NoCaseLoadedError as exc:
             reply(
                 {
@@ -2567,6 +2583,8 @@ def _serve_commands(
                     "engine": exc.engine,
                     "engines_with_op": list(exc.engines_with_op),
                 }
+            if isinstance(exc, FillError):
+                extra = {"problems": [dataclasses.asdict(problem) for problem in exc.problems]}
             bundle_category = getattr(exc, "category", None)
             if isinstance(bundle_category, str) and exc.__class__.__name__ == "BundleValidationError":
                 wire_category = f"BundleValidationError:{bundle_category}"

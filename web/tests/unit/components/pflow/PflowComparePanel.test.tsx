@@ -28,6 +28,7 @@ const NAMES: ElementNames = {
 
 function result(id: string, overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 3,
@@ -106,7 +107,7 @@ describe('<PflowComparePanel />', () => {
     record('pf-1', {}, 'kundur_full');
     render(<PflowComparePanel />);
     const empty = screen.getByTestId('pflow-compare-empty');
-    expect(empty).toHaveTextContent('One power flow is kept so far (PF #1 · kundur_full');
+    expect(empty).toHaveTextContent('One power flow is kept so far (PF #1 (ANDES) · kundur_full');
     expect(empty).toHaveTextContent(/run a power flow again/);
   });
 

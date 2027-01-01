@@ -18,15 +18,8 @@
  * change what it is replaying.
  */
 import { andesClient, ProblemDetailsError, TIMEOUTS } from './client';
-import type { CloneEditResponse, SessionId } from './types';
+import type { SessionId } from './types';
 import type { JournalEntry } from '@/store/editJournal';
-
-/** Where the clone-on-write state stands after the replay, from its last response. */
-export interface ReplayedCloneState {
-  initialized: boolean;
-  undoDepth: number;
-  redoDepth: number;
-}
 
 export interface ReplayOutcome {
   /** How many entries were applied: all of them unless ``error`` is set. */
@@ -36,12 +29,28 @@ export interface ReplayOutcome {
   error: unknown;
   /** ``rev`` of the last entry applied, or ``null`` when none was. */
   appliedThroughRev: number | null;
-  /** The clone-on-write state, or ``null`` when no clone operation was replayed. */
-  clone: ReplayedCloneState | null;
 }
 
 /** How long to wait before each retry of a request the substrate found the session busy for. */
 export const BUSY_RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000];
+
+/**
+ * The same for putting a case back into a new session, which is given a minute: the
+ * session's worker may still be starting, and on a busy computer that takes a while.
+ */
+export const RELOAD_RETRY_DELAYS_MS: readonly number[] = [
+  ...BUSY_RETRY_DELAYS_MS,
+  ...Array<number>(28).fill(2000),
+];
+
+/** Whether the substrate refused a request because the session is at another one. */
+export function isBusyRefusal(err: unknown): boolean {
+  return (
+    err instanceof ProblemDetailsError &&
+    err.status === 409 &&
+    err.recovery?.kind === 'wait-for-job'
+  );
+}
 
 /**
  * Run ``request``, trying again while the substrate answers 409 "session is busy".
@@ -60,12 +69,8 @@ export async function retryWhileBusy<T>(
     try {
       return await request();
     } catch (err) {
-      const busy =
-        err instanceof ProblemDetailsError &&
-        err.status === 409 &&
-        err.recovery?.kind === 'wait-for-job';
       const delay = delaysMs[attempt];
-      if (!busy || delay === undefined) throw err;
+      if (!isBusyRefusal(err) || delay === undefined) throw err;
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
@@ -93,6 +98,11 @@ async function send(sessionId: SessionId, entry: JournalEntry): Promise<unknown>
         timeoutMs: TIMEOUTS.caseLoad,
         query: entry.cascade === true ? { cascade: 'true' } : undefined,
       });
+    case 'fill':
+      return await andesClient.post(`${base}/analyses/fill`, {
+        body: { values: entry.values },
+        timeoutMs: TIMEOUTS.caseLoad,
+      });
     case 'undo':
       return await andesClient.post(`${base}/undo-last-edit`, {
         body: {},
@@ -105,31 +115,6 @@ async function send(sessionId: SessionId, entry: JournalEntry): Promise<unknown>
       });
     case 'reload':
       return await andesClient.post(`${base}/reload`, { body: {}, timeoutMs: TIMEOUTS.caseLoad });
-    case 'clone-init':
-      return await andesClient.post(`${base}/case/clone`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
-    case 'clone-edit':
-      return await andesClient.put<CloneEditResponse>(
-        `${base}/case/clone/params/${encodeURIComponent(entry.model)}/${encodeURIComponent(entry.idx)}/${encodeURIComponent(entry.param)}`,
-        { body: { value: entry.value }, timeoutMs: TIMEOUTS.caseLoad },
-      );
-    case 'clone-undo':
-      return await andesClient.post<CloneEditResponse>(`${base}/case/clone/undo`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
-    case 'clone-redo':
-      return await andesClient.post<CloneEditResponse>(`${base}/case/clone/redo`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
-    case 'clone-reset':
-      return await andesClient.post(`${base}/case/clone/reset`, {
-        body: {},
-        timeoutMs: TIMEOUTS.caseLoad,
-      });
   }
 }
 
@@ -147,34 +132,16 @@ export async function replayJournal(
     total: entries.length,
     error: null,
     appliedThroughRev: null,
-    clone: null,
   };
   for (const entry of entries) {
-    let response: unknown;
     try {
-      response = await retryWhileBusy(() => send(sessionId, entry), busyRetryDelaysMs);
+      await retryWhileBusy(() => send(sessionId, entry), busyRetryDelaysMs);
     } catch (err) {
       outcome.error = err;
       return outcome;
     }
     outcome.applied += 1;
     outcome.appliedThroughRev = entry.rev;
-    if (entry.op === 'clone-init') {
-      outcome.clone = { undoDepth: 0, redoDepth: 0, ...outcome.clone, initialized: true };
-    } else if (entry.op === 'clone-reset') {
-      outcome.clone = { initialized: false, undoDepth: 0, redoDepth: 0 };
-    } else if (
-      entry.op === 'clone-edit' ||
-      entry.op === 'clone-undo' ||
-      entry.op === 'clone-redo'
-    ) {
-      const depths = response as CloneEditResponse;
-      outcome.clone = {
-        initialized: true,
-        undoDepth: depths.undo_depth,
-        redoDepth: depths.redo_depth,
-      };
-    }
   }
   return outcome;
 }

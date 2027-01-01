@@ -4,7 +4,7 @@ The zero rule, the axis rule, the damping ratio and the frequency of one
 eigenvalue, lifted from ``core/wrapper/eig.py`` so the Sienna engine builds
 the same ``EigResult`` the ANDES engine returns (``design/multiengine/spec.md``,
 section 9: damping, frequency and participation factors are computed by the
-code ANDES sessions already use, from the same matrices). Nothing here imports
+same code, from the same matrices). Nothing here imports
 an engine.
 """
 

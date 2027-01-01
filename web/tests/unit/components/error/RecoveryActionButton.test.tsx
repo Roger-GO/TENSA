@@ -18,11 +18,10 @@ import userEvent from '@testing-library/user-event';
 // ---- store / query mocks --------------------------------------------------
 
 const reloadMutateMock = vi.fn();
-const pflowMutateMock = vi.fn();
+const runPflowMock = vi.fn();
 const setActiveRoutineMock = vi.fn();
-const setSubModeMock = vi.fn();
-const setActiveBottomDrawerTabMock = vi.fn();
-const setBottomDrawerCollapsedMock = vi.fn();
+const openAnalysisMock = vi.fn();
+const showResultsTabMock = vi.fn();
 const showLeftSidebarTabMock = vi.fn();
 const setActivityPanelCollapsedMock = vi.fn();
 const setActivityPanelTabMock = vi.fn();
@@ -33,8 +32,9 @@ let sessionIdValue: string | null = 'sess-1';
 
 vi.mock('@/api/queries', () => ({
   useReloadCase: () => ({ mutate: reloadMutateMock, isPending: reloadPending }),
-  useRunPflow: () => ({ mutate: pflowMutateMock }),
 }));
+
+vi.mock('@/lib/usePflowRunAction', () => ({ usePflowRunAction: () => runPflowMock }));
 
 vi.mock('@/store/session', () => ({
   useSessionStore: (selector: (s: { sessionId: string | null }) => unknown) =>
@@ -46,16 +46,14 @@ vi.mock('@/store/runMode', () => ({
     selector({ setActiveRoutine: setActiveRoutineMock }),
 }));
 
-vi.mock('@/store/analyze', () => ({
-  useAnalyzeStore: (selector: (s: { setSubMode: typeof setSubModeMock }) => unknown) =>
-    selector({ setSubMode: setSubModeMock }),
+vi.mock('@/lib/selectRoutine', () => ({
+  openAnalysis: (routine: string) => openAnalysisMock(routine) as void,
 }));
 
 vi.mock('@/store/layout', () => ({
   useLayoutStore: (
     selector: (s: {
-      setActiveBottomDrawerTab: typeof setActiveBottomDrawerTabMock;
-      setBottomDrawerCollapsed: typeof setBottomDrawerCollapsedMock;
+      showResultsTab: typeof showResultsTabMock;
       showLeftSidebarTab: typeof showLeftSidebarTabMock;
       setActivityPanelCollapsed: typeof setActivityPanelCollapsedMock;
       setActivityPanelTab: typeof setActivityPanelTabMock;
@@ -63,8 +61,7 @@ vi.mock('@/store/layout', () => ({
     }) => unknown,
   ) =>
     selector({
-      setActiveBottomDrawerTab: setActiveBottomDrawerTabMock,
-      setBottomDrawerCollapsed: setBottomDrawerCollapsedMock,
+      showResultsTab: showResultsTabMock,
       showLeftSidebarTab: showLeftSidebarTabMock,
       setActivityPanelCollapsed: setActivityPanelCollapsedMock,
       setActivityPanelTab: setActivityPanelTabMock,
@@ -121,30 +118,13 @@ describe('<RecoveryActionButton />', () => {
     expect(screen.getByTestId('recovery-action')).toBeDisabled();
   });
 
-  it('run-pflow → selects the PF run mode + Analyze PF sub-mode and runs the power flow', async () => {
-    render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow first')} />);
+  it('run-pflow → opens it in the Analysis tab and runs the power flow', async () => {
+    render(<RecoveryActionButton recovery={desc('run-pflow', 'Run the power flow')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
     expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
-    expect(setSubModeMock).toHaveBeenCalledWith('pflow');
-    expect(pflowMutateMock).toHaveBeenCalledTimes(1);
-    expect(pflowMutateMock.mock.calls[0]?.[0]).toBe('sess-1');
+    expect(openAnalysisMock).toHaveBeenCalledWith('pflow');
+    expect(runPflowMock).toHaveBeenCalledTimes(1);
     expect(reloadMutateMock).not.toHaveBeenCalled();
-  });
-
-  it('open-pf (readiness-only kind) → routes identically to run-pflow', async () => {
-    render(<RecoveryActionButton recovery={desc('open-pf', 'Run power flow')} />);
-    await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActiveRoutineMock).toHaveBeenCalledWith('pflow');
-    expect(setSubModeMock).toHaveBeenCalledWith('pflow');
-    expect(pflowMutateMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('run-pflow with no session id → still routes, but starts no power flow', async () => {
-    sessionIdValue = null;
-    render(<RecoveryActionButton recovery={desc('run-pflow', 'Run power flow')} />);
-    await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setSubModeMock).toHaveBeenCalledWith('pflow');
-    expect(pflowMutateMock).not.toHaveBeenCalled();
   });
 
   it('retry → fires the onRetry callback', async () => {
@@ -161,12 +141,11 @@ describe('<RecoveryActionButton />', () => {
     expect(reloadMutateMock).not.toHaveBeenCalled();
   });
 
-  it('add-measurements → opens SE sub-mode + analysis drawer', async () => {
+  it('add-measurements → opens the state estimation in the Analysis tab', async () => {
     render(<RecoveryActionButton recovery={desc('add-measurements', 'Add more measurements')} />);
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setSubModeMock).toHaveBeenCalledWith('se');
-    expect(setActiveBottomDrawerTabMock).toHaveBeenCalledWith('analysis');
-    expect(setBottomDrawerCollapsedMock).toHaveBeenCalledWith(false);
+    expect(openAnalysisMock).toHaveBeenCalledWith('se');
+    expect(showResultsTabMock).not.toHaveBeenCalled();
   });
 
   it('load-case → reveals the left sidebar on its Project tab (case picker)', async () => {
@@ -183,7 +162,7 @@ describe('<RecoveryActionButton />', () => {
       />,
     );
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActivityPanelCollapsedMock).toHaveBeenCalledWith(false);
+    expect(showResultsTabMock).toHaveBeenCalledWith('activity');
     expect(setActivityPanelTabMock).toHaveBeenCalledWith('active');
     expect(setSelectedJobIdMock).toHaveBeenCalledWith('job-42');
   });
@@ -193,7 +172,7 @@ describe('<RecoveryActionButton />', () => {
       <RecoveryActionButton recovery={desc('wait-for-sweep', 'Wait for the sweep to finish')} />,
     );
     await userEvent.click(screen.getByTestId('recovery-action'));
-    expect(setActivityPanelCollapsedMock).toHaveBeenCalledWith(false);
+    expect(showResultsTabMock).toHaveBeenCalledWith('activity');
     expect(setActivityPanelTabMock).toHaveBeenCalledWith('active');
     expect(setSelectedJobIdMock).not.toHaveBeenCalled();
   });
@@ -214,6 +193,6 @@ describe('<RecoveryActionButton />', () => {
     await userEvent.click(text);
     expect(reloadMutateMock).not.toHaveBeenCalled();
     expect(setActiveRoutineMock).not.toHaveBeenCalled();
-    expect(setActivityPanelCollapsedMock).not.toHaveBeenCalled();
+    expect(showResultsTabMock).not.toHaveBeenCalled();
   });
 });

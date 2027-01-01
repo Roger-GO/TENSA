@@ -10,6 +10,7 @@ import {
   citationRolesOf,
   citationsText,
   companionFileNames,
+  dataLabels,
   detailsLabel,
   differsFromShipped,
   differsNote,
@@ -145,7 +146,8 @@ export function ExampleCard({
   const added = example.in_workspace || addedNow || replacedNow;
   const openNow = primary !== null && openPath === primary;
   const citations = example.citations ?? [];
-  const analyses = example.analyses ?? [];
+  // A case that is only a link says what its page offers it for; one with a file what is in it.
+  const analyses = isLinkOnly(example) ? (example.analyses ?? []) : [];
   const size = sizeText(example);
   const prov = example.provenance;
   const caveats = example.caveats ?? [];
@@ -319,7 +321,7 @@ export function ExampleCard({
       </h4>
 
       <ul
-        aria-label="Size and analyses"
+        aria-label="Size and data"
         className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-[11px]"
       >
         {size !== null ? (
@@ -341,9 +343,26 @@ export function ExampleCard({
             {ANALYSIS_LABELS[analysis]}
           </li>
         ))}
+        {dataLabels(example).map((label) => (
+          <li
+            key={label}
+            className="border-border bg-muted/40 text-foreground rounded-[var(--radius-sm)] border px-1.5 py-px"
+          >
+            {label}
+          </li>
+        ))}
       </ul>
 
       <p className="text-foreground text-[13px] leading-relaxed">{example.summary}</p>
+
+      {example.ready_for.length > 0 ? (
+        <details data-testid={`example-ready-${example.id}`} className="text-xs">
+          <summary className="text-muted-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none">
+            Ready for {example.ready_for.length} analyses
+          </summary>
+          <p className="text-foreground pt-1">{example.ready_for.join(', ')}</p>
+        </details>
+      ) : null}
 
       <p className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
         {primary !== null ? (

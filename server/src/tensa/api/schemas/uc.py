@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
+
 
 class UcOverrideSchema(BaseModel):
     """What the request adds to one generator, beyond the case file."""
@@ -35,7 +37,7 @@ class UcOverrideSchema(BaseModel):
     )
 
 
-class UcRequest(BaseModel):
+class UcRequest(RunsInAnEngine):
     """The body of ``POST /sessions/{id}/uc``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -89,6 +91,13 @@ class UcGeneratorSchema(BaseModel):
     startup: float = Field(
         description="The generator's start-up cost over the horizon, in $."
     )
+    shutdown: float = Field(
+        default=0.0,
+        description=(
+            "The generator's shut-down cost over the horizon, in $: the gencost "
+            "row's SHUTDOWN for each period it goes off in."
+        ),
+    )
     fixed: float = Field(
         description=(
             "The generator's fixed cost over the horizon, in $: the gencost "
@@ -103,6 +112,9 @@ class UcCostSchema(BaseModel):
 
     energy: float = Field(description="The energy cost over the horizon, in $.")
     startup: float = Field(description="The start-up cost over the horizon, in $.")
+    shutdown: float = Field(
+        default=0.0, description="The shut-down cost over the horizon, in $."
+    )
     fixed: float = Field(description="The fixed cost over the horizon, in $.")
     total: float = Field(description="The total cost over the horizon, in $.")
 
@@ -120,11 +132,10 @@ class UcSlackSchema(BaseModel):
     value: float = Field(description="The slack's value, in MW.")
 
 
-class UcResponse(BaseModel):
-    """The result of a unit commitment of a Sienna session."""
+class UcResponse(RanInAnEngine):
+    """The result of a unit commitment."""
 
     status: str = Field(description="completed when the commitment solved.")
-    engine: str = Field(description="The engine that ran the commitment: sienna.")
     network_model: str = Field(description="The network model the commitment used.")
     horizon_h: int = Field(description="The horizon, in hours.")
     resolution_min: int = Field(description="The period length, in minutes.")
@@ -149,7 +160,7 @@ class UcResponse(BaseModel):
         )
     )
     cost: UcCostSchema = Field(
-        description="The objective split: energy, start-up, fixed, total, in $."
+        description="The objective split: energy, start-up, shut-down, fixed, total, in $."
     )
     total_load_mw: list[float] = Field(description="The total load per period, in MW.")
     generators: dict[str, UcGeneratorSchema] = Field(

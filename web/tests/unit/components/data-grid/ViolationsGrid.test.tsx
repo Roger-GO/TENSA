@@ -4,7 +4,8 @@
  * generator reactive power).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
+import { renderWithQuery as render } from '../../helpers/gridQuery';
 import userEvent from '@testing-library/user-event';
 
 import { useCaseStore } from '@/store/case';
@@ -103,12 +104,13 @@ describe('<ViolationsGrid />', () => {
       '1 line has no rating (rate_a) and is not checked for overload.',
     );
     // ...and how to bring a line into the check.
-    expect(empty).toHaveTextContent("Set a line's rate_a in the Inspector to check it.");
+    expect(empty).toHaveTextContent("Set a line's rate_a in the Properties tab to check it.");
   });
 
   // The operating point read back after a time-domain run: converged, with the
   // bus voltages and nothing else (``GET /operating-point``).
   const operatingPoint: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId('run-op'),
     converged: true,
     iterations: 0,
@@ -139,7 +141,7 @@ describe('<ViolationsGrid />', () => {
     const empty = screen.getByTestId('violations-grid-empty');
     expect(empty).not.toHaveTextContent('No limit is violated');
     expect(empty).toHaveTextContent('A time-domain run is not checked against the limits.');
-    expect(empty).toHaveTextContent('Reset the run and run a power flow');
+    expect(empty).toHaveTextContent('Run a power flow to check the bus voltages');
   });
 
   it('says nothing of a run while the power flow is the latest result', () => {

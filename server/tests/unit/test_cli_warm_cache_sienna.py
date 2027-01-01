@@ -45,6 +45,7 @@ def test_engine_sienna_calls_setup_with_the_options(calls: list[dict[str, Any]])
             "--project",
             "/tmp/dyn",
             "--allow-julia-mismatch",
+            "--no-compile",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -52,6 +53,7 @@ def test_engine_sienna_calls_setup_with_the_options(calls: list[dict[str, Any]])
     assert calls[0]["julia"] == Path("/opt/julia/bin/julia")
     assert calls[0]["project"] == Path("/tmp/dyn")
     assert calls[0]["allow_julia_mismatch"] is True
+    assert calls[0]["compile_image"] is False
     assert callable(calls[0]["echo"])
 
 
@@ -61,6 +63,7 @@ def test_engine_sienna_defaults(calls: list[dict[str, Any]]) -> None:
     assert calls[0]["julia"] is None
     assert calls[0]["project"] is None
     assert calls[0]["allow_julia_mismatch"] is False
+    assert calls[0]["compile_image"] is True
 
 
 def test_a_setup_error_is_printed_and_exits_1(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,6 +130,7 @@ def test_andes_options_with_engine_sienna_are_usage_errors(
         ["--julia", "/opt/julia/bin/julia"],
         ["--project", "/tmp/dyn"],
         ["--allow-julia-mismatch"],
+        ["--no-compile"],
     ],
 )
 def test_sienna_options_without_engine_sienna_are_usage_errors(

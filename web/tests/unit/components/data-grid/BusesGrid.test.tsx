@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithQuery as render } from '../../helpers/gridQuery';
+import { withFields } from '../../helpers/withFields';
 import userEvent from '@testing-library/user-event';
 
 import { useCaseStore } from '@/store/case';
@@ -25,7 +26,7 @@ import type { TopologySummary, PflowResult } from '@/api/types';
 let mockTopology: TopologySummary | null = null;
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
-  return { ...actual, useCurrentTopology: () => mockTopology };
+  return { ...actual, useCurrentTopology: () => mockTopology && withFields(mockTopology) };
 });
 
 import { BusesGrid, computeBusInjections } from '@/components/data-grid/BusesGrid';
@@ -205,17 +206,18 @@ describe('<BusesGrid /> voltage limits', () => {
     expect(headers.slice(0, 7).map((h) => h.replace(/[·▲▼]/g, ''))).toEqual([
       'idx',
       'name',
-      'Vn (kV)',
+      'Base voltage (kV)',
       'V (pu)',
-      'vmin (pu)',
-      'vmax (pu)',
+      'Lower voltage limit (pu)',
+      'Upper voltage limit (pu)',
       'Limit check',
     ]);
     // A limit reads as the case holds it, not to three decimals.
-    expect(cells('1', 'vmin', 'vmax')).toEqual(['0.9', '1.1']);
-    expect(cells('2', 'vmin', 'vmax')).toEqual(['1', '1.02']);
-    // A bus whose case sets none shows the default it is judged on.
-    expect(cells('3', 'vmin', 'vmax')).toEqual(['0.95', '1.05']);
+    expect(cells('1', 'v_min_pu', 'v_max_pu')).toEqual(['0.9', '1.1']);
+    expect(cells('2', 'v_min_pu', 'v_max_pu')).toEqual(['1', '1.02']);
+    // A bus whose case sets none says so, with the default it is judged on.
+    expect(cells('3', 'v_min_pu', 'v_max_pu')).toEqual(['not given', 'not given']);
+    expect(screen.getByTestId('buses-grid-cell-3-v_min_pu').title).toContain('0.95 is taken');
   });
 
   it('shows no verdict before a power flow has converged', () => {
@@ -302,8 +304,12 @@ describe('<BusesGrid /> units', () => {
     mockTopology = KV_TOPOLOGY;
     usePflowStore.setState({ lastRun: pfConverged() });
     render(<BusesGrid />);
-    expect(headers().slice(V, VMAX + 1)).toEqual(['V (pu)', 'vmin (pu)', 'vmax (pu)']);
-    expect(cells('1', 'v', 'vmin', 'vmax')).toEqual(['1.060', '0.9', '1.1']);
+    expect(headers().slice(V, VMAX + 1)).toEqual([
+      'V (pu)',
+      'Lower voltage limit (pu)',
+      'Upper voltage limit (pu)',
+    ]);
+    expect(cells('1', 'v', 'v_min_pu', 'v_max_pu')).toEqual(['1.060', '0.9', '1.1']);
   });
 
   it('reads V and its limits in kV, each bus times its rated voltage, in the actual mode', () => {
@@ -311,11 +317,15 @@ describe('<BusesGrid /> units', () => {
     useUnitsStore.setState({ mode: 'actual' });
     usePflowStore.setState({ lastRun: pfConverged() });
     render(<BusesGrid />);
-    expect(headers().slice(V, VMAX + 1)).toEqual(['V (kV)', 'vmin (kV)', 'vmax (kV)']);
+    expect(headers().slice(V, VMAX + 1)).toEqual([
+      'V (kV)',
+      'Lower voltage limit (kV)',
+      'Upper voltage limit (kV)',
+    ]);
     // Bus 1: 1.06 pu on 230 kV, limits 0.9 and 1.1 pu.
-    expect(cells('1', 'v', 'vmin', 'vmax')).toEqual(['243.800', '207', '253']);
+    expect(cells('1', 'v', 'v_min_pu', 'v_max_pu')).toEqual(['243.800', '207', '253']);
     // Bus 2: 1.045 pu on 13.8 kV, the 0.95 / 1.05 default limits.
-    expect(cells('2', 'v', 'vmin', 'vmax')).toEqual(['14.421', '13.11', '14.49']);
+    expect(cells('2', 'v', 'v_min_pu', 'v_max_pu')).toEqual(['14.421', 'not given', 'not given']);
     // The angle is degrees in either mode.
     expect(cells('2', 'theta')).toEqual(['-4.985']);
   });
@@ -343,7 +353,11 @@ describe('<BusesGrid /> units', () => {
     useUnitsStore.setState({ mode: 'actual' });
     usePflowStore.setState({ lastRun: pfConverged() });
     render(<BusesGrid />);
-    expect(headers().slice(V, VMAX + 1)).toEqual(['V (pu)', 'vmin (pu)', 'vmax (pu)']);
+    expect(headers().slice(V, VMAX + 1)).toEqual([
+      'V (pu)',
+      'Lower voltage limit (pu)',
+      'Upper voltage limit (pu)',
+    ]);
     expect(cells('1', 'v')).toEqual(['1.060']);
   });
 
@@ -361,7 +375,11 @@ describe('<BusesGrid /> units', () => {
     useUnitsStore.setState({ mode: 'actual' });
     usePflowStore.setState({ lastRun: pfConverged() });
     render(<BusesGrid />);
-    expect(headers().slice(V, VMAX + 1)).toEqual(['V (pu)', 'vmin (pu)', 'vmax (pu)']);
+    expect(headers().slice(V, VMAX + 1)).toEqual([
+      'V (pu)',
+      'Lower voltage limit (pu)',
+      'Upper voltage limit (pu)',
+    ]);
     expect(cells('1', 'v')).toEqual(['1.060']);
   });
 
@@ -400,6 +418,7 @@ describe('computeBusInjections', () => {
 
   it('sums what the devices of a bus inject, loads counted negative', () => {
     const map = computeBusInjections({
+      engine: 'andes',
       ...base,
       generator_outputs: { G1: { p: 100, q: 20, v: 1.0, bus: 1 } },
       load_consumption: { L1: { p: 30, q: 5, bus: 1 }, L2: { p: 70, q: 15, bus: 2 } },
@@ -410,6 +429,7 @@ describe('computeBusInjections', () => {
 
   it("leaves a bus's reactive injection null when a device on it has none (a DC power flow)", () => {
     const map = computeBusInjections({
+      engine: 'andes',
       ...base,
       generator_outputs: { G1: { p: 100, q: null, v: 1.0, bus: 1 } },
       load_consumption: { L1: { p: 30, q: null, bus: 1 } },

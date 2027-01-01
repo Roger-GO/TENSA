@@ -3,9 +3,10 @@
 These are the substrate's contract for how callers describe ANDES events.
 The wrapper translates each ``DisturbanceSpec`` into the corresponding
 ``ss.add('Fault', ...)`` / ``ss.add('Toggle', ...)`` / ``ss.add('Alter', ...)``
-keyword arguments at disturbance-add time. All disturbances require pre-setup
-state — ANDES rejects post-setup ``add()`` calls regardless of model type
-(verified against ANDES 2.0.0 ``andes/system/facade.py:362-407``).
+keyword arguments at disturbance-add time. ANDES rejects ``add()`` calls after ``setup()``
+regardless of model type (verified against ANDES 2.0.0
+``andes/system/facade.py:362-407``), so after a run the wrapper adds them to a
+System it builds afresh from the case.
 
 The exact field-level mapping into ANDES kwargs is intentionally narrow here.
 Fields beyond what's listed are out of scope for v0.2's editor UX (per the
@@ -17,6 +18,13 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+BOLTED_FAULT_PU = 1.0e-8
+"""The reactance a bolted fault is solved with where an engine divides by its impedance.
+
+It leaves a voltage of about 1e-7 pu at the bus, and the swings of a run are those of any
+smaller one to seven figures.
+"""
 
 
 class FaultSpec(BaseModel):
@@ -38,7 +46,9 @@ class FaultSpec(BaseModel):
     tc: float = Field(
         ..., description="Time the fault is cleared, in seconds. Must be > tf."
     )
-    xf: float = Field(0.0001, description="Fault reactance in pu.")
+    xf: float = Field(
+        0.0001, description="Fault reactance in pu. Zero with ``rf`` zero is a bolted fault."
+    )
     rf: float = Field(0.0, description="Fault resistance in pu.")
 
 
@@ -118,7 +128,9 @@ class AlterSpec(BaseModel):
         ...,
         description=(
             "Operand applied via ``method`` (the absolute value when "
-            "method='=', the delta/factor otherwise)."
+            "method='=', the delta/factor otherwise). A value or a delta is in the "
+            "unit the case has the parameter in: per unit of the device's own rating "
+            "where the parameter is."
         ),
     )
 
@@ -143,6 +155,7 @@ DisturbanceSpec = Annotated[
 
 
 __all__ = [
+    "BOLTED_FAULT_PU",
     "AlterSpec",
     "DisturbanceSpec",
     "FaultSpec",

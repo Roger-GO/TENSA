@@ -8,9 +8,10 @@
  *
  * Routing table (`recovery.kind` → side effect):
  *
- * - `reload-case` / `SetupFailed` → `useReloadCase().mutate(sessionId)`.
- * - `run-pflow` / `open-pf` → select the PF run mode (`useRunModeStore`),
- *   surface the Analyze panel's PF sub-mode (`useAnalyzeStore`), AND run the
+ * - `reload-case` → `useReloadCase().mutate(sessionId)`: the server asks for it
+ *   when the worker of the session died, and for nothing else.
+ * - `run-pflow` → select the PF run mode (`useRunModeStore`),
+ *   open the Analysis tab on it (`openAnalysis`), AND run the
  *   power flow, so the one click does what the label says.
  * - `retry` → re-run the failed mutation. The variables live on the
  *   `JobRecord.request_summary` (Unit 6); the caller wires the actual
@@ -18,7 +19,7 @@
  *   mutation produced the failed job). With no `onRetry` the button is a
  *   no-op affordance.
  * - `add-measurements` → open the SE measurements affordance
- *   (`useAnalyzeStore().setSubMode('se')` + reveal the analysis drawer).
+ *   (the Analysis tab on the state estimation).
  * - `load-case` → focus the case picker (reveal the left sidebar where the
  *   workspace file picker lives).
  * - `wait-for-job` / `wait-for-sweep` → focus / open the Activity panel for
@@ -37,7 +38,7 @@ import { usePflowRunAction } from '@/lib/usePflowRunAction';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
 import { useRunModeStore } from '@/store/runMode';
-import { useAnalyzeStore } from '@/store/analyze';
+import { openAnalysis } from '@/lib/selectRoutine';
 import { useLayoutStore } from '@/store/layout';
 import { isKnownRecoveryKind, type RecoveryDescriptor } from '@/lib/recovery';
 
@@ -83,13 +84,9 @@ function useRecoveryHandler(
   const reloadCase = useReloadCase();
   const sessionId = useSessionStore((s) => s.sessionId);
   const pflowRunning = usePflowStore((s) => s.isRunning);
-  const runPflow = usePflowRunAction(() => {
-    if (sessionId !== null) reloadCase.mutate(sessionId);
-  });
+  const runPflow = usePflowRunAction();
   const setActiveRoutine = useRunModeStore((s) => s.setActiveRoutine);
-  const setSubMode = useAnalyzeStore((s) => s.setSubMode);
-  const setActiveBottomDrawerTab = useLayoutStore((s) => s.setActiveBottomDrawerTab);
-  const setBottomDrawerCollapsed = useLayoutStore((s) => s.setBottomDrawerCollapsed);
+  const showResultsTab = useLayoutStore((s) => s.showResultsTab);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
   const setActivityPanelCollapsed = useLayoutStore((s) => s.setActivityPanelCollapsed);
   const setActivityPanelTab = useLayoutStore((s) => s.setActivityPanelTab);
@@ -111,14 +108,13 @@ function useRecoveryHandler(
       };
 
     case 'run-pflow':
-    case 'open-pf':
       // Select the PF run mode AND surface the Analyze panel's PF sub-mode
       // so the user lands on the prerequisite routine, then run it: a button
-      // that only navigated left the user to find the Run PF button unaided.
+      // that only navigated left the user to find the Run power flow button unaided.
       return {
         onActivate: () => {
           setActiveRoutine('pflow');
-          setSubMode('pflow');
+          openAnalysis('pflow');
           runPflow();
         },
         pending: pflowRunning,
@@ -133,14 +129,11 @@ function useRecoveryHandler(
       };
 
     case 'add-measurements':
-      // Open the SE measurements affordance: switch the Analyze panel to the
-      // SE sub-mode and reveal the bottom drawer's analysis tab where the
-      // "Generate measurements" control lives.
+      // Open state estimation in the Analysis tab, which has the
+      // "Generate measurements" control.
       return {
         onActivate: () => {
-          setSubMode('se');
-          setActiveBottomDrawerTab('analysis');
-          setBottomDrawerCollapsed(false);
+          openAnalysis('se');
         },
         pending: false,
       };
@@ -162,6 +155,7 @@ function useRecoveryHandler(
         onActivate: () => {
           setActivityPanelCollapsed(false);
           setActivityPanelTab('active');
+          showResultsTab('activity');
           if (jobId !== undefined) setSelectedJobId(jobId);
         },
         pending: false,

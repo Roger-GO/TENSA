@@ -12,7 +12,7 @@
  * v2.0 polish Unit 2 extensions:
  *
  * - Failed pill now exposes an inline Reload button + new "Cannot reach
- *   substrate" copy.
+ *   the server" copy.
  * - Reload click invokes the store's ``hardReset`` action (which in
  *   production clears sessionStorage + reloads the tab).
  */
@@ -65,7 +65,7 @@ describe('<RecoveryBadge />', () => {
     render(<RecoveryBadge />);
     const badge = screen.getByTestId('recovery-badge-failed');
     expect(badge).toBeInTheDocument();
-    expect(badge).toHaveTextContent(/Cannot reach substrate/i);
+    expect(badge).toHaveTextContent(/Cannot reach the server/i);
     expect(badge.className).toMatch(/bg-danger/);
     expect(badge.className).toMatch(/text-danger/);
     // The Reconnecting pill is NOT rendered.

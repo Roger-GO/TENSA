@@ -1,0 +1,284 @@
+{
+ "names": [
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 1,
+   "key": "bus:1"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 2,
+   "key": "bus:2"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 3,
+   "key": "bus:3"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 4,
+   "key": "bus:4"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 5,
+   "key": "bus:5"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 6,
+   "key": "bus:6"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 7,
+   "key": "bus:7"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 8,
+   "key": "bus:8"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 9,
+   "key": "bus:9"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 10,
+   "key": "bus:10"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "101-102-i_1",
+   "key": "branch:5-6-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "101-102-i_2",
+   "key": "branch:5-6-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "102-3-i_1",
+   "key": "branch:6-7-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "102-3-i_2",
+   "key": "branch:6-7-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "3-13-i_1",
+   "key": "branch:7-8-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "3-13-i_2",
+   "key": "branch:7-8-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "3-13-i_3",
+   "key": "branch:7-8-3"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "13-112-i_1",
+   "key": "branch:8-9-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "13-112-i_2",
+   "key": "branch:8-9-2"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "112-111-i_1",
+   "key": "branch:9-10-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "112-111-i_2",
+   "key": "branch:9-10-2"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "1-101-i_1",
+   "key": "branch:1-5-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "2-102-i_1",
+   "key": "branch:2-6-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "12-112-i_1",
+   "key": "branch:3-9-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "11-111-i_1",
+   "key": "branch:4-10-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load72",
+   "key": "load:7-2"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load81",
+   "key": "load:8-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "Slack",
+   "idx": "generator-1-1",
+   "key": "gen:1-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-2-1",
+   "key": "gen:2-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-3-1",
+   "key": "gen:3-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-4-1",
+   "key": "gen:4-1"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-1-1/GENROU",
+   "key": "gen:1-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-1-1/TGOV1",
+   "key": "gen:1-1/governor"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-2-1/GENROU",
+   "key": "gen:2-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-2-1/TGOV1",
+   "key": "gen:2-1/governor"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-3-1/GENROU",
+   "key": "gen:3-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-3-1/TGOV1",
+   "key": "gen:3-1/governor"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "GENROU",
+   "idx": "generator-4-1/GENROU",
+   "key": "gen:4-1/machine"
+  },
+  {
+   "bucket": "dynamic",
+   "model": "TGOV1",
+   "idx": "generator-4-1/TGOV1",
+   "key": "gen:4-1/governor"
+  }
+ ],
+ "notes": [],
+ "dynamics_notes": [
+  "gen:1-1/exciter, gen:2-1/exciter, gen:3-1/exciter, gen:4-1/exciter: left out, because PowerSystems has no model EXDC2"
+ ],
+ "left_out": {
+  "gen:2-1/exciter": "PowerSystems has no model EXDC2",
+  "gen:1-1/exciter": "PowerSystems has no model EXDC2",
+  "gen:3-1/exciter": "PowerSystems has no model EXDC2",
+  "gen:4-1/exciter": "PowerSystems has no model EXDC2",
+  "area:2": "PowerSystems has no model Area",
+  "area:1": "PowerSystems has no model Area"
+ },
+ "unsupported": [
+  {
+   "model": "EXDC2",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:1-1/exciter",
+   "reason": "PowerSystems has no model EXDC2",
+   "bus": 1
+  },
+  {
+   "model": "EXDC2",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:2-1/exciter",
+   "reason": "PowerSystems has no model EXDC2",
+   "bus": 2
+  },
+  {
+   "model": "EXDC2",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:3-1/exciter",
+   "reason": "PowerSystems has no model EXDC2",
+   "bus": 3
+  },
+  {
+   "model": "EXDC2",
+   "handling": "dropped",
+   "id": "1",
+   "key": "gen:4-1/exciter",
+   "reason": "PowerSystems has no model EXDC2",
+   "bus": 4
+  }
+ ]
+}

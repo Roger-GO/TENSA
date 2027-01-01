@@ -10,7 +10,7 @@
  * - Happy path: with a converged PF result on the session, the dialog
  *   fires the GET, renders the plain-text body + structured tables.
  * - Empty state: with NO PF result on the session, the dialog renders
- *   the "Run PFlow first" hint per tab without firing a network call.
+ *   the "Run the power flow first" hint per tab without firing a network call.
  * - Tab switch: clicking the TDS tab fires the GET against the TDS
  *   route only after the user has switched.
  */
@@ -141,6 +141,7 @@ afterEach(() => {
 function seedConvergedPflow() {
   usePflowStore.setState({
     lastRun: {
+      engine: 'andes',
       run_id: parseRunId('pf-run-1'),
       converged: true,
       iterations: 4,
@@ -207,7 +208,9 @@ describe('<ReportDialog /> — empty state', () => {
     useReportDialogStore.getState().openDialog('pflow');
     render(withQueryClient(<ReportDialog />));
     expect(await screen.findByTestId('report-dialog')).toBeInTheDocument();
-    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(/run pflow first/i);
+    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(
+      /run the power flow first/i,
+    );
     // Empty-state path must NOT fire a network call (would 409 anyway).
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -299,13 +302,15 @@ describe('<ReportDialog /> — happy path', () => {
 
 describe('<ReportDialog /> — error path', () => {
   it('treats a 409 as the empty state with the substrate detail message', async () => {
-    fetchSpy.mockResolvedValue(makeProblemResponse(409, 'Run PFlow first.'));
+    fetchSpy.mockResolvedValue(makeProblemResponse(409, 'Run the power flow first.'));
     seedConvergedPflow();
     useReportDialogStore.getState().openDialog('pflow');
     render(withQueryClient(<ReportDialog />));
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
-    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(/run pflow first/i);
+    expect(await screen.findByTestId('report-empty-pflow')).toHaveTextContent(
+      /run the power flow first/i,
+    );
   });
 
   it('renders a role=alert for non-409 errors', async () => {
@@ -333,7 +338,7 @@ describe('<ReportDialog /> Save as HTML', () => {
     open();
     expect(screen.getByTestId('report-save-html')).toBeDisabled();
     expect(screen.getByTestId('report-save-html-hint')).toHaveTextContent(
-      'Run a power flow or a time-domain simulation to have something to save.',
+      'Run an analysis to have something to save.',
     );
   });
 
@@ -364,6 +369,7 @@ describe('<ReportDialog /> Save as HTML', () => {
     useRunsStore.setState({ runs: {}, activeRunId: null });
     usePflowHistoryStore.getState().record(
       {
+        engine: 'andes',
         run_id: parseRunId('pf-kept'),
         converged: true,
         iterations: 3,

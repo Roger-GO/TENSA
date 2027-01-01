@@ -22,10 +22,18 @@ class TopologyEntry:
     name: str
     kind: str  # ANDES model class name (e.g., "Bus", "Line", "GENROU")
     params: dict[str, Any] = field(default_factory=dict)
+    # What a run takes for each param the case does not give.
+    defaults: dict[str, Any] = field(default_factory=dict)
     # The element's key (section 4 of ``design/multiengine/spec.md``): the same
     # in every engine that loads the case. ``None`` where the entry was built
     # away from the key book.
     key: str | None = None
+    # What the case gives of it by the case's own names and units
+    # (``tensa.engines.language.element_fields``), for an element of the network.
+    fields: dict[str, Any] = field(default_factory=dict)
+    # Whether a run has it: it is in service itself, and so is every bus it stands on
+    # (``tensa.engines.language.running``). ``u`` of ``params`` is its own state alone.
+    in_service: bool = True
 
 
 @dataclass
@@ -56,6 +64,9 @@ class TopologySnapshot:
     # case carries no entries for any of the seven Unit-8 model classes —
     # e.g., a stock IEEE 14 .raw without the .dyr addfile.
     controllers: list[TopologyEntry] = field(default_factory=list)
+    # Every other device of the case: motors, frequency and phase measurements, the DC
+    # network and its converters, jumpers, areas and what is worked out over them.
+    others: list[TopologyEntry] = field(default_factory=list)
     # System nominal frequency in Hz (``ss.config.freq``): the base a
     # per-unit rotor speed converts to Hz with. A RAW header or the ``_config``
     # of an xlsx / json file sets it; any other case has ANDES's default of 60.
@@ -104,6 +115,26 @@ class DeletedDisturbance:
 
 
 @dataclass
+class FilledValue:
+    """One value a fill wrote, with what the case had there (``None`` for nothing)."""
+
+    key: str
+    field: str
+    value: float | int | str
+    before: float | int | str | None
+
+
+@dataclass
+class FillResult:
+    """What a fill did. ``reset`` is true when a run had set the system up: it was built again
+    with the values, so the results of the runs before are no longer those of the case."""
+
+    topology: TopologySnapshot
+    filled: list[FilledValue]
+    reset: bool
+
+
+@dataclass
 class DeleteResult:
     """What ``Wrapper.delete_element`` did.
 
@@ -130,7 +161,7 @@ class LineFlow:
     rating (a ``rate_a`` of zero).
     """
 
-    # ``q`` and ``q_to`` are ``None`` for a DC power flow (a Sienna session's
+    # ``q`` and ``q_to`` are ``None`` for a DC power flow (Sienna's
     # ``method`` dc or ptdf-dc), which computes no reactive power; an AC power
     # flow, and every ANDES one, fills them.
     p: float
@@ -237,6 +268,9 @@ class TdsBatchResult:
     final_t: float
     callpert_count: int  # how many times the per-step hook fired
     integrator: str = "trapezoidal"  # the integrator the run used, by its API name
+    aborted: bool = False  # it was asked to stop, and did before its end time
+    message: str | None = None  # why it ended early, where that is known
+    notes: list[str] = field(default_factory=list)  # what the loads were in the run
 
 
 @dataclass

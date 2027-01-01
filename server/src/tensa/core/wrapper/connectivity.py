@@ -44,8 +44,7 @@ class ConnectivityMixin(WrapperBase):
         when ``info=True``; we pass ``info=False`` so the substrate
         stays quiet (the wire payload carries everything the UI needs).
         """
-        ss = self._require_loaded()
-        self._ensure_setup()
+        ss = self._as_the_case_is()
 
         ss.connectivity(info=False)
 

@@ -56,7 +56,7 @@ import type { ResolvedTheme } from '@/store/theme';
  *
  * Empty state:
  *
- * - ``result === null`` → "Run CPF to see the nose curve."
+ * - ``result === null`` → "Run the continuation power flow to see the nose curve."
  * - ``lambdas.length === 0`` → "CPF returned no continuation steps."
  *
  * Linked selection (Unit 12 plan):
@@ -407,7 +407,7 @@ export function CPFCurveChart({
           className,
         )}
       >
-        Run CPF to see the nose curve.
+        Run the continuation power flow to see the nose curve.
       </div>
     );
   }
@@ -528,9 +528,8 @@ export function CPFCurveChart({
         )}
       >
         <span>
-          CPF {result.mode === 'qv' ? 'QV-curve' : 'PV-curve / nose-curve'} —{' '}
-          {result.lambdas.length} steps, max {result.mode === 'qv' ? 'Q' : 'lambda'} ={' '}
-          {result.max_lam.toFixed(4)}
+          CPF {result.mode === 'qv' ? 'QV-curve' : 'PV-curve / nose-curve'}: {result.lambdas.length}{' '}
+          steps, max {result.mode === 'qv' ? 'Q' : 'lambda'} = {result.max_lam.toFixed(4)}
           {!result.truncated ? null : atTarget ? (
             ' (at the target)'
           ) : (

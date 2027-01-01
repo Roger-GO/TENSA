@@ -101,9 +101,9 @@ def test_matpower_case118_lines_matched_by_bus_pair() -> None:
 
 @pytest.mark.integration
 def test_wscc9_three_winding_transformer() -> None:
-    # ANDES turns the file's three-winding transformer into a star bus the
-    # file does not number and three lines to it: one bus and three lines get
-    # engine keys, and the nine branches of the file keep theirs.
+    # A three-winding transformer is a star of three branches around a bus of its own, here and
+    # in the case: that bus and those branches get keys like any other, and the nine branches
+    # the file has keep theirs.
     ss, identity = _load("wscc9/wscc9_3wxfr.raw", None)
     book = assign_andes_keys(ss, identity)
 
@@ -111,20 +111,11 @@ def test_wscc9_three_winding_transformer() -> None:
     file_lines = [entry for entry in line_entries if entry.source == "file"]
     assert len(file_lines) == 9
 
-    engine_bus_entries = [
-        entry
-        for entry in book.entries()
-        if entry.model == "Bus" and entry.key.startswith("engine:andes:")
+    star = [entry for entry in line_entries if entry.source != "file"]
+    assert [(entry.key, entry.bucket) for entry in star] == [
+        (f"branch:{bus}-10-1", "transformer") for bus in (4, 5, 6)
     ]
-    assert len(engine_bus_entries) == 1
-    engine_line_entries = [
-        entry
-        for entry in line_entries
-        if entry.key.startswith("engine:andes:")
-    ]
-    assert len(engine_line_entries) == 3
-    assert all(entry.bucket == "other" for entry in engine_bus_entries)
-    assert all(entry.bucket == "other" for entry in engine_line_entries)
+    assert book.entry_of("bus:10") is not None
 
     assert len(book.problems) == 1
     assert "three-winding" in book.problems[0]

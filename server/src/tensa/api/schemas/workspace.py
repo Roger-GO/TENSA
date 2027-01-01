@@ -44,7 +44,7 @@ class WorkspaceFile(BaseModel):
             "Computed from ``stat.st_mtime`` at list time."
         ),
     )
-    format: Literal["xlsx", "raw", "dyr", "json", "m"] = Field(
+    format: Literal["xlsx", "raw", "dyr", "json", "m", "veragrid"] = Field(
         ...,
         description=(
             "Detected file format from the extension. Matches one of the "

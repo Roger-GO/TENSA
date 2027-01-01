@@ -1,0 +1,52 @@
+0, 100.0, 33, 0, 0, 60.0
+Six buses: parallel circuits, tap, phase shifter, shunt
+Data made for the tests, no publication
+1, 'GEN 1       ', 13.8, 3, 1, 1, 1, 1.03, 0.0, 1.1, 0.9, 1.1, 0.9
+2, 'GEN 2       ', 18.0, 2, 1, 1, 1, 1.02, 0.0, 1.1, 0.9, 1.1, 0.9
+3, 'HV 3        ', 230.0, 1, 1, 1, 1, 1.0, 0.0, 1.1, 0.9, 1.1, 0.9
+4, 'HV 4        ', 230.0, 1, 1, 1, 1, 1.0, 0.0, 1.1, 0.9, 1.1, 0.9
+5, 'HV 5        ', 230.0, 1, 1, 1, 1, 1.0, 0.0, 1.1, 0.9, 1.1, 0.9
+6, 'MV 6        ', 115.0, 1, 1, 1, 1, 1.0, 0.0, 1.1, 0.9, 1.1, 0.9
+0 / END OF BUS DATA, BEGIN LOAD DATA
+5, '1 ', 1, 1, 1, 90.0, 30.0, 0.0, 0.0, 0.0, 0.0, 1
+6, '1 ', 1, 1, 1, 60.0, 15.0, 0.0, 0.0, 0.0, 0.0, 1
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+5, '1 ', 1, 0.0, 20.0
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+1, '1 ', 70.0, 20.0, 9999.0, -9999.0, 1.03, 0, 250.0, 0.004, 0.25, 0.0, 0.0, 1.0, 1, 100.0, 9999.0, 0.0, 1,1.0, 0,1.0, 0,1.0, 0,1.0, 0, 1.0
+2, '1 ', 80.0, 10.0, 9999.0, -9999.0, 1.02, 0, 120.0, 0.003, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 9999.0, 0.0, 1,1.0, 0,1.0, 0,1.0, 0,1.0, 0, 1.0
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+3, 4, '1 ', 0.01, 0.08, 0.12, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+3, 4, '2 ', 0.02, 0.12, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+3, 5, '1 ', 0.012, 0.1, 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+4, 5, '1 ', 0.015, 0.11, 0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
+3, 1, 0, '1 ', 1, 2, 1, 0.0, 0.0, 2, '            ', 1, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+0.003, 0.1, 250.0
+1.025, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0, 0.0
+1.0, 0.0
+4, 2, 0, '1 ', 1, 2, 1, 0.0, 0.0, 2, '            ', 1, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+0.004, 0.12, 150.0
+0.975, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0, 0.0
+1.0, 0.0
+5, 6, 0, '1 ', 1, 2, 1, 0.0, 0.0, 2, '            ', 1, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+0.004, 0.08, 100.0
+1.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0, 0.0
+1.0, 0.0
+4, 6, 0, '1 ', 1, 2, 1, 0.0, 0.0, 2, '            ', 1, 1,1.0, 0,1.0, 0,1.0, 0,1.0
+0.005, 0.1, 100.0
+1.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0, 0.0
+1.0, 0.0
+0 / END OF TRANSFORMER DATA, BEGIN AREA DATA
+0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA
+0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA
+0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION DATA
+0 / END OF IMPEDANCE CORRECTION DATA, BEGIN MULTI-TERMINAL DC DATA
+0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA
+0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA
+0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA
+0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA
+0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA
+0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA
+0 / END OF SWITCHED SHUNT DATA
+Q

@@ -78,7 +78,7 @@ export const ControllerNode = memo(function ControllerNode({ data, selected }: N
         // colour, and "!" mark.
         aria-label={
           d.orphan
-            ? `${controllerSubKindLabel(d.subKind)} ${d.kind} ${d.idx}, orphaned — parent device not found`
+            ? `${controllerSubKindLabel(d.subKind)} ${d.kind} ${d.idx}, orphaned: parent device not found`
             : `${controllerSubKindLabel(d.subKind)} ${d.kind} ${d.idx}`
         }
         className={cn(
@@ -92,7 +92,7 @@ export const ControllerNode = memo(function ControllerNode({ data, selected }: N
         )}
         title={
           d.orphan
-            ? `${d.kind} ${d.idx} — parent device not found on the diagram`
+            ? `${d.kind} ${d.idx}: parent device not found on the diagram`
             : `${d.kind} ${d.idx}`
         }
       >

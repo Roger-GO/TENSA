@@ -12,6 +12,7 @@
  * there.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis, showResults } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 
@@ -47,7 +48,7 @@ async function openCase(page: Page, caseFile: string): Promise<void> {
 
 /** Run a power flow from the PF tab's own button and wait for it to converge. */
 async function runPflow(page: Page, nth: number): Promise<void> {
-  await page.getByTestId('pflow-options-run').click();
+  await page.getByTestId('run-pflow-button').click();
   await expect(
     page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
   ).toHaveCount(nth, { timeout: 90_000 });
@@ -62,19 +63,16 @@ test('two power flows: run, hold the generators at their Q limits, run again, co
   await page.goto('/');
   await openCase(page, CASE_FILE);
 
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-
   // ---- nothing to compare yet ----------------------------------------------
-  await page.getByTestId('analysis-sub-tab-compare').click();
-  await expect(page.getByTestId('pflow-compare-empty')).toContainText(
-    'No power flow has converged yet',
-  );
+  await showResults(page, 'pf');
+  await expect(page.getByTestId('pflow-results-compare')).toHaveCount(0);
 
   // ---- the base case --------------------------------------------------------
-  await page.getByTestId('analysis-sub-tab-pf').click();
+  await openAnalysis(page, 'pflow');
   await runPflow(page, 1);
   // One result is not a comparison: the summary does not offer one yet.
   await expect(page.getByTestId('pflow-summary-compare')).toHaveCount(0);
+  await expect(page.getByTestId('pflow-results-compare')).toHaveCount(0);
 
   // ---- the same case with the reactive limits enforced -----------------------
   await page.getByTestId('pflow-enforce-q-limits').check();

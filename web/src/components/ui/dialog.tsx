@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useState } from 'react';
 import type { ComponentPropsWithoutRef, ElementRef, ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/cn';
@@ -6,7 +6,8 @@ import { cn } from '@/lib/cn';
 /**
  * Dialog. Thin wrapper around Radix Dialog primitive that applies the
  * project's design tokens. Behavior (focus trap, Esc-to-close, scroll lock,
- * portal mounting) is forwarded unchanged.
+ * portal mounting) is forwarded unchanged, but for where the focus goes as a
+ * dialog closes (`DialogSurface`).
  *
  * Per R18, modals are reserved for destructive confirmations and the
  * runtime-crash exception. Do not use Dialog for inspector overlays, results
@@ -45,6 +46,62 @@ export interface DialogContentProps extends ComponentPropsWithoutRef<
   widthClassName?: string;
 }
 
+/** The button the menu `element` is an item of was opened with, through the menus above it. */
+function menuButton(element: Element): HTMLElement | null {
+  let button: HTMLElement | null = null;
+  for (let from: Element = element; ; from = button) {
+    const menu = from.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+    const next = menu ? document.getElementById(menu) : null;
+    if (next === null) return button;
+    button = next;
+  }
+}
+
+/** The item of a menu that had the focus last, and the button of its menu. */
+let lastItem: { item: Element; button: HTMLElement } | null = null;
+document.addEventListener('focusin', ({ target }) => {
+  const button = target instanceof Element ? menuButton(target) : null;
+  lastItem = button === null ? null : { item: target as Element, button };
+});
+
+/**
+ * What the focus goes back to once a dialog that opens now is closed: the control that has it,
+ * or the button of the menu whose item asked for the dialog, an item that is gone by then.
+ */
+function controlInUse(): HTMLElement | null {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active !== document.body) {
+    return menuButton(active) ?? active;
+  }
+  return lastItem !== null && !lastItem.item.isConnected ? lastItem.button : null;
+}
+
+/**
+ * The content, which is mounted as the dialog opens. Radix gives the focus back to the
+ * `DialogTrigger` alone, and most dialogs here are opened by a command or a store and have none,
+ * which left a keyboard user at the top of the page.
+ */
+export const DialogSurface = forwardRef<
+  ElementRef<typeof DialogPrimitive.Content>,
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
+>(function DialogSurface({ onCloseAutoFocus, ...props }, ref) {
+  const [opener] = useState(controlInUse);
+  return (
+    <DialogPrimitive.Content
+      ref={ref}
+      onCloseAutoFocus={(event) => {
+        onCloseAutoFocus?.(event);
+        // What the dialog did can have put the focus somewhere itself.
+        const taken = document.activeElement !== null && document.activeElement !== document.body;
+        if (event.defaultPrevented || taken || opener?.isConnected !== true) return;
+        event.preventDefault();
+        opener.focus();
+      }}
+      {...props}
+    />
+  );
+});
+
 export const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
@@ -52,7 +109,7 @@ export const DialogContent = forwardRef<
   return (
     <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Content
+      <DialogSurface
         ref={ref}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2',
@@ -69,7 +126,7 @@ export const DialogContent = forwardRef<
         {...props}
       >
         {children}
-      </DialogPrimitive.Content>
+      </DialogSurface>
     </DialogPortal>
   );
 });

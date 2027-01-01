@@ -34,7 +34,7 @@ def _engine_defaults() -> tuple[float, float, float]:
 
 
 class StudyCaseRef(BaseModel):
-    """The case every engine's session is created from: the primary file and
+    """The case every engine runs: the primary file and
     its addfiles, as ``POST /sessions/{id}/case`` takes them."""
 
     model_config = ConfigDict(extra="forbid")
@@ -69,7 +69,10 @@ class StudyTolerances(BaseModel):
     max_mode_distance: float = Field(
         default_factory=lambda: _engine_defaults()[2],
         gt=0.0,
-        description="The largest distance in 1/s at which two eigenvalues count as one mode.",
+        description=(
+            "The largest distance in 1/s at which two eigenvalues count as one mode; a tenth of "
+            "the size of the reference's where that is more."
+        ),
     )
 
 
@@ -78,7 +81,7 @@ class StudyRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    case: StudyCaseRef = Field(..., description="The case every engine's session is created from.")
+    case: StudyCaseRef = Field(..., description="The case every engine runs.")
     engines: list[str] = Field(
         ...,
         min_length=1,

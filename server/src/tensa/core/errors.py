@@ -7,6 +7,9 @@ specific HTTP status + rfc7807 ``ProblemDetails`` body in Unit 7.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -55,9 +58,24 @@ class CaseLoadError(AndesAppError):
     recovery_kind: str | None = "load-case"
 
     def __init__(self, path: str, message: str) -> None:
-        super().__init__(f"failed to load case {path!r}: {message}")
+        # By its name alone: the text goes to clients, which are told no path of the server.
+        super().__init__(f"failed to load case {PurePath(path).name!r}: {message}")
         self.path = path
         self.message = message
+
+
+class UnsupportedModelsError(AndesAppError):
+    """Raised when a run uses the dynamic models of a case, its engine does not have them all, and
+    the run was not told to leave those out.
+
+    The message is worded for a client of the API. ``models`` holds the records it names
+    (``model``, ``bus``, ``id``), which the reply carries as structured extra, so a page
+    can word the refusal for its own reader.
+    """
+
+    def __init__(self, message: str, models: list[dict[str, str]]) -> None:
+        super().__init__(message)
+        self.models = models
 
 
 class CaseSaveError(AndesAppError):
@@ -82,38 +100,15 @@ class CaseSaveError(AndesAppError):
         self.detail = detail
 
 
-class DisturbanceCommitError(AndesAppError):
-    """Raised when an ``add_disturbance`` / ``delete_disturbance`` call is made
-    after ``ss.setup()`` has been committed.
-
-    ANDES rejects all post-setup ``System.add(...)`` calls regardless of model
-    type. The caller must invoke ``reload_case`` to return to pre-setup state.
-    """
-
-    recovery_kind: str | None = "reload-case"
-
-    def __init__(self) -> None:
-        super().__init__(
-            "cannot modify disturbances after setup() has been committed; "
-            "call reload_case() to return to a pre-setup state"
-        )
-
-
 class SetupFailedError(AndesAppError):
-    """Raised when ``ss.setup()`` returns False or raises mid-way.
+    """Raised when ANDES cannot set the case up, or a run cannot begin on it.
 
-    PFlow.run and TDS.run cannot proceed without a successful setup. The
-    session is marked as 'requires reload' and the caller is directed to
-    invoke ``reload_case``.
+    The case itself is unharmed: once what the message names is put right, the next run
+    builds another System from it.
     """
-
-    recovery_kind: str | None = "reload-case"
-
-    # Ends every message; routes that name an endpoint instead strip it.
-    RECOVERY_HINT = "; call reload_case() to recover"
 
     def __init__(self, detail: str) -> None:
-        super().__init__(f"ANDES setup() failed: {detail}{self.RECOVERY_HINT}")
+        super().__init__(f"ANDES setup() failed: {detail}")
         self.detail = detail
 
 
@@ -145,6 +140,24 @@ class PflowRequestError(AndesAppError):
     recovery_kind: str | None = "none"
 
 
+class RunOutdatedError(AndesAppError):
+    """Raised when what a run left is read and the case has been changed since."""
+
+    recovery_kind: str | None = "none"
+
+    def __init__(self, what: str) -> None:
+        super().__init__(
+            f"the case was changed since the last {what}, so what it found is of another system. "
+            "Run it again."
+        )
+
+
+class NoOperatingPointError(AndesAppError):
+    """Raised when the operating point of an engine is read and it has solved no power flow."""
+
+    recovery_kind: str | None = "run-pflow"
+
+
 class DisturbanceValidationError(AndesAppError):
     """Raised when a disturbance specification fails validation against the
     ANDES model (e.g., bus idx not present in the loaded case)."""
@@ -163,6 +176,29 @@ class ElementValidationError(AndesAppError):
     """
 
     recovery_kind: str | None = "none"
+
+
+@dataclass(frozen=True)
+class FillProblem:
+    """Why one value cannot be filled in: the element, its field and the reason in words."""
+
+    key: str
+    field: str
+    problem: str
+
+
+class FillError(ElementValidationError):
+    """Raised when some of the values to fill in cannot be taken. None of them is then.
+
+    ``problems`` has one entry for each, which the answer carries beside the sentence so that
+    a client can mark the cells.
+    """
+
+    def __init__(self, problems: Sequence[FillProblem]) -> None:
+        self.problems = list(problems)
+        shown = "; ".join(item.problem for item in self.problems[:5])
+        more = f"; and {len(self.problems) - 5} more" if len(self.problems) > 5 else ""
+        super().__init__(f"nothing was filled in: {shown}{more}")
 
 
 class ElementNotFoundError(AndesAppError):
@@ -196,14 +232,12 @@ class SystemAlreadyLoadedError(AndesAppError):
 
 
 class EigPrerequisiteError(AndesAppError):
-    """Raised when ``Wrapper.run_eig`` is invoked without a converged PFlow.
+    """Raised when the power flow an eigenvalue analysis starts from, which the
+    analysis solves by itself, does not converge.
 
     ANDES's ``EIG._pre_check`` (``andes/routines/eig.py:768-788``) only logs
-    a warning when ``system.PFlow.converged`` is False — it then falls
-    through to ``TDS.init()`` and crashes with a non-actionable
-    ``TypeError: object of type 'NoneType' has no len()`` (verified in
-    Unit 1a spike). The substrate gates the call independently and
-    raises this error so the routes layer can surface a clean 409.
+    a warning then and goes on to ``TDS.init()``, which ends in a
+    ``TypeError: object of type 'NoneType' has no len()``.
     """
 
     recovery_kind: str | None = "run-pflow"
@@ -218,14 +252,10 @@ class EigComputationError(AndesAppError):
 
 
 class CpfPrerequisiteError(AndesAppError):
-    """Raised when ``Wrapper.run_cpf`` / ``Wrapper.run_cpf_qv`` is invoked
-    without a converged PFlow.
+    """Raised when the power flow a continuation starts from, which the continuation
+    solves by itself, does not converge.
 
-    ANDES's ``CPF.init`` (``andes/routines/cpf.py:191``) only logs a warning
-    when ``system.PFlow.converged`` is False (verified in Unit 1a spike). The
-    substrate gates the call independently for a clean 409 with an
-    actionable "Run PFlow first" message. Mirrors the EIG gating pattern
-    (see :class:`EigPrerequisiteError`).
+    ANDES's ``CPF.init`` (``andes/routines/cpf.py:191``) only logs a warning then.
     """
 
     recovery_kind: str | None = "run-pflow"
@@ -260,22 +290,19 @@ class CpfDivergedError(AndesAppError):
 
 
 class SePrerequisiteError(AndesAppError):
-    """Raised when ``Wrapper.run_se`` / ``Wrapper.generate_measurements_from_pflow``
-    is invoked without a converged PFlow.
+    """Raised when the power flow that measurements are drawn from, or that an estimate
+    starts from, does not converge. Either solves it by itself.
 
-    ANDES's ``SE.init`` (``andes/routines/se.py:99``) only logs an error
-    when ``system.PFlow.converged`` is False before returning False
-    (verified in Unit 1a spike). The substrate gates the call
-    independently for a clean 409 with an actionable "Run PFlow first"
-    message. Mirrors the EIG / CPF gating pattern.
-
-    Also raised when ``Wrapper.run_se`` is invoked before
-    ``generate_measurements_from_pflow`` has populated the substrate's
-    in-memory ``Measurements`` object — the route layer maps to 409 with
-    "Generate measurements first".
+    ANDES's ``SE.init`` (``andes/routines/se.py:99``) only logs an error then.
     """
 
     recovery_kind: str | None = "run-pflow"
+
+
+class SeMeasurementsMissingError(SePrerequisiteError):
+    """Raised when a state estimation is asked for and the session has no measurements."""
+
+    recovery_kind: str | None = "add-measurements"
 
 
 class SeOptionError(AndesAppError):
@@ -321,26 +348,6 @@ class SeUnderDeterminedError(AndesAppError):
     """
 
     recovery_kind: str | None = "add-measurements"
-
-
-class EigDirtyDaeError(AndesAppError):
-    """Raised when ``Wrapper.run_pflow`` is invoked while
-    ``ss.TDS.initialized is True`` — the documented EIG side-effect
-    (``EIG._pre_check`` calls ``TDS.init()`` + ``TDS.itm_step()``;
-    see Unit 1a spike). Re-running PF over the TDS-extended dae has
-    been observed to populate ``Bus.v.v`` with NaN values on
-    ``kundur_full``, which then either crashes the extraction
-    helpers or surfaces as a JSON-encoder failure (5xx).
-
-    The wrapper rejects with this typed error instead so the routes
-    layer can return an actionable 422. Recovery: call
-    ``POST /api/sessions/{id}/reload`` to return to a fresh pre-setup
-    state (full re-parse — this is the only clean escape per Unit 1a;
-    ``System.reset(force=True)`` raises ``NotImplementedError: Does
-    not know how to shrink arrays`` after EIG-induced TDS init).
-    """
-
-    recovery_kind: str | None = "reload-case"
 
 
 class ElementHasDependentsError(AndesAppError):
@@ -390,36 +397,6 @@ class ElementHasDependentsError(AndesAppError):
         self.disturbances = disturbances or []
         self.disturbances_total = disturbances_total
 
-
-class CloneEditError(AndesAppError):
-    """Raised when a clone-on-write file edit fails (Unit 21 / KTD-9).
-
-    Covers the format-writer failure modes the clone substrate surfaces to
-    the UI:
-
-    - A ``.dyr`` / ``.raw`` file whose target record does not match the
-      expected ``(BUS, MODEL, ID)`` pattern, or whose target field cannot be
-      located at the spike-index position (malformed / hand-edited file).
-    - An ``.xlsx`` clone whose sheet / idx-row / param-column is absent.
-    - A controller-param edit routed to the ``.raw`` writer — controllers
-      never live in ``.raw`` (they live in the paired ``.dyr``). The
-      recovery hint directs the user to the existing edit-element route for
-      static-topology edits.
-
-    Surfaced as HTTP 422 ``ProblemDetails``. The wrapper sanitizes embedded
-    filesystem paths from the message before re-raising so workspace and
-    install-tree paths never leak to the client.
-
-    ``recovery_kind`` is ``"none"`` — there is no single canonical CTA for a
-    malformed clone file; the detail string carries the actionable guidance
-    (and, for the ``.raw`` controller case, the "use edit-element" hint).
-    The orthogonal ``ui_hint``/``conflict`` recovery axes described in KTD-3
-    are not yet modelled on :class:`RecoveryDescriptor` (it carries only
-    ``kind`` + ``label``); the ``use-edit-element`` hint therefore rides in
-    the detail string rather than a structured field.
-    """
-
-    recovery_kind: str | None = "none"
 
 
 class YbusTooLargeError(AndesAppError):
@@ -476,6 +453,24 @@ class EngineUnavailableError(AndesAppError):
         self.reason = reason
 
 
+class JuliaUnavailableError(EngineUnavailableError):
+    """Raised when a study of an engine that is available needs Julia, which cannot start.
+
+    pandapower's optimisations beyond its optimal power flow run in the Julia project
+    the Sienna engine uses. The engine itself runs, so the message names the study
+    (``study``, where it is known) and what Julia lacks: ``reason`` is the environment
+    check's, which says how to set it up. Surfaced as HTTP 409.
+    """
+
+    def __init__(self, engine: str, reason: str, study: str = "this study") -> None:
+        super().__init__(engine, reason)
+        self.study = study
+        self.args = (
+            f"{study} with {engine} runs on Julia, in the environment the Sienna engine "
+            f"uses too, and that is not ready: {reason}",
+        )
+
+
 class SiennaError(AndesAppError):
     """Raised when the Sienna engine's Julia side refuses a request.
 
@@ -497,6 +492,10 @@ class SiennaError(AndesAppError):
     def __init__(self, message: str, stage: str | None = None) -> None:
         super().__init__(message)
         self.stage = stage
+
+
+class PowerModelsError(SiennaError):
+    """The same of a study pandapower's engine solves with PowerModels in Julia."""
 
 
 class WorkerDiedError(AndesAppError):
@@ -539,6 +538,20 @@ class WorkerDiedError(AndesAppError):
         self.detail = detail if detail is not None else self._DEFAULT_DETAIL
 
 
+class NotStreamedError(AndesAppError):
+    """Raised when a time-domain run is to be streamed by an engine that answers once it has
+    ended."""
+
+    def __init__(self, engine: str) -> None:
+        from tensa.engines.ops import ENGINE_LABELS
+
+        super().__init__(
+            f"{ENGINE_LABELS[engine]} does not tell a time-domain run as it goes: run it in batch "
+            "(POST /sessions/{id}/tds)"
+        )
+        self.engine = engine
+
+
 class SessionBusyError(AndesAppError):
     """Raised by ``SessionManager.invoke`` when the per-session lock is
     already held by an in-flight operation (the non-blocking try-acquire
@@ -567,10 +580,10 @@ class SessionBusyError(AndesAppError):
     def __init__(self, current_job: JobRecord | None = None) -> None:
         if current_job is not None:
             detail = (
-                f"session is busy with an in-flight {current_job.kind} "
-                f"operation (job {current_job.id})"
+                f"the session is busy with {current_job.kind} (job {current_job.id}); "
+                "send this again once that has ended"
             )
         else:
-            detail = "session is busy with an in-flight operation"
+            detail = "the session is busy with another request; send this again once that has ended"
         super().__init__(detail)
         self.current_job = current_job

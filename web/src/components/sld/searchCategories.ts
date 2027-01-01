@@ -5,7 +5,7 @@
  * `PQ_1`, `EXDC2_2`), so a person who looks for "the exciters" or "a load"
  * finds nothing by name. Each row therefore says what it is (a bus, a
  * machine, an exciter), and is found by that word, by the words that mean
- * the same and by its ANDES model class as well as by its name and idx. The
+ * the same and by its model as well as by its name and idx. The
  * same categories are what the search can be narrowed to, which is how the
  * controllers of a case are browsed without knowing what they are called.
  *
@@ -13,7 +13,8 @@
  */
 import { subKindForControllerClass, type ControllerSubKind } from '@/lib/controllers';
 import type { UnitRole } from '@/lib/generatingUnits';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { midSentence } from '@/lib/midSentence';
+import { groupOf, isMachine } from '@/lib/modelGroups';
 
 export type SearchCategory =
   | 'bus'
@@ -22,6 +23,7 @@ export type SearchCategory =
   | 'load'
   | 'shunt'
   | 'machine'
+  | 'motor'
   | 'exciter'
   | 'governor'
   | 'pss'
@@ -69,6 +71,13 @@ export const SEARCH_CATEGORIES: Record<SearchCategory, SearchCategoryInfo> = {
     plural: 'machines',
     // A machine is the generator of a time-domain run, and `SG` on its symbol.
     words: ['machine', 'machines', 'generator', 'generators', 'synchronous', 'sg'],
+    dynamic: true,
+  },
+  // A motor that stands for a load is drawn as one, and is found by either word.
+  motor: {
+    label: 'Motor',
+    plural: 'motors',
+    words: ['motor', 'motors', 'induction', 'load', 'loads'],
     dynamic: true,
   },
   exciter: {
@@ -130,6 +139,7 @@ export const SEARCH_CATEGORY_ORDER: readonly SearchCategory[] = [
   'load',
   'shunt',
   'machine',
+  'motor',
   'exciter',
   'governor',
   'pss',
@@ -156,18 +166,24 @@ export function categoryOfRole(role: UnitRole): SearchCategory {
 }
 
 /**
- * What a node of the diagram is: by its node type, and for a generator or a
- * controller by its ANDES model class (`kind`) too. A generator node whose
+ * What a node of the diagram is: by its node type, and for a generator, a
+ * load or a controller by the group of its model too. A generator node whose
  * own model is a machine (a unit with no static generator) is a machine.
  */
-export function categoryOfNode(type: string | undefined, kind: string | undefined): SearchCategory {
+export function categoryOfNode(
+  type: string | undefined,
+  kind: string | undefined,
+  group?: string | null,
+): SearchCategory {
+  const model = { kind: kind ?? '', group };
   switch (type) {
     case 'generator':
-      return kind !== undefined && DYNAMIC_GENERATOR_KINDS.has(kind) ? 'machine' : 'generator';
+      return isMachine(model) ? 'machine' : 'generator';
     case 'controller':
-      return CATEGORY_OF_SUBKIND[subKindForControllerClass(kind ?? '')];
-    case 'line':
+      return CATEGORY_OF_SUBKIND[subKindForControllerClass(model.kind, group)];
     case 'load':
+      return groupOf(model) === 'Motor' ? 'motor' : 'load';
+    case 'line':
     case 'shunt':
       return type;
     default:
@@ -208,7 +224,7 @@ export function categoryFilterLabel(category: SearchCategory): string {
 export function categoryCount(category: SearchCategory, count: number): string {
   const { label, plural } = SEARCH_CATEGORIES[category];
   if (count !== 1) return `${count} ${plural}`;
-  return `1 ${label === label.toUpperCase() ? label : label.toLowerCase()}`;
+  return `1 ${midSentence(label)}`;
 }
 
 /** `a, b or c`, or with `and`. */

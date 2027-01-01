@@ -1,9 +1,8 @@
 """The neutral case document of section 5 of ``design/multiengine/spec.md``.
 
 The pydantic models of the document, ``validate_case_document`` for one a
-client sends back, and ``upgrade_case_document``. One builder per engine lives
-in ``engines/andes/case_doc.py`` and ``engines/sienna/case_doc.py``. This
-module imports no engine.
+client sends back, and ``upgrade_case_document``. ``engines/open_file.py`` makes
+one of a file, and each engine builds its system from one. This module imports no engine.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ TENSA_CASE_VERSION: Final = 1
 
 # The note every served document carries while the dynamics records hold no
 # parameter values (the positional tables are a later unit).
-DYNAMICS_NOTE: Final = "dynamic model parameters are not in this version of the document"
+DYNAMICS_NOTE: Final = "The dynamic models are listed by name, without their parameters."
 
 
 class CaseDocumentError(ValueError):
@@ -59,6 +58,15 @@ class ZipFractions(BaseModel):
         description="The reactive power's constant impedance, current and power fractions, summing to 1.",
     )
 
+    def constant_power(self) -> bool:
+        """Whether nothing of it follows the voltage.
+
+        Most formats have every load so until told otherwise, so what a file of one says by it is
+        nothing. In a document it is a statement, which a run follows
+        (:mod:`tensa.engines.load_shares`).
+        """
+        return not any((*self.p[:2], *self.q[:2]))
+
 
 class BusRecord(BaseModel):
     """One bus of the case."""
@@ -78,11 +86,24 @@ class BusRecord(BaseModel):
     angle_deg: float | None = Field(
         default=None, description="The voltage angle the case stores, in degrees."
     )
+    v_max_pu: float | None = Field(
+        default=None,
+        description="The upper voltage limit the case gives, per unit of vn_kv; null when it gives none.",
+    )
+    v_min_pu: float | None = Field(
+        default=None,
+        description="The lower voltage limit the case gives, per unit of vn_kv; null when it gives none.",
+    )
     area: int | None = Field(default=None, description="The area number, when the case has one.")
     zone: int | None = Field(default=None, description="The zone number, when the case has one.")
+    owner: int | str | None = Field(default=None, description="The owner, when the case has one.")
     area_slack: bool | None = Field(
         default=None,
         description="True for a bus the case names as its area's interchange slack; null when not known.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the bus is in service.")
 
@@ -96,6 +117,7 @@ class LineRecord(BaseModel):
     from_bus: int = Field(alias="from", description="The number of the bus the branch leaves.")
     to_bus: int = Field(alias="to", description="The number of the bus the branch reaches.")
     ckt: str = Field(description="The circuit id that tells parallel branches apart.")
+    name: str | None = Field(default=None, description="The line's name, when it has one.")
     r_pu: float | None = Field(
         default=None, description="The series resistance, per unit on base_mva and the bus voltage."
     )
@@ -108,6 +130,24 @@ class LineRecord(BaseModel):
     )
     rate_a_mva: float | None = Field(
         default=None, description="The long-term flow limit, in MVA; 0 where the case gives none."
+    )
+    rate_b_mva: float | None = Field(
+        default=None, description="The short-time (emergency) rating, in MVA; null when not given."
+    )
+    rate_c_mva: float | None = Field(
+        default=None, description="The second emergency rating, in MVA; null when not given."
+    )
+    angle_min_deg: float | None = Field(
+        default=None,
+        description="The least angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    angle_max_deg: float | None = Field(
+        default=None,
+        description="The largest angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the branch is in service.")
 
@@ -125,11 +165,17 @@ class TransformerRecord(BaseModel):
     from_bus: int = Field(alias="from", description="The number of the bus of the first winding.")
     to_bus: int = Field(alias="to", description="The number of the bus of the second winding.")
     ckt: str = Field(description="The circuit id that tells parallel branches apart.")
+    name: str | None = Field(default=None, description="The transformer's name, when it has one.")
     r_pu: float | None = Field(
         default=None, description="The series resistance, per unit on rate_mva and vn_from_kv."
     )
     x_pu: float | None = Field(
         default=None, description="The series reactance, per unit on rate_mva and vn_from_kv."
+    )
+    b_pu: float | None = Field(
+        default=None,
+        description="The total charging susceptance, half at each winding, per unit on rate_mva "
+        "and vn_from_kv; null where the engine reports none.",
     )
     rate_mva: float | None = Field(
         default=None, description="The MVA base the impedances are given on."
@@ -145,6 +191,24 @@ class TransformerRecord(BaseModel):
     rate_a_mva: float | None = Field(
         default=None, description="The long-term flow limit, in MVA; 0 where the case gives none."
     )
+    rate_b_mva: float | None = Field(
+        default=None, description="The short-time (emergency) rating, in MVA; null when not given."
+    )
+    rate_c_mva: float | None = Field(
+        default=None, description="The second emergency rating, in MVA; null when not given."
+    )
+    angle_min_deg: float | None = Field(
+        default=None,
+        description="The least angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    angle_max_deg: float | None = Field(
+        default=None,
+        description="The largest angle of the from bus over the to bus, in degrees; null for no limit.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
+    )
     in_service: bool = Field(default=True, description="Whether the transformer is in service.")
 
 
@@ -156,6 +220,7 @@ class GeneratorRecord(BaseModel):
     key: str = Field(description="The generating unit's TENSA key.")
     bus: int = Field(description="The number of the bus the generator is on.")
     id: str = Field(description="The generator's id on its bus.")
+    name: str | None = Field(default=None, description="The generator's name, when it has one.")
     p_mw: float | None = Field(default=None, description="The scheduled active power, in MW.")
     q_mvar: float | None = Field(
         default=None, description="The reactive power the case stores, in MVAr."
@@ -163,10 +228,43 @@ class GeneratorRecord(BaseModel):
     v_set_pu: float | None = Field(
         default=None, description="The voltage setpoint, per unit of the bus's base voltage."
     )
+    angle_set_deg: float | None = Field(
+        default=None,
+        description="The angle it holds, for the generator of a reference bus; null for the bus's.",
+    )
+    regulated_bus: int | None = Field(
+        default=None,
+        description="The number of the bus whose voltage it holds; null for the bus it is on.",
+    )
     q_min_mvar: float | None = Field(default=None, description="The lower reactive limit, in MVAr.")
     q_max_mvar: float | None = Field(default=None, description="The upper reactive limit, in MVAr.")
     mbase_mva: float | None = Field(
         default=None, description="The machine's MVA rating, the base of its dynamic parameters."
+    )
+    r_source_pu: float | None = Field(
+        default=None,
+        description="The source resistance (ZR of a PSS/E record), per unit on mbase_mva.",
+    )
+    x_source_pu: float | None = Field(
+        default=None,
+        description="The source reactance (ZX of a PSS/E record), per unit on mbase_mva.",
+    )
+    x_subtransient_pu: float | None = Field(
+        default=None,
+        description=(
+            "The machine's direct-axis subtransient reactance (the transient one of a "
+            "classical machine), per unit on mbase_mva; null for a generator with no machine."
+        ),
+    )
+    rated_power_factor: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        description=(
+            "The power factor on the machine's nameplate, by which IEC 60909 corrects its "
+            "impedance; 1 for a unit that stands for the network behind its bus, which takes no "
+            "correction."
+        ),
     )
     op: GeneratorOp | None = Field(
         default=None,
@@ -174,6 +272,10 @@ class GeneratorRecord(BaseModel):
             "The operations data (limits, ramps, cost, initial state); null "
             "for a case that has none, which is every PSS/E .raw case."
         ),
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the generator is in service.")
 
@@ -186,13 +288,19 @@ class LoadRecord(BaseModel):
     key: str = Field(description="The load's TENSA key.")
     bus: int = Field(description="The number of the bus the load is on.")
     id: str = Field(description="The load's id on its bus.")
+    name: str | None = Field(default=None, description="The load's name, when it has one.")
     p_mw: float | None = Field(default=None, description="The active power at 1.0 pu voltage, in MW.")
     q_mvar: float | None = Field(
         default=None, description="The reactive power at 1.0 pu voltage, in MVAr."
     )
     zip: ZipFractions | None = Field(
         default=None,
-        description="How the power varies with the voltage; null when the engine does not hold it.",
+        description="How the power varies with the voltage; null when the case does not say, which "
+        "is constant power in a power flow and a constant impedance in a run.",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the load is in service.")
 
@@ -205,12 +313,17 @@ class ShuntRecord(BaseModel):
     key: str = Field(description="The shunt's TENSA key.")
     bus: int = Field(description="The number of the bus the shunt is on.")
     id: str = Field(description="The shunt's id on its bus.")
+    name: str | None = Field(default=None, description="The shunt's name, when it has one.")
     g_mw: float | None = Field(
         default=None, description="The active power it draws at 1.0 pu voltage, in MW."
     )
     b_mvar: float | None = Field(
         default=None,
         description="The reactive power it supplies at 1.0 pu voltage, in MVAr (positive for a capacitor).",
+    )
+    more: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="Parameters given for the element that have no field here, by the catalogue's names.",
     )
     in_service: bool = Field(default=True, description="Whether the shunt is in service.")
 
@@ -246,6 +359,34 @@ class DynamicRecord(BaseModel):
     )
 
 
+class DeviceRecord(BaseModel):
+    """One element of any kind of TENSA's catalogue that has no record of its own above.
+
+    The kind says which parameters it has (``tensa.engines.language``). What it is
+    connected to is a key, never the idx of an engine. A parameter that is not given is
+    left out: it is not the same as one given at its default.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="The element's TENSA key.")
+    kind: str = Field(description="The kind of the element, a name of TENSA's catalogue.")
+    name: str | None = Field(default=None, description="The element's name, when it has one.")
+    refs: dict[str, str | list[str]] = Field(
+        default_factory=dict,
+        description="What the element is connected to: parameter name to the key of the other element.",
+    )
+    params: dict[str, int | float | str | list[int] | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="The parameters that are given, by the catalogue's names, units and bases.",
+    )
+    values: list[float | str] | None = Field(
+        default=None,
+        description="The constants by position, for a kind whose record nothing names the constants of.",
+    )
+    in_service: bool = Field(default=True, description="Whether the element is in service.")
+
+
 class CaseDocument(BaseModel):
     """The neutral case document, version 1."""
 
@@ -268,6 +409,10 @@ class CaseDocument(BaseModel):
     shunts: list[ShuntRecord] = Field(default_factory=list, description="The fixed shunts.")
     dynamics: list[DynamicRecord] = Field(
         default_factory=list, description="The dynamic models of the generating units."
+    )
+    devices: list[DeviceRecord] = Field(
+        default_factory=list,
+        description="Every other element, dynamic models with their parameters among them.",
     )
     series: CaseSeries | None = Field(
         default=None,
@@ -326,6 +471,16 @@ def validate_case_document(data: Mapping[str, Any]) -> CaseDocument:
             if record.key in seen:
                 raise CaseDocumentError(f"duplicate key {record.key!r} in {list_name}")
             seen.add(record.key)
+
+    for bus in document.buses:
+        if (
+            bus.v_min_pu is not None
+            and bus.v_max_pu is not None
+            and bus.v_min_pu > bus.v_max_pu
+        ):
+            raise CaseDocumentError(
+                f"bus {bus.key!r} has v_min_pu {bus.v_min_pu} above v_max_pu {bus.v_max_pu}"
+            )
 
     bus_numbers = {bus.number for bus in document.buses}
     generator_keys = {generator.key for generator in document.generators}
@@ -462,6 +617,15 @@ def upgrade_case_document(data: Mapping[str, Any]) -> dict[str, Any]:
     return dict(data)
 
 
+def system_base(document: CaseDocument) -> float:
+    """The MVA the case's per-unit values are on. A case without one has no impedances."""
+    if document.base_mva is None or not document.base_mva > 0.0:
+        raise CaseDocumentError(
+            "the case has no system MVA base, so its per-unit values cannot be read"
+        )
+    return document.base_mva
+
+
 __all__ = [
     "BusRecord",
     "CaseDocument",
@@ -470,6 +634,7 @@ __all__ = [
     "CaseSource",
     "CostCurveRecord",
     "DYNAMICS_NOTE",
+    "DeviceRecord",
     "DynamicRecord",
     "GeneratorOp",
     "GeneratorRecord",
@@ -480,6 +645,7 @@ __all__ = [
     "TENSA_CASE_VERSION",
     "TransformerRecord",
     "ZipFractions",
+    "system_base",
     "upgrade_case_document",
     "validate_case_document",
 ]

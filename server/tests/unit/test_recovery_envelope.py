@@ -44,16 +44,15 @@ from tensa.core.errors import (
     CpfDivergedError,
     CpfPrerequisiteError,
     CpfRequestError,
-    DisturbanceCommitError,
     DisturbanceValidationError,
     EigComputationError,
-    EigDirtyDaeError,
     EigPrerequisiteError,
     ElementHasDependentsError,
     ElementNotFoundError,
     ElementValidationError,
     NoCaseLoadedError,
     PflowRequestError,
+    SeMeasurementsMissingError,
     SeNonConvergentError,
     SePrerequisiteError,
     SessionBusyError,
@@ -76,12 +75,11 @@ _REGISTERED_MODULES = (errors, session, bundle, report, snapshot, sweep, paths)
 _EXPECTED_MAPPING: list[tuple[type[AndesAppError], str]] = [
     (NoCaseLoadedError, "load-case"),
     (CaseLoadError, "load-case"),
-    (SetupFailedError, "reload-case"),
-    (DisturbanceCommitError, "reload-case"),
+    (SetupFailedError, None),
     (EigPrerequisiteError, "run-pflow"),
     (CpfPrerequisiteError, "run-pflow"),
     (SePrerequisiteError, "run-pflow"),
-    (EigDirtyDaeError, "reload-case"),
+    (SeMeasurementsMissingError, "add-measurements"),
     (EigComputationError, "retry"),
     (CpfDivergedError, "retry"),
     (SeNonConvergentError, "retry"),
@@ -105,7 +103,7 @@ _EXPECTED_MAPPING: list[tuple[type[AndesAppError], str]] = [
     ids=[cls.__name__ for cls, _ in _EXPECTED_MAPPING],
 )
 def test_recovery_kind_matches_mapping(
-    error_cls: type[AndesAppError], expected_kind: str
+    error_cls: type[AndesAppError], expected_kind: str | None
 ) -> None:
     assert error_cls.recovery_kind == expected_kind
 
@@ -158,9 +156,9 @@ def test_default_labels_cover_every_recovery_kind() -> None:
 
 
 def test_recovery_descriptor_accepts_good_payload() -> None:
-    desc = RecoveryDescriptor(kind="run-pflow", label="Run power flow first")
+    desc = RecoveryDescriptor(kind="run-pflow", label="Run the power flow")
     assert desc.kind == "run-pflow"
-    assert desc.label == "Run power flow first"
+    assert desc.label == "Run the power flow"
 
 
 def test_recovery_descriptor_rejects_unknown_kind() -> None:
@@ -189,11 +187,11 @@ def test_problem_details_accepts_recovery_descriptor() -> None:
     pd = ProblemDetails(
         title="run pflow first",
         status=409,
-        recovery=RecoveryDescriptor(kind="run-pflow", label="Run power flow first"),
+        recovery=RecoveryDescriptor(kind="run-pflow", label="Run the power flow"),
     )
     assert pd.recovery is not None
     assert pd.recovery.kind == "run-pflow"
-    assert pd.recovery.label == "Run power flow first"
+    assert pd.recovery.label == "Run the power flow"
 
 
 def test_problem_details_coerces_recovery_dict() -> None:

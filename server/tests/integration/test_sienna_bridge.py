@@ -8,6 +8,7 @@ The dynamics tests run against the packaged ``TensaSiennaDyn.jl``.
 from __future__ import annotations
 
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,12 +16,16 @@ from typing import Any
 
 import numpy
 import pytest
+import yaml
 
-from tensa.core.errors import SiennaError
+from tensa.core.errors import CaseLoadError, SiennaError
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.messages import PathScrubber
+from tensa.engines.language.plain import plain_document
+from tensa.engines.open_file import read_case_file
 from tensa.engines.sienna import environment
 from tensa.engines.sienna.bridge import JuliaBridge
+from tensa.engines.sienna.case_builder import build_session, document_json
 
 pytestmark = [
     pytest.mark.integration,
@@ -30,6 +35,13 @@ pytestmark = [
         reason="Sienna's Julia runtime is not available",
     ),
 ]
+
+
+def _built(bridge: JuliaBridge, scratch: Path, *files: Path) -> object:
+    """The Julia session of the case in ``files``: a case file and its dynamic data files."""
+    document = plain_document(read_case_file(files[0], files[1:]).held.document)
+    session, _said = build_session(bridge, document, scratch)
+    return session
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +61,7 @@ def session(
     bridge: JuliaBridge, kundur_raw: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> object:
     scratch = tmp_path_factory.mktemp("sienna-scratch")
-    return bridge.load_case(kundur_raw, None, scratch, None, None)
+    return _built(bridge, scratch, kundur_raw)
 
 
 def test_versions_names_julia_and_the_sienna_packages(bridge: JuliaBridge) -> None:
@@ -64,9 +76,49 @@ def test_versions_names_julia_and_the_sienna_packages(bridge: JuliaBridge) -> No
         assert versions[name], name
 
 
+def test_the_models_refused_without_julia_are_those_sienna_cannot_simulate(
+    bridge: JuliaBridge,
+) -> None:
+    """``DYR_MODELS`` against the mapping file of the installed PowerSystems, less what the
+    installed PowerSimulationsDynamics has no method to initialise."""
+    from juliacall import Main  # type: ignore[import-untyped]
+
+    from tensa.engines.sienna.dyr_models import DYR_MODELS
+
+    bridge.start_dynamics()
+    path = str(Main.seval("Main.TensaSienna.PSY.PSSE_DYR_MAPPING_FILE"))
+    mapping = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    named = {
+        model
+        for part in ("generator_mapping", "inverter_mapping", "additional_mapping")
+        for model in mapping[part][0]
+    }
+    steps = {
+        "AVR": "initialize_avr!",
+        "TurbineGov": "initialize_tg!",
+        "PSS": "initialize_pss!",
+        "Machine": "initialize_mach_shaft!",
+    }
+    unsimulated = {
+        model
+        for model, parts in mapping["generator_mapping"][0].items()
+        for part, kind in parts.items()
+        if part in steps
+        and not Main.seval(
+            # By the type's own name, since some names of the mapping are aliases.
+            f'let name = nameof(getfield(Main.TensaSienna.PSY, Symbol("{kind}")));'
+            ' any(m -> occursin(Regex("(?<![A-Za-z0-9])$(name)(?![A-Za-z0-9])"), string(m.sig)),'
+            f' methods(getfield(Main.TensaSiennaDyn.PSID, Symbol("{steps[part]}")))) end'
+        )
+    }
+    assert set(Main.seval("collect(Main.TensaSienna.UNSIMULATED)")) == unsimulated
+    assert named - unsimulated == DYR_MODELS
+
+
 def test_report_topology_and_pflow_parse(bridge: JuliaBridge, session: object) -> None:
     report = bridge.report(session)
-    assert report["buses"] == 10
+    assert report["unsupported"] == []
+    assert all(note.keys() == {"level", "text"} for note in report["notes"])
     topology = bridge.topology(session)
     assert len(topology["buses"]) == 10
     assert len(topology["branches"]) == 15
@@ -82,36 +134,24 @@ def test_pflow_with_tolerance_and_limit_reports_them(bridge: JuliaBridge, sessio
     assert pflow["max_iterations"] == 20
 
 
-def test_missing_file_raises_sienna_error_naming_the_file(
+def test_a_document_that_is_no_case_raises_sienna_error_with_no_path(
     bridge: JuliaBridge, tmp_path: Path
 ) -> None:
+    """Python reads the files, so what Julia can be handed that is wrong is a document."""
     with pytest.raises(SiennaError) as caught:
-        bridge.load_case(tmp_path / "nope.raw", None, tmp_path, None, None)
+        bridge.build_case("this is not a case", "{}", tmp_path, "leave_out")
     message = str(caught.value)
-    assert message == "case file not found: nope.raw"
+    assert message
+    assert tmp_path.name not in message and not re.search(r"[A-Za-z]:[\\/]|/(?:home|tmp)/", message)
 
 
-def test_a_file_that_is_no_case_raises_sienna_error_naming_it(
-    bridge: JuliaBridge, tmp_path: Path
-) -> None:
-    junk = tmp_path / "junk.raw"
-    junk.write_text("this is not a case\n1 2 3\n")
-    with pytest.raises(SiennaError) as caught:
-        bridge.load_case(junk, None, tmp_path, None, None)
-    message = str(caught.value)
-    assert message.startswith("PowerSystems could not read junk.raw")
-    assert "/" not in message
-    assert "\\" not in message
-
-
-def test_a_dyr_with_a_matpower_case_raises_sienna_error(
-    bridge: JuliaBridge, kundur_raw: Path, tmp_path: Path
+def test_what_is_beside_a_matpower_case_never_reaches_julia(
+    kundur_raw: Path, tmp_path: Path
 ) -> None:
     case = tmp_path / "case.m"
     case.write_text("function mpc = case\n")
-    with pytest.raises(SiennaError) as caught:
-        bridge.load_case(case, kundur_raw.with_name("kundur_full.dyr"), tmp_path, None, None)
-    assert str(caught.value) == "a .dyr file goes with a PSS/E .raw case, not with case.m"
+    with pytest.raises(CaseLoadError, match=r"goes with a PSS/E \.raw file only"):
+        read_case_file(case, [kundur_raw.with_name("kundur_full.dyr")])
 
 
 def test_no_session_is_a_type_error_with_no_path(bridge: JuliaBridge) -> None:
@@ -129,27 +169,39 @@ def test_a_second_bridge_shares_the_module(
     second = JuliaBridge()
     second.start()
     # A session the first bridge made is a session of the module the second uses.
-    assert second.report(session)["buses"] == 10
-    other = second.load_case(kundur_raw, None, tmp_path, None, None)
+    assert len(second.topology(session)["buses"]) == 10
+    other = _built(second, tmp_path, kundur_raw)
     assert bridge.pflow(other)["converged"] is True
 
 
-def test_worker_streams_stay_clean(kundur_raw: Path, tmp_path: Path) -> None:
+def _in_a_process(start: str, runs: str, scratch: Path, *files: Path) -> subprocess.CompletedProcess[str]:
+    """Build the case in ``files`` and run it in a process of its own. The document is handed to
+    it: reading a file is not Julia's, and ANDES prints while it reads one."""
+    document = plain_document(read_case_file(files[0], files[1:]).held.document)
+    text = scratch / "document.json"
+    text.write_text(document_json(document), encoding="utf-8")
     script = (
+        "import json;"
         "from pathlib import Path;"
+        "from tensa.engines.case_doc import validate_case_document;"
         "from tensa.engines.sienna.bridge import JuliaBridge;"
+        "from tensa.engines.sienna.case_builder import build_session;"
+        f"scratch = Path({str(scratch)!r});"
+        "document = validate_case_document("
+        "json.loads((scratch / 'document.json').read_text(encoding='utf-8')));"
         "b = JuliaBridge();"
-        "b.start();"
-        f"s = b.load_case(Path({str(kundur_raw)!r}), None, Path({str(tmp_path)!r}), None, None);"
-        "b.pflow(s);"
+        f"b.{start}();"
+        "s, _ = build_session(b, document, scratch);"
+        f"{runs}"
         "print('done')"
     )
-    out = subprocess.run(
-        [sys.executable, "-c", script],
-        check=True,
-        capture_output=True,
-        text=True,
+    return subprocess.run(
+        [sys.executable, "-c", script], check=True, capture_output=True, text=True
     )
+
+
+def test_worker_streams_stay_clean(kundur_raw: Path, tmp_path: Path) -> None:
+    out = _in_a_process("start", "b.pflow(s);", tmp_path, kundur_raw)
     assert out.stdout == "done\n"
     assert out.stderr == ""
 
@@ -171,9 +223,7 @@ def dyn_scratch(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def dyn_session(dyn_bridge: JuliaBridge, kundur_raw: Path, dyn_scratch: Path) -> object:
-    session = dyn_bridge.load_case(
-        kundur_raw, kundur_raw.with_name("kundur_full.dyr"), dyn_scratch, None, None
-    )
+    session = _built(dyn_bridge, dyn_scratch, kundur_raw, kundur_raw.with_name("kundur_full.dyr"))
     dyn_bridge.pflow(session)
     return session
 
@@ -309,32 +359,14 @@ def test_tds_run_bad_disturbance_is_a_sienna_error_with_the_stage(
 def test_tds_run_before_pflow_is_a_sienna_error(
     dyn_bridge: JuliaBridge, kundur_raw: Path, tmp_path: Path
 ) -> None:
-    session = dyn_bridge.load_case(
-        kundur_raw, kundur_raw.with_name("kundur_full.dyr"), tmp_path, None, None
-    )
+    session = _built(dyn_bridge, tmp_path, kundur_raw, kundur_raw.with_name("kundur_full.dyr"))
     with pytest.raises(SiennaError) as caught:
         dyn_bridge.tds_run(session, 1.0)
     assert "solve the power flow first" in str(caught.value)
 
 
 def test_worker_streams_stay_clean_with_dynamics(kundur_raw: Path, tmp_path: Path) -> None:
-    script = (
-        "from pathlib import Path;"
-        "from tensa.engines.sienna.bridge import JuliaBridge;"
-        "b = JuliaBridge();"
-        "b.start_dynamics();"
-        f"s = b.load_case(Path({str(kundur_raw)!r}),"
-        f" Path({str(kundur_raw.with_name('kundur_full.dyr'))!r}),"
-        f" Path({str(tmp_path)!r}), None, None);"
-        "b.pflow(s);"
-        "b.eig(s);"
-        "print('done')"
-    )
-    out = subprocess.run(
-        [sys.executable, "-c", script],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    dyr = kundur_raw.with_name("kundur_full.dyr")
+    out = _in_a_process("start_dynamics", "b.pflow(s);b.eig(s);", tmp_path, kundur_raw, dyr)
     assert out.stdout == "done\n"
     assert out.stderr == ""

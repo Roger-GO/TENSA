@@ -37,6 +37,7 @@ function resetAnalyzeStore() {
 }
 
 const PV_RESULT: CpfResult = {
+  engine: 'andes',
   lambdas: [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.25, 3.1],
   voltages_per_bus: {
     '1': [1.06, 1.05, 1.04, 1.03, 1.02, 1.0, 0.97, 0.92, 0.85],
@@ -52,6 +53,7 @@ const PV_RESULT: CpfResult = {
 };
 
 const TRUNCATED_RESULT: CpfResult = {
+  engine: 'andes',
   lambdas: [0.0, 0.1, 0.2, 0.3],
   voltages_per_bus: {
     '1': [1.06, 1.05, 1.04, 1.03],
@@ -65,6 +67,7 @@ const TRUNCATED_RESULT: CpfResult = {
 };
 
 const QV_RESULT: CpfResult = {
+  engine: 'andes',
   lambdas: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 4.8],
   voltages_per_bus: {
     '5': [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7],
@@ -79,6 +82,7 @@ const QV_RESULT: CpfResult = {
 
 // A full curve: up to the nose at step 3, then back down to lambda 0.
 const FULL_RESULT: CpfResult = {
+  engine: 'andes',
   lambdas: [0.0, 0.4, 0.8, 1.0, 0.7, 0.3, 0.0],
   voltages_per_bus: {
     '1': [1.0, 0.98, 0.94, 0.85, 0.7, 0.55, 0.4],
@@ -422,6 +426,7 @@ describe('pickDefaultVisibleBuses', () => {
   it('ranks by voltage swing when total > maxBuses', () => {
     // Build a result where bus "big" has the largest swing.
     const result: CpfResult = {
+      engine: 'andes',
       lambdas: [0, 1, 2],
       voltages_per_bus: {
         big: [1.0, 0.5, 0.0], // swing 1.0
@@ -557,6 +562,7 @@ describe('interpolateBusVoltage', () => {
 
   it('returns the only voltage when the trace has length 1', () => {
     const single: CpfResult = {
+      engine: 'andes',
       lambdas: [0.5],
       voltages_per_bus: { '1': [0.99] },
       bus_idxes: ['1'],
@@ -616,6 +622,7 @@ describe('computeViewport', () => {
 
   it('handles a degenerate single-value bus (pads symmetrically)', () => {
     const flat: CpfResult = {
+      engine: 'andes',
       lambdas: [0, 1, 2],
       voltages_per_bus: { '1': [1.0, 1.0, 1.0] },
       bus_idxes: ['1'],

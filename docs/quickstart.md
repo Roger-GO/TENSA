@@ -22,7 +22,7 @@ To have the app in a window of its own instead of a browser tab, run `tensa desk
 
 ## 2. Load a case
 
-In the left rail, under **Saved cases**, click `ieee14_full.xlsx`. The one-line diagram appears, the **Buses** table at the bottom lists the 14 buses, and the left rail shows the case with its state, `pre-setup`, which means nothing has run yet.
+In the left sidebar, under **Saved cases**, click `ieee14_full.xlsx`. The one-line diagram appears, the **Buses** table at the bottom lists the 14 buses, and the left sidebar shows the case with how many buses it has. The **Analysis** tab on the right says which analyses the case is ready for.
 
 The first case you load after installing can take about 10 seconds, and longer on a slow machine, while ANDES generates its code. Later loads are quick.
 
@@ -30,27 +30,29 @@ A card near the case list walks you through these first steps. It appears once p
 
 ## 3. Run a power flow
 
-Click **Run PF** in the top bar. A toast says `PF converged in 3 iterations`, and the page fills with the result:
+In the **Analysis** tab on the right, **Power flow** is already picked, with a box for each engine under it. Leave **ANDES** ticked and click **Run power flow** at the foot of the tab. A toast says `PF converged in 3 iterations`, and the page fills with the result:
 
 - The diagram shows each bus voltage in per unit and the flow on every line and transformer. Buses and lines turn amber and red as they near and pass their limits.
-- The **Buses**, **Lines**, **Generators**, **Loads** and **Shunts** tabs of the bottom drawer hold the numbers.
-- The **Violations** tab counts the limits the solution breaks, and lists them.
+- The **Buses**, **Lines**, **Transformers**, **Generators**, **Loads** and **Shunts** tabs of the **System** bar at the bottom hold the numbers.
+- The **Results** bar above it has a **Power flow** tab with the totals of the system, and a **Violations** tab that counts the limits the solution breaks and lists them. The bar starts out closed: click a tab to open it.
 
-The run has set the case up for simulation, so the left rail now says `committed` and the case is locked against structural edits until you reset it. [Concepts](concepts.md#setup-and-the-reload-rule) explains why.
+You can change the case now or at any later point: double-click a value in a table, or select an element and edit it in the **Properties** tab. The result stays, with a line over it that says which change it was made before, and the next run is of the case as you left it. [Concepts](concepts.md#changing-a-case-after-a-run) has the details.
+
+To check the solution against another engine, tick **pandapower** or **VeraGrid** as well and click **Run power flow**. The differences open in the **Analyses** tab of the Results bar. An engine that is marked **not available** has to be installed first, as [Engines](engines.md#installing-an-engine) describes.
 
 ## 4. Add a fault and run a time-domain simulation
 
-1. In the top bar, switch the **PF | TDS** toggle to **TDS**. The run button now reads **Run TDS**.
-2. In the left rail, under **Disturbances**, click **Add fault**. Leave **Kind** on `Fault`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied the next time you run TDS`, so it makes no difference that the power flow has already run.
-3. Click **Run TDS**. The default run lasts 10 s. The results stream in as the run goes, and the badge beside the toggle ends at `Done at t=10.00`. When the run is over, the button reads **Reset run**: it reloads the case so that you can change it and run again.
+1. In the list of the **Analysis** tab, under **Dynamics**, click **Time domain**. Leave only **ANDES** ticked.
+2. Under **Disturbances**, click **Add disturbance**. Leave **What happens** on `Fault at a bus`, pick `4 - BUS4` as the bus, and click **Add**. The defaults apply a three-phase fault at 1 s and clear it at 1.1 s. The list says `Applied in the next time-domain run`.
+3. Click **Run time domain**. The default run lasts 10 s. The results stream in as the run goes, and the badge in the top bar ends at `Done at t=10.00`. To try something else, change the case or the disturbances and click **Run time domain** again. Every run starts at 0 s, and the earlier ones stay in the run history.
 
-The bottom drawer switches to **Analysis**, with the **Plot** tab open: the bus voltages dip when the fault is applied and recover when it clears. The buttons above the plot switch it to bus angle, generator speed or generator angle. **Expand plot** (or `Ctrl+Shift+M`, `Cmd+Shift+M` on a Mac) gives the plot the whole window.
+The **Results** bar opens on its **Plot** tab: the bus voltages dip when the fault is applied and recover when it clears. The buttons above the plot switch it to bus angle, generator speed or generator angle. **Expand plot** (or `Ctrl+Shift+M`, `Cmd+Shift+M` on a Mac) gives the plot the whole window.
 
 ![A time-domain run of IEEE 14 with a fault on bus 4, plotted in the results view](img/ui-tds.jpg)
 
 ## 5. Keep what you did
 
-The **Export** menu in the top bar saves a self-contained HTML report of the runs, a reproducibility bundle, or a snapshot. **Workspace** has **Save system as** to write the case back to a file. The [UI tour](ui-tour.md) covers each of them.
+The **Export** menu in the top bar saves a self-contained HTML report of the runs, a reproducibility bundle, or a snapshot. It also has **Export the case**, which writes the case as TENSA's own workbook or in a format other programs read. **Workspace** has **Save system as** to write the case back to a file. The [UI tour](ui-tour.md) covers each of them.
 
 ## The same from a script
 
@@ -80,7 +82,7 @@ curl -s -X DELETE $BASE/sessions/$SESSION
 
 These commands are for a POSIX shell. On Windows, use the Python client below, or `Invoke-RestMethod` in PowerShell.
 
-A session is one ANDES system in its own process. You create it, load a case into it, add disturbances while the case is still in its pre-setup state, run a power flow and then a simulation, and close the session when you are done. A request with a JSON body needs the `Content-Type: application/json` header, or the server answers 422.
+A session is one open case in its own process. You create it, load a case into it, add disturbances, run a power flow and then a simulation, and close the session when you are done. A request with a JSON body needs the `Content-Type: application/json` header, or the server answers 422.
 
 The repository has a Python client that uses only the standard library, `examples/tensa_client.py`. Copy that one file next to your script:
 

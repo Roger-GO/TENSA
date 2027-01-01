@@ -15,7 +15,13 @@ import sys
 import pytest
 
 import tensa.core.wrapper as wrapper_pkg
+from tensa.core import case_edits
+from tensa.core.case_bundle import CaseBundles
+from tensa.core.case_files import CaseFiles
+from tensa.core.case_snapshots import CaseSnapshots
+from tensa.core.open_case import OpenCase
 from tensa.core.wrapper import Wrapper
+from tensa.core.wrapper.base import WrapperBase
 
 # Every name the single-file module defined, and the module of the package that
 # defines it now. ``tensa.core.wrapper`` must hand out that very object.
@@ -28,15 +34,6 @@ SURFACE: dict[str, str] = {
     "_compute_damping_ratio": "eig",
     "_compute_frequency_hz": "eig",
     "_eig_state_names": "eig",
-    "DELETE_DEPENDENTS_CAP": "elements",
-    "EDIT_LOG_MAX": "elements",
-    "_GENROU_REACTANCE_CHAINS": "elements",
-    "_GENROU_REACTANCE_NAMES": "elements",
-    "_edit_number": "elements",
-    "_missing_mandatory": "elements",
-    "_text_or_none": "elements",
-    "_validate_genrou_reactance_edit": "elements",
-    "_validate_genrou_reactances": "elements",
     "ParamKind": "params",
     "ParamMeta": "params",
     "_ALTERABLE_SERVICES": "params",
@@ -68,10 +65,7 @@ SURFACE: dict[str, str] = {
     "TopologySnapshot": "results",
     "YbusEntry": "results",
     "YbusResult": "results",
-    "_SnapshotRecord": "snapshot",
     "_TDS_OVERRIDE_ALIASES": "tds",
-    "_qndf_needs_init": "tds",
-    "_tds_unstepped": "tds",
     "tds_fixed_step": "tds",
     "validate_step_size": "tds",
     "validate_tds_overrides": "tds",
@@ -83,32 +77,59 @@ SURFACE: dict[str, str] = {
     "_system_frequency_hz": "topology",
 }
 
+# The names that are of no engine and moved out of the package, with what they are called there.
+IN_CASE_EDITS: dict[str, str] = {
+    "DELETE_DEPENDENTS_CAP": "DELETE_DEPENDENTS_CAP",
+    "EDIT_LOG_MAX": "EDIT_LOG_MAX",
+    "_GENROU_REACTANCE_CHAINS": "GENROU_REACTANCE_CHAINS",
+    "_GENROU_REACTANCE_NAMES": "GENROU_REACTANCE_NAMES",
+    "_edit_number": "edit_number",
+    "_validate_genrou_reactance_edit": "validate_genrou_reactance_edit",
+    "_validate_genrou_reactances": "validate_genrou_reactances",
+}
+
 # The methods the session's worker, the routes and the tests call on a ``Wrapper``.
 PUBLIC_METHODS: tuple[str, ...] = (
+    # Added with the open case, which holds the disturbances in TENSA's own form and hands every
+    # engine the document with what happens in it (design/multiengine/hub.md).
+    "acting",
+    "add_neutral_disturbance",
+    "case_document",
+    "exchange",
+    "go_through",
+    "happening",
+    "keep_solution",
+    "hand_out",
+    "note_run",
+    "note_run_of_handed",
+    "ran_last",
+    "solution",
+    "told",
     "add_disturbance",
     "add_element",
     "add_pmu",
     "add_timeseries",
     "adopt_sweep_source",
     "alterable_params",
-    "apply_clone_edit",
     "bus_admittance_matrix",
     "check_tds_request",
     "clear_disturbances",
-    "clone_diff",
+    "disturbances_as_given",
     "compute_connectivity",
     "create_blank",
     "delete_element",
+    "angle_limits",
+    "units",
     "delete_pmu",
     "delete_snapshot",
     "delete_timeseries",
     "edit_element",
+    "fill_values",
     "eig_participation",
     "export_pmu_csv",
     "generate_measurements_from_pflow",
     "get_eig_state_matrix",
     "import_bundle",
-    "init_clone",
     "init_tds",
     # Added with element keys (design/multiengine/spec.md, section 4).
     "keys",
@@ -117,13 +138,12 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "list_snapshots",
     "list_timeseries",
     "load_case",
+    # Added with the case document as the open case (design/multiengine/hub.md).
+    "load_document",
     "model_doc",
     "operating_point",
-    "redo_clone_edit",
     "redo_edit",
     "reload_case",
-    "replay_disturbances",
-    "reset_clone",
     "restore_snapshot",
     "run_cpf",
     "run_cpf_qv",
@@ -135,15 +155,17 @@ PUBLIC_METHODS: tuple[str, ...] = (
     "run_sweep_iteration",
     "run_tds",
     "save_case",
-    "save_clone_as",
     "save_snapshot",
+    # Added with the analyses of several engines (design/multiengine/analyses.md): the loads of
+    # a run, and what a change of a set point writes.
+    "start_tds",
+    "setpoint_target",
     "supported_models",
     "sweep_plan",
     "sweep_source",
     "tds_controller_catalogue",
     "tds_controllers",
     "topology_snapshot",
-    "undo_clone_edit",
     "undo_last_edit",
     "upload_profile",
 )
@@ -151,11 +173,10 @@ PUBLIC_METHODS: tuple[str, ...] = (
 # Private methods that code outside the module reaches for: the clone manager binds
 # its System through one, and the tests build, patch and read through the others.
 REACHED_BY_OTHERS: tuple[str, ...] = (
-    "_bind_clone_system",
     "_build_system",
-    "_clone_mgr",
     "_ensure_setup",
-    "_load_system",
+    "_held_after",
+    "_system_of",
     "_require_loaded",
 )
 
@@ -171,8 +192,14 @@ def test_a_name_the_module_defined_is_the_object_its_new_module_defines(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("name", "there"), sorted(IN_CASE_EDITS.items()))
+def test_a_name_that_moved_to_the_shared_module_is_the_object_it_has(name: str, there: str) -> None:
+    assert getattr(wrapper_pkg, name) is getattr(case_edits, there)
+
+
+@pytest.mark.unit
 def test_the_package_exports_exactly_the_names_the_module_defined() -> None:
-    assert set(wrapper_pkg.__all__) == {*SURFACE, "Wrapper"}
+    assert set(wrapper_pkg.__all__) == {*SURFACE, *IN_CASE_EDITS, "Wrapper"}
 
 
 @pytest.mark.unit
@@ -193,6 +220,21 @@ def test_the_wrapper_has_no_public_method_beyond_the_pinned_ones() -> None:
     assert public == set(PUBLIC_METHODS)
 
 
+# What a class only says is there, for another of them to have: the mixin of the routine, or the
+# open case for the parts of it.
+DECLARED: dict[type, tuple[str, ...]] = {
+    WrapperBase: ("_rebuild", "_solved", "_move_setpoint"),
+    CaseFiles: ("keep_solution",),
+    CaseSnapshots: ("_dill_writer", "_has_simulated", "_solve_again", "_restore_dill", "reload_case"),
+    CaseBundles: ("load_case",),
+}
+# What a class adds to a method of the one under it, which it calls.
+CARRIED_ON: dict[type, tuple[str, ...]] = {
+    WrapperBase: ("__init__", "_forget_runs", "_rename", "keys"),
+    OpenCase: ("_rename",),
+}
+
+
 @pytest.mark.unit
 def test_no_method_is_defined_by_two_of_the_mixins() -> None:
     # A name defined twice would be settled by the order the mixins are listed in,
@@ -201,6 +243,8 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
     for klass in Wrapper.__mro__[:-1]:
         for name in vars(klass):
             if name.startswith("__") and name.endswith("__") and name != "__init__":
+                continue
+            if name in (*DECLARED.get(klass, ()), *CARRIED_ON.get(klass, ())):
                 continue
             assert name not in defined_in, (
                 f"{name} is defined by {defined_in[name]} and by {klass.__name__}"
@@ -211,13 +255,17 @@ def test_no_method_is_defined_by_two_of_the_mixins() -> None:
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "first",
-    ["tensa.core.clone_manager", "tensa.core.wrapper.clone", "tensa.core.wrapper.params"],
+    [
+        "tensa.core.case_edits",
+        "tensa.core.open_case",
+        "tensa.core.wrapper.base",
+        "tensa.core.wrapper.params",
+    ],
 )
 def test_the_package_imports_whichever_module_a_fresh_interpreter_reaches_first(
     first: str,
 ) -> None:
-    # The clone manager imports names from the wrapper, and the wrapper builds a clone
-    # manager: whichever is imported first must not trip over the other.
+    # The modules of the package import each other: none may depend on the order.
     done = subprocess.run(
         [sys.executable, "-c", f"import {first}; import tensa.core.wrapper"],
         capture_output=True,

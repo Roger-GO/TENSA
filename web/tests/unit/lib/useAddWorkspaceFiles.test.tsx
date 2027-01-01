@@ -76,7 +76,7 @@ beforeEach(() => {
   loadCase.mockResolvedValue({});
   reload.mockReset();
   useSessionStore.setState({ sessionId: parseSessionId('s1') });
-  useCaseStore.setState({ selection: null });
+  useCaseStore.setState({ selection: null, loadingPath: null });
   useUploadNoticeStore.getState().dismiss();
   success = vi.spyOn(toast, 'success').mockReturnValue('id');
   warning = vi.spyOn(toast, 'warning').mockReturnValue('id');
@@ -209,13 +209,21 @@ describe('useAddWorkspaceFiles', () => {
     expect(actionOf(success)?.label).toBe('Open');
   });
 
-  it('opens and offers nothing without a session', async () => {
+  it('opens a case dropped before the page has its session, once it has one', async () => {
     useSessionStore.setState({ sessionId: null });
     const { result } = renderHook(() => useAddWorkspaceFiles());
     await act(() => result.current.addFiles([file('ieee14.raw')]));
     expect(loadCase).not.toHaveBeenCalled();
     expect(success).toHaveBeenCalledTimes(1);
     expect(actionOf(success)).toBeUndefined();
+    await act(async () => {
+      useSessionStore.getState().setSessionId(parseSessionId('s2'));
+      await Promise.resolve();
+    });
+    expect(loadCase.mock.calls[0]?.[0]).toMatchObject({
+      sessionId: 's2',
+      request: { primary_path: 'ieee14.raw' },
+    });
   });
 
   it('does not send a file the server is bound to refuse, and says why', async () => {
@@ -289,7 +297,7 @@ describe('useAddWorkspaceFiles', () => {
       const { result } = renderHook(() => useAddWorkspaceFiles());
       await act(() => result.current.addFiles([file('notes.txt'), file('empty.raw', '')]));
       expect(notice()).toEqual([
-        'notes.txt is not a case file. The workspace holds .raw, .dyr, .m, .xlsx, .json files.',
+        'notes.txt is not a case file. The workspace holds .xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal files.',
         'empty.raw is empty.',
       ]);
     });
@@ -299,7 +307,7 @@ describe('useAddWorkspaceFiles', () => {
       const { result } = renderHook(() => useAddWorkspaceFiles());
       await act(() => result.current.addFiles([file('notes.txt'), file('CON.raw'), file('a.dyr')]));
       expect(notice()).toEqual([
-        'notes.txt is not a case file. The workspace holds .raw, .dyr, .m, .xlsx, .json files.',
+        'notes.txt is not a case file. The workspace holds .xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal files.',
         'Could not add CON.raw: unsafe file name',
       ]);
     });

@@ -16,8 +16,15 @@ from typing import Any
 import pytest
 
 from tensa.core.examples import _andes_cases_dir
+from tensa.engines.registry import engine_unavailable_reason
 
-pytestmark = [pytest.mark.sienna, pytest.mark.integration]
+_REASON = engine_unavailable_reason("sienna")
+
+pytestmark = [
+    pytest.mark.sienna,
+    pytest.mark.integration,
+    pytest.mark.skipif(_REASON is not None, reason=f"Sienna is not available: {_REASON}"),
+]
 
 # The hand-worked case of runtests_ops.jl: generator A (bus 1), 10 $/MWh,
 # PMIN 50 MW, PMAX 200 MW, start-up 500 $; generator B (bus 2), 30 $/MWh,
@@ -65,12 +72,14 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, Path
         yield test_client, workspace
 
 
-def _session(client: Any, case: str, engine: str = "sienna") -> str:
-    created = client.post("/api/sessions", json={"engine": engine})
-    if created.status_code == 409 and engine == "sienna":
-        pytest.skip(f"Sienna is not available: {created.json()['detail']}")
-    assert created.status_code == 201, created.text
-    session = created.json()["session_id"]
+def _session(client: Any, case: str) -> str:
+    """The one session of the module, with ``case`` opened in it, so that one Julia serves all."""
+    held = client.get("/api/sessions").json()["sessions"]
+    if not held:
+        created = client.post("/api/sessions")
+        assert created.status_code == 201, created.text
+        held = [created.json()]
+    session = str(held[0]["session_id"])
     loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": case})
     assert loaded.status_code == 200, loaded.text
     return session
@@ -137,17 +146,17 @@ def test_sim_a_psse_case_is_422(client: tuple[Any, Path]) -> None:
         f"/api/sessions/{session}/sim", json={"load_profile": _profile()}
     )
     assert response.status_code == 422, response.text
-    assert response.json()["detail"].startswith(
-        "the case has no generator cost data; economic dispatch needs "
-        "gencost records, which a PSS/E .raw case does not carry"
+    assert response.json()["detail"] == (
+        "this study needs a cost curve and both active-power limits of every generator in "
+        "service; missing on gen:1-1, gen:2-1, gen:3-1, gen:4-1"
     )
 
 
-def test_sim_andes_session_is_409(client: tuple[Any, Path]) -> None:
+def test_sim_in_andes_is_409(client: tuple[Any, Path]) -> None:
     test_client, _ = client
-    session = _session(test_client, "uc_case.m", engine="andes")
+    session = _session(test_client, "uc_case.m")
     response = test_client.post(
-        f"/api/sessions/{session}/sim", json={"load_profile": _profile()}
+        f"/api/sessions/{session}/sim", json={"load_profile": _profile(), "engine": "andes"}
     )
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
@@ -164,8 +173,9 @@ def test_sim_session_system_unchanged(client: tuple[Any, Path]) -> None:
     )
     assert response.status_code == 200, response.text
     after = test_client.get(f"/api/sessions/{session}/topology").json()
-    assert after == before
+    # Its state alone says that something has run on it.
+    assert after == before | {"state": "committed"}
     # A power flow still solves afterwards: the time series went to the copy.
-    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={})
+    pflow = test_client.post(f"/api/sessions/{session}/pflow", json={"engine": "sienna"})
     assert pflow.status_code == 200, pflow.text
     assert pflow.json()["converged"] is True

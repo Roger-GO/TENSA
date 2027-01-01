@@ -195,7 +195,7 @@ async def test_a_line_switched_off_before_the_call_is_absent(
 
 
 @pytest.mark.integration
-async def test_ybus_reflects_a_trip_at_the_time_of_the_call(
+async def test_ybus_is_of_the_case_and_not_of_where_a_run_ended(
     client: httpx.AsyncClient,
 ) -> None:
     sid = await _session_with_ieee14(client)
@@ -221,9 +221,7 @@ async def test_ybus_reflects_a_trip_at_the_time_of_the_call(
     run = await client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.5})
     assert run.status_code == 200, run.text
 
-    after = await _ybus(client, sid)
-    assert pair not in {(e["row"], e["col"]) for e in after["entries"]}
-    assert len(after["entries"]) == len(before["entries"]) - 2
+    assert await _ybus(client, sid) == before
 
 
 @pytest.mark.integration
@@ -258,7 +256,7 @@ async def test_ybus_maps_a_worker_error_like_every_route(
     mgr = client._transport.app.state.session_manager  # type: ignore[attr-defined]  # noqa: SLF001
     asked: list[tuple[str, str, object]] = []
 
-    async def refuse(session_id: str, op: str, args: object = None) -> object:
+    async def refuse(session_id: str, op: str, args: object = None, **_: object) -> object:
         asked.append((session_id, op, args))
         raise WorkerError("SetupFailedError", "ANDES setup() failed")
 
@@ -267,7 +265,7 @@ async def test_ybus_maps_a_worker_error_like_every_route(
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["detail"] == "ANDES setup() failed"
-    assert body["recovery"]["kind"] == "reload-case"
+    assert body.get("recovery") is None
     # The op takes no arguments and its handler ignores any it is sent, so an
     # argument here would be a mistake nothing else would catch.
     assert [(s, op, args or {}) for s, op, args in asked] == [

@@ -12,8 +12,9 @@
  * as centring it (`locateZoom`).
  *
  * A fit keeps the whole diagram clear of what floats over the corners of
- * its pane, the minimap and the zoom controls (`fitPadding`): a load at the
- * foot of a tall diagram is not behind the minimap.
+ * its pane, the minimap, the zoom controls and the legends of the colours
+ * while there are any (`fitPadding`): a load at the foot of a tall diagram is
+ * not behind the minimap, nor the first bus of a small one behind the legends.
  *
  * The line is drawn low on purpose. Between it and full size the names are
  * small but the symbols can be told apart and a drag can be aimed, which is
@@ -93,33 +94,84 @@ export const SHORT_PANE_PX = 300;
 const MINIMAP_CORNER = { width: 232, height: 176 };
 const CONTROLS_CORNER = { width: 56, height: 132 };
 
+/** The room kept between the diagram and the legends. */
+const LEGEND_GAP = 8;
+
+/** The largest a fit draws a diagram: React Flow's own bound. */
+const MOST_FITTED_ZOOM = 2;
+
+interface Size {
+  width: number;
+  height: number;
+}
+
+type Sides = Record<'top' | 'right' | 'bottom' | 'left', number>;
+
+/** The zoom a fit with the padding `sides` ends at. */
+function zoomWithin(pane: Size, diagram: Size, sides: Sides): number {
+  return Math.min(
+    (pane.width - sides.left - sides.right) / Math.max(1, diagram.width),
+    (pane.height - sides.top - sides.bottom) / Math.max(1, diagram.height),
+  );
+}
+
 /**
  * The padding a fit of the diagram keeps to each edge of its pane, so that
- * the whole of it is in view and none of it is behind the minimap or the
- * zoom controls. There are two ways to keep clear of those: leave the strip
- * along the bottom that holds both, or leave a strip down each side. The
- * one that shows the diagram larger is taken: a tall, narrow diagram stands
- * between the two, a wide one over them. `pane` is the size of the pane on
- * screen and `diagram` the size of what is drawn, in its own units.
+ * the whole of it is in view and none of it is behind the minimap, the zoom
+ * controls or the legends. There are two ways to keep clear of the first two:
+ * leave the strip along the bottom that holds both, or leave a strip down each
+ * side. `legend` is the corner the legends take at the top left, from the
+ * corner of the pane to their far edges, while there are any. A diagram that
+ * would come under them stands beside or below them instead. Of the ways that
+ * keep it clear, the one that shows the diagram larger is taken: a tall, narrow
+ * diagram stands between the minimap and the controls, a wide one over them.
+ * `pane` is the size of the pane on screen and `diagram` the size of what is
+ * drawn, in its own units.
  */
 export function fitPadding(
-  pane: { width: number; height: number },
-  diagram: { width: number; height: number },
-): { top: `${number}px`; right: `${number}px`; bottom: `${number}px`; left: `${number}px` } {
-  const zoomWith = (across: number, down: number): number =>
-    Math.min(
-      (pane.width - across) / Math.max(1, diagram.width),
-      (pane.height - down) / Math.max(1, diagram.height),
-    );
-  const above = zoomWith(2 * FIT_MARGIN, FIT_MARGIN + MINIMAP_CORNER.height);
-  const between = zoomWith(MINIMAP_CORNER.width + CONTROLS_CORNER.width, 2 * FIT_MARGIN);
-  const side = between > above;
-  return {
-    top: `${FIT_MARGIN}px`,
-    right: `${side ? MINIMAP_CORNER.width : FIT_MARGIN}px`,
-    bottom: `${side ? FIT_MARGIN : MINIMAP_CORNER.height}px`,
-    left: `${side ? CONTROLS_CORNER.width : FIT_MARGIN}px`,
+  pane: Size,
+  diagram: Size,
+  legend: Size | null = null,
+): Record<keyof Sides, `${number}px`> {
+  const above: Sides = {
+    top: FIT_MARGIN,
+    right: FIT_MARGIN,
+    bottom: MINIMAP_CORNER.height,
+    left: FIT_MARGIN,
   };
+  const between: Sides = {
+    top: FIT_MARGIN,
+    right: MINIMAP_CORNER.width,
+    bottom: FIT_MARGIN,
+    left: CONTROLS_CORNER.width,
+  };
+  const ways = [above, between];
+  if (legend !== null) {
+    for (const way of [above, between]) {
+      ways.push({ ...way, left: Math.max(way.left, legend.width + LEGEND_GAP) });
+      ways.push({ ...way, top: Math.max(way.top, legend.height + LEGEND_GAP) });
+    }
+  }
+  /** Whether the diagram, centred in the room it is left, comes under the legends. */
+  const underLegend = (way: Sides): boolean => {
+    if (legend === null) return false;
+    const zoom = Math.min(MOST_FITTED_ZOOM, zoomWithin(pane, diagram, way));
+    const from = (start: number, end: number, size: number): number =>
+      start + (end - start - size * zoom) / 2;
+    return (
+      from(way.left, pane.width - way.right, diagram.width) < legend.width &&
+      from(way.top, pane.height - way.bottom, diagram.height) < legend.height
+    );
+  };
+  let best: Sides | null = null;
+  for (const way of ways) {
+    if (underLegend(way)) continue;
+    if (best === null || zoomWithin(pane, diagram, way) > zoomWithin(pane, diagram, best)) {
+      best = way;
+    }
+  }
+  const { top, right, bottom, left } = best ?? above;
+  return { top: `${top}px`, right: `${right}px`, bottom: `${bottom}px`, left: `${left}px` };
 }
 
 /**
@@ -140,6 +192,25 @@ export function fittedZoom(
     Math.max(0, across) / Math.max(1, diagram.width),
     Math.max(0, down) / Math.max(1, diagram.height),
   );
+}
+
+/**
+ * What brings an element that was added out of view into it: `fit`, the whole
+ * diagram, while that can be read or shows no less than the view does now, and
+ * `centre`, the element itself, in a diagram too large for that. `null` when it
+ * is in view already, by its middle: one that was put at the edge of the pane is
+ * where the user wants it.
+ */
+export function revealAdded(
+  middles: readonly { x: number; y: number }[],
+  pane: { left: number; right: number; top: number; bottom: number },
+  diagram: { width: number; height: number },
+  zoom: number,
+): 'fit' | 'centre' | null {
+  const size = { width: pane.right - pane.left, height: pane.bottom - pane.top };
+  if (size.width <= 0 || size.height <= 0 || withinPane(middles, pane, 0)) return null;
+  const fitted = fittedZoom(size, diagram);
+  return !isTooSmallToRead(fitted) || fitted >= zoom ? 'fit' : 'centre';
 }
 
 /**

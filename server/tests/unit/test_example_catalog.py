@@ -45,6 +45,7 @@ def _entry(**overrides: Any) -> dict[str, Any]:
         "category": "dynamic",
         "size": {"buses": 3, "generators": 1},
         "analyses": ["pf", "tds"],
+        "holds": ["network", "dynamics"],
         "provenance": {"kind": "andes", "path": "small/small.xlsx", "sha256": _SHA},
         "licence": {"name": "GPL-3.0-or-later"},
     }
@@ -925,6 +926,27 @@ def test_the_entries_say_what_the_files_do_not_do_so_that_nobody_reads_more_into
         "independent-solver",
         "ring-down",
     }
+
+
+@pytest.mark.parametrize("example_id", [e.id for e in load_catalog().examples if e.has_file])
+def test_an_entry_says_what_its_file_holds_and_what_that_is_enough_for(
+    example_id: str, tmp_path: Path
+) -> None:
+    """The card of a case names its data and its analyses before the case is opened."""
+    from tensa.core.examples import add_example
+    from tensa.core.wrapper import Wrapper
+    from tensa.engines.analyses import needs_met, readiness, ready_with
+
+    entry = next(e for e in load_catalog().examples if e.id == example_id)
+    add_example(example_id, tmp_path)
+    names = [str(tmp_path / file.name) for file in entry.files()]
+    wrapper = Wrapper(workspace=str(tmp_path), session_id="t", owner_pid=None)
+    wrapper.load_case(names[0], names[1:] or None)
+    document = wrapper.case_document()
+    assert entry.holds == needs_met(document), "write this list as `holds` of the entry"
+    ready = [row.label for row in readiness(document) if row.ready]
+    assert ready_with(entry.holds, entry.not_ready_for) == ready
+    assert not set(entry.not_ready_for) - {row.routine for row in readiness(document)}
 
 
 def test_the_shipped_catalog_is_the_json_a_reader_of_the_file_sees() -> None:

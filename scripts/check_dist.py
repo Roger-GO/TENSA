@@ -14,8 +14,9 @@ checks are the ones a release must not skip:
   assets), so the package serves a page instead of a 404, and beside it
   ``THIRD-PARTY-LICENSES.txt``, the licences and notices of the libraries the UI
   bundles, which those licences ask to go with every copy;
-* both carry the example catalog and its ``NOTICE.md``, and every case file the
-  catalog bundles (kind ``bundled``), so a case it offers is never missing, and
+* both carry the example catalog and its ``NOTICE.md``, every diagram layout the
+  catalog names and every case file it
+  bundles (kind ``bundled``), so a case it offers is never missing, and
   beside the file of an entry whose licence carries a notice (the NREL agreement
   of RTS-GMLC) the file that holds the notice, ``<file>-NOTICE.md``, which the
   licence asks to travel with every copy of the data;
@@ -56,8 +57,8 @@ UI_LICENSES = "THIRD-PARTY-LICENSES.txt"
 WHEEL_EXAMPLES = "tensa/examples"
 SDIST_EXAMPLES = "src/tensa/examples"
 # The Sienna engine's Julia side: the environment ``tensa warm-cache --engine
-# sienna`` installs and the modules the worker loads (the static one, the
-# dynamics one and the network matrices one).
+# sienna`` installs, the modules the worker loads, and the packages the same
+# command compiles them in.
 SIENNA_FILES = (
     "engines/sienna/envs/dyn/Project.toml",
     "engines/sienna/envs/dyn/Manifest.toml",
@@ -65,6 +66,17 @@ SIENNA_FILES = (
     "engines/sienna/julia/TensaSiennaDyn.jl",
     "engines/sienna/julia/TensaSiennaNet.jl",
     "engines/sienna/julia/TensaSiennaOps.jl",
+    "engines/sienna/julia/TensaSiennaCase.jl",
+    "engines/pandapower/julia/TensaPowerModels.jl",
+    "engines/sienna/julia/compiled/replay.jl",
+    "engines/sienna/julia/compiled/TensaCompiledCase/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledCase/src/TensaCompiledCase.jl",
+    "engines/sienna/julia/compiled/TensaCompiledDyn/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledDyn/src/TensaCompiledDyn.jl",
+    "engines/sienna/julia/compiled/TensaCompiledOps/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledOps/src/TensaCompiledOps.jl",
+    "engines/sienna/julia/compiled/TensaCompiledPowerModels/Project.toml",
+    "engines/sienna/julia/compiled/TensaCompiledPowerModels/src/TensaCompiledPowerModels.jl",
 )
 
 
@@ -72,7 +84,7 @@ def _sienna_problems(kind: str, names: Iterable[str], package_dir: str) -> list[
     """The Julia environment and module of the Sienna engine must be in the archive."""
     names = set(names)
     return [
-        f"{kind} has no {package_dir}/{path}: the Sienna engine's Julia files are not packaged"
+        f"{kind} has no {package_dir}/{path}: an engine's Julia files are not packaged"
         for path in SIENNA_FILES
         if f"{package_dir}/{path}" not in names
     ]
@@ -147,8 +159,14 @@ def _example_problems(
             for entry in entries
             if entry["provenance"]["kind"] == "bundled" and entry.get("licence", {}).get("notice")
         ]
+        layouts = [entry["layout"] for entry in entries if entry.get("layout")]
     except (ValueError, KeyError, TypeError):
         return [*problems, f"{kind} has an unreadable {examples_dir}/catalog.json"]
+    problems += [
+        f"{kind} has no {examples_dir}/layouts/{name}, the diagram layout of an example case"
+        for name in layouts
+        if f"{examples_dir}/layouts/{name}" not in names
+    ]
     problems += [
         f"{kind} has no {examples_dir}/cases/{path}, which the example catalog bundles"
         for path in bundled

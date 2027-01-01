@@ -24,9 +24,10 @@ log in step 1 stands in for it, and only writes anything under ``--log-level deb
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -40,10 +41,10 @@ from starlette.types import Scope
 from tensa import __version__
 from tensa.api.error_mapping import recovery_for
 from tensa.api.request_log import make_request_log_middleware
+from tensa.api.routes.analyses import router as analyses_router
 from tensa.api.routes.bundle import router as bundle_import_router
 from tensa.api.routes.case_document import router as case_document_router
 from tensa.api.routes.cases import router as cases_router
-from tensa.api.routes.clone import router as clone_router
 from tensa.api.routes.compare import router as compare_router
 from tensa.api.routes.comtrade import router as comtrade_router
 from tensa.api.routes.cpf import router as cpf_router
@@ -53,9 +54,12 @@ from tensa.api.routes.eig import router as eig_router
 from tensa.api.routes.elements import router as elements_router
 from tensa.api.routes.engines import router as engines_router
 from tensa.api.routes.examples import router as examples_router
+from tensa.api.routes.exports import router as exports_router
 from tensa.api.routes.external_results import router as external_results_router
 from tensa.api.routes.fidelity import router as fidelity_router
+from tensa.api.routes.fill import router as fill_router
 from tensa.api.routes.health import router as health_router
+from tensa.api.routes.in_step import router as in_step_router
 from tensa.api.routes.jobs import router as jobs_router
 from tensa.api.routes.keys import router as keys_router
 from tensa.api.routes.messages import router as messages_router
@@ -384,12 +388,15 @@ def make_app(
     app.include_router(sim_router, prefix="/api", tags=["sim"])
     app.include_router(disturbances_router, prefix="/api", tags=["disturbances"])
     app.include_router(elements_router, prefix="/api", tags=["elements"])
-    app.include_router(clone_router, prefix="/api", tags=["clone"])
     app.include_router(tds_router, prefix="/api", tags=["tds"])
     app.include_router(metrics_router, prefix="/api", tags=["tds"])
+    app.include_router(in_step_router, prefix="/api", tags=["tds"])
     app.include_router(results_doc_router, prefix="/api", tags=["results"])
     app.include_router(compare_router, prefix="/api", tags=["results"])
     app.include_router(studies_router, prefix="/api", tags=["results"])
+    app.include_router(analyses_router, prefix="/api", tags=["analyses"])
+    app.include_router(fill_router, prefix="/api", tags=["analyses"])
+    app.include_router(exports_router, prefix="/api", tags=["analyses"])
     app.include_router(external_results_router, prefix="/api", tags=["external-results"])
     app.include_router(comtrade_router, prefix="/api", tags=["tds"])
     app.include_router(workspace_router, prefix="/api", tags=["workspace"])
@@ -412,10 +419,9 @@ def make_app(
     app.include_router(eig_router, prefix="/api", tags=["eig"])
     app.include_router(cpf_router, prefix="/api", tags=["cpf"])
     app.include_router(se_router, prefix="/api", tags=["se"])
-    # Unit 14 — PMU placement (pre-setup add/list/delete) + post-run CSV export.
+    # Unit 14 — PMU placement (add/list/delete) + post-run CSV export.
     app.include_router(pmu_router, prefix="/api", tags=["pmu"])
-    # Unit 15 — TimeSeries profile import + assignment (pre-setup
-    # upload/add/list/delete).
+    # Unit 15 — TimeSeries profile import + assignment (upload/add/list/delete).
     app.include_router(profiles_router, prefix="/api", tags=["profiles"])
     # Unit 18 — sensitivity sweep harness (POST + WS progress channel).
     app.include_router(sweep_router, prefix="/api", tags=["sweep"])
@@ -603,6 +609,45 @@ def _worker_died_to_problem_details(
     return JSONResponse(status_code=503, content=body)
 
 
+#: The most errors of one request, and characters of one value, that an answer repeats.
+_ERRORS_SHOWN = 10
+_INPUT_SHOWN = 80
+
+
+def _error_lines(errors: Sequence[Mapping[str, Any]]) -> list[str]:
+    """What is wrong with a request, one sentence for each field at fault."""
+    lines = [_error_line(error) for error in errors[:_ERRORS_SHOWN]]
+    if len(errors) > _ERRORS_SHOWN:
+        lines.append(f"and {len(errors) - _ERRORS_SHOWN} more")
+    return lines
+
+
+def _error_line(error: Mapping[str, Any]) -> str:
+    where, *path = error["loc"]
+    name = ""
+    for part in path:
+        name += f"[{part}]" if isinstance(part, int) else f".{part}" if name else str(part)
+    if not name:
+        name = f"the {where}"
+    kind = error["type"]
+    if kind == "missing":
+        return f"{name} is required"
+    if kind == "extra_forbidden":
+        return f"{name} is not a field of this request"
+    if kind == "json_invalid":
+        return f"the body is not JSON ({error.get('ctx', {}).get('error', error['msg'])})"
+    text = str(error["msg"]).removeprefix("Value error, ")
+    if kind == "value_error":
+        return f"{name}: {text}" if path else text
+    given = error.get("input")
+    if kind in ("model_attributes_type", "dict_type") and isinstance(given, bytes):
+        return "the body must be a JSON object, sent with the header Content-Type: application/json"
+    shown = repr(given)
+    if len(shown) > _INPUT_SHOWN:
+        shown = shown[:_INPUT_SHOWN] + "..."
+    return f"{name}: {text[:1].lower()}{text[1:]}, got {shown}"
+
+
 def _request_validation_to_problem_details(
     _request: Request, exc: Exception
 ) -> JSONResponse:
@@ -610,8 +655,8 @@ def _request_validation_to_problem_details(
 
     The default FastAPI handler emits ``{"detail": [errors]}`` and, on inputs
     containing non-finite floats (e.g., a JSON ``Infinity`` literal), the
-    JSON encoder raises ``ValueError``. We render the error list as a string
-    so the response is always JSON-serializable.
+    JSON encoder raises ``ValueError``. We write the errors as sentences, so the
+    response is always JSON-serializable and says which field to change.
     """
     if not isinstance(exc, RequestValidationError):  # pragma: no cover
         raise exc
@@ -619,7 +664,7 @@ def _request_validation_to_problem_details(
         type="about:blank",
         title="Unprocessable Content",
         status=422,
-        detail=f"request body failed validation: {exc.errors()!r}",
+        detail="the request is not valid: " + "; ".join(_error_lines(exc.errors())),
         instance=None,
         # ``RequestValidationError`` carries no ``recovery_kind`` attr, so this
         # resolves to ``None`` today — wire shape is byte-identical with or

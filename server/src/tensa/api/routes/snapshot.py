@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tensa.api._run_as_job import _run_as_job
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import ProblemDetails, SidecarLayout
-from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.api.schemas.disturbances import GivenDisturbance, worker_form
 from tensa.core.layout import MAX_LAYOUT_BYTES, LayoutTooLargeError, check_layout_size
 from tensa.core.session import (
     SessionExpiredError,
@@ -89,13 +89,11 @@ class BundleExportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    disturbances: list[FaultSpec | ToggleSpec | AlterSpec] = Field(
-        default_factory=list,
+    disturbances: list[GivenDisturbance] | None = Field(
+        default=None,
         description=(
-            "Disturbance specs (the discriminated union) the user composed "
-            "in the timeline editor. Empty list when no disturbances were "
-            "registered; ``disturbances.json`` is omitted from the bundle in "
-            "that case."
+            "The disturbances to put in the bundle. Left out, they are those of the session. "
+            "With an empty list ``disturbances.json`` is left out of the bundle."
         ),
     )
     sim_params: BundleSimParams | None = Field(
@@ -182,13 +180,17 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
     (audit #6): a wide 422 bucket — ``ElementValidationError`` / ``CaseLoadError``
     (both canonical 422) PLUS the bare ``AndesAppError`` category, which is NOT in
     the shared table (it would 500) and is **overridden to 422** here — all with the
-    "roundtrip-capable case (reload to recover)" hint appended. ``no-case-loaded``
+    "bundle export needs a case that can be written to a file" hint appended. ``no-case-loaded``
     → 409 and everything else → 500 come straight from the shared mapper.
     """
-    if exc.category in {"ElementValidationError", "CaseLoadError", "AndesAppError"}:
+    if exc.category in {
+        "ElementValidationError",
+        "CaseLoadError",
+        "UnsupportedModelsError",
+        "AndesAppError",
+    }:
         exc.detail = (
-            f"{exc.detail} — bundle export needs a roundtrip-capable case "
-            "(reload to recover)."
+            f"{exc.detail}. A bundle needs a case that can be written to a file and read again."
         )
         if exc.category == "AndesAppError":
             # Audit #6 override: the bare ``AndesAppError`` category is unmapped in
@@ -266,7 +268,9 @@ async def export_bundle(
     _refuse_layout_over_the_cap(body.layout)
 
     args: dict[str, Any] = {
-        "disturbances": [d.model_dump() for d in body.disturbances],
+        "disturbances": None
+        if body.disturbances is None
+        else [worker_form(one) for one in body.disturbances],
         "sim_params": body.sim_params.model_dump() if body.sim_params is not None else None,
         "results_csv": body.results_csv,
         "run_id": body.run_id,
@@ -376,13 +380,6 @@ class SnapshotMetadataModel(BaseModel):
     )
     tensa_version: str = Field(
         ..., description="tensa version that produced the snapshot."
-    )
-    engine: str = Field(
-        "andes",
-        description=(
-            "Engine that saved the snapshot. ``andes`` for a snapshot "
-            "saved before the stamp existed."
-        ),
     )
     case_filename: str | None = Field(
         ..., description="Workspace-relative case filename loaded when the snapshot was saved."
@@ -538,14 +535,6 @@ class SnapshotListEntry(BaseModel):
     andes_version: str = Field(
         ..., description="ANDES version that produced the snapshot."
     )
-    engine: str = Field(
-        "andes",
-        description=(
-            "Engine that saved the snapshot. ``andes`` for a snapshot saved "
-            "before the stamp existed. The UI marks a foreign one before a "
-            "restore is attempted."
-        ),
-    )
     disturbance_count: int = Field(
         ..., description="Number of disturbance specs recorded in the snapshot metadata."
     )
@@ -567,24 +556,12 @@ def _map_snapshot_error(exc: WorkerError) -> HTTPException:
 
     - ``SnapshotNotFoundError`` → 404 (snapshot doesn't exist).
     - ``SnapshotCollisionError`` → 409 (name already taken).
-    - ``SnapshotEngineMismatchError`` → 409 (the snapshot belongs to another
-      engine; the detail points at opening the case file under the engine
-      that saved it).
     - ``SnapshotMetadataError`` / ``SnapshotVersionMismatchError`` /
       ``SetupFailedError`` → 422 (corrupt metadata, version mismatch on
       forced dill load, save-time failure inside ANDES).
     - ``no-case-loaded`` → 409 (snapshot ops scope to a loaded case).
-    - ``EngineUnsupportedError`` and ``EngineUnavailableError`` → what the shared
-      mapper answers (409): the session's engine has no snapshots.
     - Anything else → 500.
     """
-    if exc.category in {"EngineUnsupportedError", "EngineUnavailableError"}:
-        return map_worker_error(exc)
-    if exc.category == "SnapshotEngineMismatchError":
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=exc.detail,
-        )
     if exc.category == "SnapshotNotFoundError":
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -706,9 +683,7 @@ async def save_snapshot(
             "model": ProblemDetails,
             "description": (
                 "No case loaded — restore needs a case to scope the "
-                "snapshot directory. OR the snapshot was written by another "
-                "engine (the detail points at opening the case file under "
-                "the engine that saved it)."
+                "snapshot directory."
             ),
         },
         422: {

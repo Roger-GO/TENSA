@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -11,42 +11,48 @@ import { useDeleteElement } from '@/api/queries';
 import { ProblemDetailsError } from '@/api/client';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
-import type { StaticElementKind } from '@/store/case';
+import { deletedElementKey, disturbancesActingOn, useDisturbanceStore } from '@/store/disturbance';
+import type { DisturbanceLocal } from '@/store/disturbance';
 import {
-  deletedElementKey,
+  actsOn,
+  deviceWords,
   disturbanceSummary,
   disturbanceTime,
-  disturbancesActingOn,
-  useDisturbanceStore,
-} from '@/store/disturbance';
-import type { DeviceRef, DisturbanceLocal } from '@/store/disturbance';
+  disturbedCase,
+  secondsText,
+  type DeviceRef,
+  type DisturbedCase,
+} from '@/lib/disturbances';
 import type {
   DeleteBlockedResponse,
   DeletedDisturbance,
   DeleteElementResponse,
   TopologyEntry,
+  TopologySummary,
 } from '@/api/types';
 import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/describeError';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
 import { toast } from '@/lib/toast';
+import { selectionOf } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
 
 /**
  * DeleteElementButton — trash-icon button + Radix Dialog confirm cycle
- * for deleting an element of the pre-setup system, whether the case file
+ * for deleting an element of the open case, whether the case file
  * brought it or it was added since.
  *
  * Render placement: the header of the RightInspector, beside the element's
- * name, NOT per-row alongside EditElementButton. It deletes while the case
- * is not set up; once it is, the parent passes ``disabledReason`` and the
- * button stays in place, greyed out, with the reason as its hover text.
+ * name, NOT per-row alongside EditElementButton. While a run is
+ * under way the parent passes ``disabledReason`` and the button stays in
+ * place, greyed out, with the reason as its hover text.
  *
  * Dialog state machine (driven by the in-flight mutation + the latest
  * 422 body shape):
  *
  * - ``confirm``: default — "Delete <kind> <idx>?" with Cancel + Delete
  *   (danger). It says that Undo brings the element back, and names the
- *   disturbances of the timeline that act on it, which go with it.
+ *   scheduled disturbances that act on it, which go with it.
  * - ``deleting``: appears at >200ms after the user clicks Delete. Below
  *   200ms we close the dialog directly on success without a spinner
  *   flash — ANDES delete on small cases resolves in 50-150ms.
@@ -74,25 +80,6 @@ function isDeleteBlockedResponse(body: unknown): body is DeleteBlockedResponse {
   return Array.isArray(obj.dependents) && typeof obj.total === 'number';
 }
 
-/**
- * Map an ANDES model class name onto the inspector's kind taxonomy. Returns
- * only the static kinds: a dependent of another model (a controller, an
- * area) is listed without a link.
- */
-function modelToInspectorKind(model: string): StaticElementKind | null {
-  const m = model.toLowerCase();
-  if (m === 'bus') return 'bus';
-  if (m === 'line') return 'line';
-  if (m === 'transformer' || m.startsWith('xfmr') || m.startsWith('trans')) return 'transformer';
-  // PV / Slack / GENROU / GENCLS all map to "generator" in the SLD.
-  if (m === 'generator' || m === 'pv' || m === 'slack' || m.startsWith('gen')) {
-    return 'generator';
-  }
-  if (m === 'load' || m === 'pq' || m === 'zip') return 'load';
-  if (m === 'shunt' || m.startsWith('shunt')) return 'shunt';
-  return null;
-}
-
 /** "1 element", "3 elements". */
 function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -106,38 +93,48 @@ const SOURCE_NOTE: Record<DeletedDisturbance['source'], string> = {
 
 const KIND_NOUN: Record<DeletedDisturbance['kind'], string> = {
   fault: 'Fault on',
-  toggle: 'Toggle of',
-  alter: 'Change to',
+  toggle: 'Switching of',
+  alter: 'Change of',
 };
 
-/** "Toggle of Line Line_1 at 1 s, set by the case file". */
-function deletedDisturbanceSummary(d: DeletedDisturbance): string {
-  const target = `${d.model ?? 'device'} ${d.dev_idx == null ? '?' : String(d.dev_idx)}`;
-  const when = d.t == null ? 'which never fires' : `at ${d.t} s`;
+/** "Switching of line Line_1 at 1 s, set by the case file". */
+function deletedDisturbanceSummary(d: DeletedDisturbance, about: DisturbedCase): string {
+  const target = deviceWords({ model: d.model ?? 'device', idx: d.dev_idx ?? '?' }, about);
+  const when = d.t == null ? 'which never acts' : `at ${secondsText(d.t)}`;
   return `${KIND_NOUN[d.kind]} ${target} ${when}, ${SOURCE_NOTE[d.source]}`;
 }
 
 /**
- * The timeline's disturbances to name beside the server's: the ones that act on
- * ``devices``, less those the server already lists as committed (after a commit
- * the same disturbance is in both lists).
+ * The scheduled disturbances to name beside the server's: the ones that act on
+ * ``devices``, less those the server lists itself (after a run the session has
+ * the list as well).
  */
 function timelineOnly(
   timeline: readonly DisturbanceLocal[],
   devices: readonly DeviceRef[],
   listed: readonly DeletedDisturbance[],
+  about: DisturbedCase,
 ): DisturbanceLocal[] {
-  return disturbancesActingOn(timeline, devices).filter(
+  return disturbancesActingOn(timeline, devices, about).filter(
     (local) =>
       !listed.some(
         (d) =>
           d.source === 'committed' &&
-          d.kind === local.spec.kind &&
           d.t === disturbanceTime(local.spec) &&
-          String(d.dev_idx) ===
-            String(local.spec.kind === 'fault' ? local.spec.bus_idx : local.spec.dev_idx),
+          actsOn(local.spec, { model: d.model ?? '', idx: d.dev_idx ?? '' }, about),
       ),
   );
+}
+
+/**
+ * What the dialog calls the element: "bus 1", "generator 2 (GENCLS)". A static
+ * generator and the machine on it are both a generator and often share an idx,
+ * so the model is named too, unless the word for the element says it (a
+ * transformer is a `Line` to ANDES, which would only confuse).
+ */
+function elementTitle(kind: string, idx: string, model: string): string {
+  const plain = model === 'Line' || model.toLowerCase() === kind.toLowerCase();
+  return plain ? `${kind} ${idx}` : `${kind} ${idx} (${model})`;
 }
 
 export interface DeleteElementButtonProps {
@@ -148,7 +145,7 @@ export interface DeleteElementButtonProps {
   /** What the element is called in the dialog text: "bus", "line", "exciter". */
   kind: string;
   /**
-   * Why the element cannot be deleted now (the case is set up for a run). The
+   * Why the element cannot be deleted now (a run is under way). The
    * button is then greyed out, says this on hover, and opens nothing.
    */
   disabledReason?: string;
@@ -161,6 +158,17 @@ type DialogMode =
   | { kind: 'blocked'; body: DeleteBlockedResponse }
   | { kind: 'error-other'; message: string };
 
+/** Said in the question, while the delete would take measurements with it. */
+function MeasurementsNote() {
+  const note = useMeasurementsNote();
+  if (note === null) return null;
+  return (
+    <p className="text-warning mt-3 text-xs" data-testid="delete-measurements-note">
+      {note}
+    </p>
+  );
+}
+
 export function DeleteElementButton({
   model,
   idx,
@@ -169,6 +177,7 @@ export function DeleteElementButton({
   className,
 }: DeleteElementButtonProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
+  const topology = useCaseStore((s) => s.topology);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
   const setPendingDependents = useCaseStore((s) => s.setPendingDependents);
   const clearPendingDependents = useCaseStore((s) => s.clearPendingDependents);
@@ -256,12 +265,10 @@ export function DeleteElementButton({
 
   const onDependentClick = useCallback(
     (entry: TopologyEntry) => {
-      // Map the ANDES model on the entry back into the inspector taxonomy.
-      // If the mapping fails (an exotic model class we don't know about),
-      // skip the navigation — falling back to the empty inspector with no
-      // hint would confuse the user worse than leaving the dialog open.
-      const targetKind = modelToInspectorKind(entry.kind);
-      if (targetKind === null) return;
+      // One the topology does not list has nothing to show in the Inspector:
+      // its row is no button (below).
+      const target = selectionOf(entry, topology);
+      if (target === null) return;
       // Push the *remaining* dependents (everything except the one the
       // user just navigated to) into ``case.pendingDependents`` so the
       // SLD canvas can highlight them with a warning ring. The clicked
@@ -277,11 +284,11 @@ export function DeleteElementButton({
           clearPendingDependents();
         }
       }
-      setSelectedElement({ kind: targetKind, idx: String(entry.idx), modelClass: entry.kind });
+      setSelectedElement(target);
       setOpen(false);
       reset();
     },
-    [mode, setSelectedElement, setPendingDependents, clearPendingDependents, reset],
+    [mode, topology, setSelectedElement, setPendingDependents, clearPendingDependents, reset],
   );
 
   return (
@@ -291,7 +298,7 @@ export function DeleteElementButton({
         onClick={() => {
           if (disabledReason === undefined) setOpen(true);
         }}
-        aria-label={`Delete ${kind} ${idx}`}
+        aria-label={`Delete ${elementTitle(kind, idx, model)}`}
         // aria-disabled, not disabled: the button stays reachable, so the reason
         // can be read by hovering it or tabbing to it.
         aria-disabled={disabledReason === undefined ? undefined : true}
@@ -334,6 +341,7 @@ export function DeleteElementButton({
             kind={kind}
             idx={idx}
             timeline={timeline}
+            topology={topology}
             isPending={deleteMutation.isPending}
             onSubmit={submit}
             onCancel={() => handleOpenChange(false)}
@@ -348,7 +356,7 @@ export function DeleteElementButton({
 /**
  * Say what a delete took, and that Undo brings it back: the element, what
  * depended on it, and the disturbances that acted on any of them (the server's
- * and the timeline's, which the delete hook has just taken off the list).
+ * and the scheduled ones, which the delete hook has just taken off the list).
  */
 function announceDeleted(data: DeleteElementResponse, model: string, idx: string): void {
   const others = Math.max((data.deleted ?? []).length - 1, 0);
@@ -370,6 +378,7 @@ interface DialogBodyProps {
   kind: string;
   idx: string;
   timeline: readonly DisturbanceLocal[];
+  topology: TopologySummary | null;
   isPending: boolean;
   onSubmit: (cascade: boolean) => void;
   onCancel: () => void;
@@ -387,11 +396,13 @@ function DeleteDialogBody({
   kind,
   idx,
   timeline,
+  topology,
   isPending,
   onSubmit,
   onCancel,
   onDependentClick,
 }: DialogBodyProps) {
+  const about = useMemo(() => disturbedCase(topology), [topology]);
   if (mode.kind === 'deleting') {
     return (
       <>
@@ -413,13 +424,12 @@ function DeleteDialogBody({
       timeline,
       [{ model, idx }, ...dependents.map((d) => ({ model: d.kind, idx: d.idx }))],
       listed,
+      about,
     );
     const disturbanceCount = listedTotal + local.length;
     return (
       <>
-        <DialogTitle>
-          Delete {kind} {idx} with what depends on it?
-        </DialogTitle>
+        <DialogTitle>Delete {elementTitle(kind, idx, model)} with what depends on it?</DialogTitle>
         <DialogDescription className="mt-2">
           It cannot be deleted alone.{' '}
           {total > 0
@@ -442,7 +452,7 @@ function DeleteDialogBody({
               );
               return (
                 <li key={`${entry.kind}-${String(entry.idx)}`}>
-                  {modelToInspectorKind(entry.kind) === null ? (
+                  {selectionOf(entry, topology) === null ? (
                     <div
                       data-testid={`delete-dependent-${entry.kind}-${String(entry.idx)}`}
                       className={LIST_ROW}
@@ -453,7 +463,7 @@ function DeleteDialogBody({
                     <button
                       type="button"
                       onClick={() => onDependentClick(entry)}
-                      title="Show this element in the Inspector"
+                      title="Show this element in the Properties tab"
                       data-testid={`delete-dependent-${entry.kind}-${String(entry.idx)}`}
                       className={cn(
                         LIST_ROW,
@@ -489,12 +499,12 @@ function DeleteDialogBody({
             >
               {listed.map((d, i) => (
                 <li key={`listed-${i}`} className={LIST_ROW}>
-                  {deletedDisturbanceSummary(d)}
+                  {deletedDisturbanceSummary(d, about)}
                 </li>
               ))}
               {local.map((d) => (
                 <li key={d.id} className={LIST_ROW}>
-                  {disturbanceSummary(d.spec)}, in the timeline
+                  {disturbanceSummary(d.spec, about)}, scheduled here
                 </li>
               ))}
             </ul>
@@ -505,6 +515,7 @@ function DeleteDialogBody({
             ) : null}
           </>
         ) : null}
+        <MeasurementsNote />
         <p className="text-muted-foreground mt-3 text-xs">
           Deleting them together is one change, which {UNDO} brings back whole.
         </p>
@@ -535,23 +546,22 @@ function DeleteDialogBody({
   }
   // Default + error-other share the confirm layout; error-other layers an
   // inline message above the buttons.
-  const local = disturbancesActingOn(timeline, [{ model, idx }]);
+  const local = disturbancesActingOn(timeline, [{ model, idx }], about);
   return (
     <>
-      <DialogTitle>
-        Delete {kind} {idx}?
-      </DialogTitle>
+      <DialogTitle>Delete {elementTitle(kind, idx, model)}?</DialogTitle>
       <DialogDescription className="mt-2">{UNDO} brings it back.</DialogDescription>
+      <MeasurementsNote />
       {local.length > 0 ? (
         <div className="mt-3" data-testid="delete-timeline-warning">
           <p className="text-warning text-xs">
-            {count(local.length, 'disturbance')} in the timeline{' '}
-            {local.length === 1 ? 'acts' : 'act'} on it and will be removed with it:
+            {count(local.length, 'scheduled disturbance')} {local.length === 1 ? 'acts' : 'act'} on
+            it and will be removed with it:
           </p>
           <ul className="mt-2 max-h-32 space-y-1 overflow-auto">
             {local.map((d) => (
               <li key={d.id} className={LIST_ROW}>
-                {disturbanceSummary(d.spec)}
+                {disturbanceSummary(d.spec, about)}
               </li>
             ))}
           </ul>

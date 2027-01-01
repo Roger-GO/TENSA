@@ -10,12 +10,13 @@
  * case of 401 buses, since none of the bundled cases has that many.
  */
 import { test, expect } from './fixtures';
+import { openAnalysis, showResults } from './workbench';
 import { openCase } from './sldDrawing';
 
-/** The example id, its file, its buses, the violations a power flow leaves, and the name of its first bus. */
+/** The example id, its file, its buses, the violations a power flow leaves, and the number of its first bus. */
 const LARGE: [string, string, number, string, string][] = [
-  ['pegase1354', 'case1354pegase.m', 1354, '29', 'Bus 3'],
-  ['activsg2000', 'case_ACTIVSg2000.m', 2000, '197', 'ODESSA 2 0'],
+  ['pegase1354', 'case1354pegase.m', 1354, '29', '3'],
+  ['activsg2000', 'case_ACTIVSg2000.m', 2000, '197', '1001'],
 ];
 
 test.beforeEach(async ({ page }) => {
@@ -57,16 +58,17 @@ for (const [id, file, buses, violations, firstBus] of LARGE) {
 
     // The tables do not wait for it: the first bus is a row of the Buses table.
     await page.getByTestId('bottom-drawer-tab-buses').click();
-    await expect(page.getByTestId('bottom-drawer')).toContainText(firstBus);
+    await expect(page.getByTestId(`buses-grid-row-${firstBus}`)).toBeVisible();
 
     // A power flow runs, and the violations are what the entry in the catalog says.
+    await openAnalysis(page, 'pflow');
     await page.getByTestId('run-pflow-button').click();
-    await expect(page.getByTestId('bottom-drawer-tab-violations')).toHaveText(
+    await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(
       new RegExp(`^Violations\\s*${violations}$`),
       { timeout: 60_000 },
     );
-    await page.getByTestId('bottom-drawer-tab-violations').click();
-    await expect(page.getByTestId('bottom-drawer')).toContainText(`${violations} violation`);
+    await showResults(page, 'violations');
+    await expect(page.getByTestId('results-drawer')).toContainText(`${violations} violation`);
     // Still no diagram after the run.
     await expect(page.locator('.react-flow__node')).toHaveCount(0);
   });

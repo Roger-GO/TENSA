@@ -71,6 +71,7 @@ const drawn: {
 };
 
 vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
   const React = await import('react');
   return {
     ReactFlow: (props: {
@@ -83,6 +84,7 @@ vi.mock('@xyflow/react', async () => {
       onEdgeClick: (event: unknown, edge: DrawnEdge) => void;
       children?: ReactNode;
     }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
       Object.assign(drawn, {
         nodes: props.nodes,
         edges: props.edges,
@@ -135,6 +137,7 @@ import { useCaseStore } from '@/store/case';
 import { useDraftsStore, type DraftElement } from '@/store/drafts';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useLayoutStore } from '@/store/layout';
+import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { __requestSldCommand, useSldStore } from '@/store/sld';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
@@ -317,7 +320,7 @@ describe('a component dropped on a bus', () => {
     expect(stands.y + H <= top || stands.y >= top + 6).toBe(true);
     expect(useSldStore.getState().selectedNodeId).toBe('draft-1');
     expect(success).toHaveBeenCalledExactlyOnceWith(
-      'Draft PQ load PQ_2 connected to bus 1',
+      'Draft Load PQ_2 connected to bus 1',
       expect.objectContaining({ description: expect.stringContaining('press Add to system') }),
     );
     // Neither that it could not stand on the bar nor that it stands beside the bus.
@@ -403,7 +406,7 @@ describe('a component dropped on a bus', () => {
     expect(note()).toHaveTextContent('From bus 3: now click the bus it goes to. Esc cancels.');
     clickBus('4');
     expect(drafts()).toHaveLength(1);
-    expect(drafts()[0]).toMatchObject({ kind: 'Line', values: { bus1: '3', bus2: '4' } });
+    expect(drafts()[0]).toMatchObject({ kind: 'Line', values: { from_bus: '3', to_bus: '4' } });
     expect(screen.queryByTestId('sld-wire-bar')).toBeNull();
     expect(success).toHaveBeenCalledWith(
       'Draft line drawn from bus 3 to bus 4',
@@ -421,10 +424,10 @@ describe('a draft that is dragged onto a bus', () => {
     expect(drafts()[0]!.values).toEqual({});
     // Dropped on no bus, which a generator needs: the notice says so plainly.
     expect(info).toHaveBeenCalledExactlyOnceWith(
-      'PV generator 4 is not on a bus yet',
+      'Generator 4 is not on a bus yet',
       expect.objectContaining({
         description:
-          'Pick its bus in its form in the Inspector, or drag it onto the bar or the name of a bus.',
+          'Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus.',
         action: expect.objectContaining({ label: 'Pick a bus' }),
       }),
     );
@@ -433,7 +436,7 @@ describe('a draft that is dragged onto a bus', () => {
     const hint = screen.getByTestId('sld-canvas-hint');
     expect(hint).toHaveAttribute('data-hint', 'connectable');
     expect(hint).toHaveTextContent(
-      /^Draft PV generator 4 is selected and is on no bus yet\. To connect it, drag it onto the bar of a bus/,
+      /^Draft Generator 4 is selected and is on no bus yet\. To connect it, drag it onto the bar of a bus/,
     );
     const bar = onBar('2');
     dragTo('draft-1', { x: bar.x - W / 2, y: bar.y - H / 2 }, () => {
@@ -448,7 +451,7 @@ describe('a draft that is dragged onto a bus', () => {
     expect(stands.y + H <= top || stands.y >= top + 6).toBe(true);
     await waitFor(() => expect(drafts()[0]!.position).toEqual(node('draft-1')!.position));
     expect(success).toHaveBeenCalledExactlyOnceWith(
-      'Draft PV generator 4 connected to bus 2',
+      'Draft Generator 4 connected to bus 2',
       expect.anything(),
     );
     // One notice for the drop: not also that it was moved off the bar.
@@ -501,7 +504,7 @@ describe('a draft that is dragged onto a bus', () => {
     await waitFor(() => expect(node('draft-1')).toBeDefined());
     const first = onBar('3');
     dragTo('draft-1', { x: first.x - W / 2, y: first.y - H / 2 });
-    expect(drafts()[0]!.values).toEqual({ bus1: '3' });
+    expect(drafts()[0]!.values).toEqual({ from_bus: '3' });
     expect(success).toHaveBeenLastCalledWith(
       'Draft Line L13 starts at bus 3',
       expect.objectContaining({ description: expect.stringContaining('Drop it on the bus') }),
@@ -510,7 +513,7 @@ describe('a draft that is dragged onto a bus', () => {
     await waitFor(() => expect(node('draft-1')).toBeDefined());
     const second = onBar('4');
     dragTo('draft-1', { x: second.x - W / 2, y: second.y - H / 2 });
-    expect(drafts()[0]!.values).toEqual({ bus1: '3', bus2: '4' });
+    expect(drafts()[0]!.values).toEqual({ from_bus: '3', to_bus: '4' });
     await waitFor(() => expect(edge(draftBranchEdgeId('draft-1'))).toBeDefined());
     expect(edge(draftBranchEdgeId('draft-1'))).toMatchObject({ source: '3', target: '4' });
     expect(node('draft-1')).toBeUndefined();
@@ -558,9 +561,13 @@ describe('a line or a transformer drawn from one bus to another', () => {
     expect(bus('4')).toHaveAccessibleName('End the line at bus 4');
     clickBus('4');
     expect(drafts()).toEqual([
-      expect.objectContaining({ id: 'draft-1', kind: 'Line', values: { bus1: '1', bus2: '4' } }),
+      expect.objectContaining({
+        id: 'draft-1',
+        kind: 'Line',
+        values: { from_bus: '1', to_bus: '4' },
+      }),
     ]);
-    // Drawn as the dashed branch it will be, picked, with its form in the Inspector.
+    // Drawn as the dashed branch it will be, picked, with its form in the Properties tab.
     const id = draftBranchEdgeId('draft-1');
     await waitFor(() => expect(edge(id)).toBeDefined());
     expect(edge(id)).toMatchObject({ source: '1', target: '4', data: { draft: true } });
@@ -582,7 +589,7 @@ describe('a line or a transformer drawn from one bus to another', () => {
     expect(screen.getByTestId('sld-wire-bar')).toHaveAccessibleName('Draw a transformer');
     dragHandle('sld-wire-bus-2', onBar('2'), onBar('4'));
     expect(drafts()).toEqual([
-      expect.objectContaining({ kind: 'Transformer2W', values: { bus1: '2', bus2: '4' } }),
+      expect.objectContaining({ kind: 'Transformer2W', values: { from_bus: '2', to_bus: '4' } }),
     ]);
     await waitFor(() => expect(edge(draftBranchEdgeId('draft-1'))).toBeDefined());
     expect(edge(draftBranchEdgeId('draft-1'))).toMatchObject({ type: 'transformer' });
@@ -754,33 +761,37 @@ describe('a device that is moved to another bus by the end of its connector', ()
     expect(edge('stub-load-PQ_1')).toMatchObject({ target: '4' });
   });
 
-  it('does not move it once a run has locked the system, and the ring says why', async () => {
-    const info = vi.spyOn(toast, 'info');
+  it('moves it after a run as before it', async () => {
     mockTopology = { ...square(), state: 'committed' };
     await draw();
     select('load-PQ_1');
     const ring = await screen.findByTestId('sld-wire-grip');
+    expect(ring).not.toHaveAttribute('aria-disabled');
+    dragHandle('sld-wire-grip', onBar('4'), onBar('2'));
+    expect(editSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits while a run is under way, and the ring and the line above the diagram say so', async () => {
+    const info = vi.spyOn(toast, 'info');
+    await draw();
+    select('load-PQ_1');
+    act(() => usePflowStore.setState({ isRunning: true }));
+    const ring = await screen.findByTestId('sld-wire-grip');
     expect(ring).toHaveAttribute('aria-disabled', 'true');
     expect(ring).toHaveAccessibleName(
-      /^Move load PQ_1 to another bus: not now\. A run has fixed the system\./,
+      'Move load PQ_1 to another bus: not now. Wait for the power flow to finish.',
     );
-    // The line above the diagram says why, and not how to do what cannot be done.
     const hint = screen.getByTestId('sld-canvas-hint');
     expect(hint).toHaveAttribute('data-hint', 'immovable');
-    expect(hint).toHaveTextContent(
-      /^Load PQ_1 is selected\. It cannot be moved to another bus now, which is why the ring on its bar is greyed out\. A run has fixed the system\./,
-    );
+    expect(hint).toHaveTextContent('Wait for the power flow to finish.');
     dragHandle('sld-wire-grip', onBar('4'), onBar('2'));
     expect(editSpy).not.toHaveBeenCalled();
     expect(screen.queryByTestId('sld-wire-bar')).toBeNull();
     expect(info).toHaveBeenCalledWith(
       'Not moved to another bus',
-      // The sentence of every place a run has locked, with the way out on the notice.
-      expect.objectContaining({
-        description: expect.stringMatching(/^A run has fixed the system\. Reset run lets/),
-        action: expect.objectContaining({ label: 'Reset run' }),
-      }),
+      expect.objectContaining({ description: 'Wait for the power flow to finish.' }),
     );
+    act(() => usePflowStore.setState({ isRunning: false }));
   });
 
   /** Whether the load stands by the bar of the bus `id`, with a connector that drops square onto it. */
@@ -828,9 +839,11 @@ describe('a device that is moved to another bus by the end of its connector', ()
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     // Beside bus 1 it is in no line's way: the line runs as it ran, and the
-    // diagram keeps the route it kept.
+    // diagram keeps the route it had as the edit was made, and no other.
     expect(routeOf('line-L12')).toBe(before);
-    expect(useCaseStore.getState().routeOverrides).toEqual({});
+    const { routeOverrides } = useCaseStore.getState();
+    expect(Object.keys(routeOverrides)).toEqual(['line-L12']);
+    expect(JSON.stringify(routeOverrides['line-L12']!.points)).toBe(before);
   });
 
   it('brings it back beside the bus an Undo of that edit puts it on again', async () => {
@@ -868,7 +881,7 @@ describe('a device that is moved to another bus by the end of its connector', ()
     await waitFor(() => expect(edge('stub-draft-1')).toBeDefined());
     select('draft-1');
     const ring = await screen.findByTestId('sld-wire-grip');
-    expect(ring).toHaveAccessibleName(/^Move draft PQ load PQ_2 to another bus/);
+    expect(ring).toHaveAccessibleName(/^Move draft Load PQ_2 to another bus/);
     dragHandle('sld-wire-grip', onBar('1'), onBar('3'));
     expect(drafts()[0]!.values).toEqual({ bus: '3' });
     expect(editSpy).not.toHaveBeenCalled();

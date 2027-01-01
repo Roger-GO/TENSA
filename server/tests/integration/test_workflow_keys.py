@@ -320,7 +320,9 @@ def _keys_of_listing(body: dict[str, object]) -> dict[tuple[str, str], tuple[str
 
 
 def _listed_keys(body: dict[str, object]) -> set[str]:
-    return {str(entry["key"]) for entry in body["keys"]}  # type: ignore[attr-defined]
+    """The keys of a ``GET /keys`` answer but those of the areas, which a topology does not list."""
+    keys = {str(entry["key"]) for entry in body["keys"]}  # type: ignore[attr-defined]
+    return {key for key in keys if not key.startswith("area:")}
 
 
 def _assert_same_keys(before: dict[tuple[str, str], object], after: dict[tuple[str, str], object], when: str) -> None:
@@ -396,6 +398,7 @@ async def test_from_a_file_to_results(client: httpx.AsyncClient) -> None:
 
         listing = await _key_list(client, sid)
         listed = _keys_of_listing(listing)
+        listed = {handle: told for handle, told in listed.items() if handle[0] != "Area"}
         by_handle = _keys_of_topology(topology)
         assert {key for key, _, _ in listed.values()} == set(keys), (
             "GET /keys must list exactly the keys of the topology: "
@@ -554,11 +557,11 @@ async def test_keys_do_not_change_during_a_session(client: httpx.AsyncClient) ->
 async def test_added_line_and_generator_take_free_keys(client: httpx.AsyncClient) -> None:
     """Load IEEE 14, add a line beside the file's branch 6 to 5 (written from 5
     to 6) and a second static generator on bus 2, then undo both and redo both:
-    the line is ``branch:6-5-2`` and the generator ``gen:2-2``, the same keys
+    the line is ``branch:5-6-2`` and the generator ``gen:2-2``, the same keys
     come back on redo, and every other key is unchanged throughout.
     Fails if an added line or generator takes its circuit or id by position (a
-    key another element holds, stored with a ``~N`` suffix), if an added
-    circuit of a corridor is written in the other orientation, or if undo and
+    key another element holds, stored with a ``~N`` suffix), if the circuits of
+    a corridor are not counted whichever way each is written, or if undo and
     redo do not take the keys away and bring the same ones back."""
     oracle = read_raw_keys(_bundled_cases_dir() / "ieee14" / "ieee14.raw")
     assert "branch:6-5-1" in oracle["branch"] and "branch:5-6-1" not in oracle["branch"], (
@@ -586,9 +589,9 @@ async def test_added_line_and_generator_take_free_keys(client: httpx.AsyncClient
         )
         added_topology = _keys_of_topology(await _topology(client, sid))
         added_listing = _keys_of_listing(await _key_list(client, sid))
-        new = {("Line", "L_new"): "branch:6-5-2", ("PV", "G_new"): "gen:2-2"}
+        new = {("Line", "L_new"): "branch:5-6-2", ("PV", "G_new"): "gen:2-2"}
         assert {h: added_topology.get(h) for h in new} == new, (
-            "the added line must be the second circuit of the corridor 6 to 5, branch:6-5-2, "
+            "the added line must be the second circuit between buses 5 and 6, branch:5-6-2, "
             "and the added generator the first free id on bus 2, gen:2-2: "
             f"{ {h: added_topology.get(h) for h in new} }"
         )
@@ -666,80 +669,34 @@ async def test_a_file_replaced_on_disk_is_keyed_afresh(
         await _close(client, sid)
 
 
-# ---- 4. the engine of a session ----------------------------------------------
+# ---- 4. a session has no engine ----------------------------------------------
 
 
-async def test_the_engine_of_a_session(client: httpx.AsyncClient) -> None:
-    """``GET /engines`` lists ANDES with its routines; a session created with no
-    body or with ``{"engine": "andes"}`` reports ``andes``; an unknown engine or
-    field is a 422; Sienna, when the server says it is not available, is a 409
-    that carries that reason and creates nothing.
-    Fails if a session reports another engine than it was created for, if a
-    bad body is not refused, or if a refused engine answers anything but 409 or
-    takes a session slot."""
+async def test_a_session_has_no_engine(client: httpx.AsyncClient) -> None:
+    """``GET /engines`` lists ANDES with its routines; a session is created whatever
+    engine a body names and reports none; an unknown field is a 422 that creates nothing.
+    Fails if an answer about a session names an engine, or if a bad body is not refused
+    or takes a session slot."""
     resp = await client.get("/api/engines")
     assert resp.status_code == 200, resp.text
     engines = {entry["name"]: entry for entry in resp.json()["engines"]}
     assert engines["andes"]["available"] is True, "GET /engines must report andes available"
     assert engines["andes"]["routines"], "GET /engines must list the routines of andes"
 
-    for body in (None, {"engine": "andes"}):
+    for body in (None, {"engine": "andes"}, {"engine": "no-such-engine"}):
         created = await client.post("/api/sessions", json=body)
         assert created.status_code == 201, created.text
         sid = str(created.json()["session_id"])
         try:
-            assert created.json()["engine"] == "andes", (
-                f"a session created with {body} must report engine andes: {created.json()}"
-            )
             described = await client.get(f"/api/sessions/{sid}")
             assert described.status_code == 200, described.text
-            assert described.json()["engine"] == "andes", (
-                f"GET /sessions/{{id}} of a session created with {body} must report andes: "
-                f"{described.json()}"
-            )
+            assert "engine" not in created.json() and "engine" not in described.json()
         finally:
             await _close(client, sid)
 
-    for body in ({"engine": "no-such-engine"}, {"engine": "andes", "bogus": 1}):
-        refused = await client.post("/api/sessions", json=body)
-        assert refused.status_code == 422, (
-            f"creating a session with {body} must be refused with 422: {refused.status_code} {refused.text}"
-        )
-
-    assert (await client.get("/api/sessions")).json()["sessions"] == [], (
-        "no session may be left over before the sienna part"
-    )
-    sienna = engines.get("sienna")
-    assert sienna is not None, "GET /engines must list sienna"
-    if sienna["available"]:
-        pytest.skip("GET /engines reports sienna available here, so it is not refused")
-    reason = str(sienna["unavailable_reason"] or "")
-    assert reason, "GET /engines must give the reason sienna is not available"
-    refused = await client.post("/api/sessions", json={"engine": "sienna"})
-    assert refused.status_code == 409, (
-        f"a session for the unavailable sienna must be refused with 409: {refused.status_code} {refused.text}"
-    )
-    problem = refused.json()
-    assert problem["status"] == 409, f"the refusal must be a problem document of status 409: {problem}"
-    assert reason in str(problem["detail"]), (
-        f"the refusal must hold the reason GET /engines gives ({reason!r}): {problem}"
-    )
-    assert (await client.get("/api/sessions")).json()["sessions"] == [], (
-        "the refused sienna session must not be listed"
-    )
-    # Nor may it hold a slot: ANDES sessions up to the cap still start.
-    made: list[str] = []
-    try:
-        for _ in range(_MAX_SESSIONS):
-            created = await client.post("/api/sessions")
-            assert created.status_code == 201, (
-                f"after the refused sienna session, {_MAX_SESSIONS} ANDES sessions must start; "
-                f"number {len(made) + 1} answered {created.status_code} {created.text}"
-            )
-            made.append(str(created.json()["session_id"]))
-    finally:
-        for made_sid in made:
-            await _close(client, made_sid)
+    refused = await client.post("/api/sessions", json={"engine": "andes", "bogus": 1})
+    assert refused.status_code == 422, refused.text
+    assert (await client.get("/api/sessions")).json()["sessions"] == []
 
 
 # ---- 5. two sessions do not share keys ---------------------------------------

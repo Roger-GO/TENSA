@@ -3,8 +3,21 @@ models the topology snapshot lists apart."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal
+
+from tensa.core.andes_models import ANDES_MODELS, models_of
+from tensa.core.unit_data import UNIT_PARAMS
+from tensa.engines.language import kinds, unit_text
+
+# The buckets of a topology and the models each holds, so that every device of a case is
+# listed in one. A model goes by its ANDES group: what hangs on a generating unit is a
+# controller, which the diagram draws with its unit, and what has no place on the diagram
+# is in ``others`` (motors, meters, the DC network, areas).
+_GENERATOR_MODEL_NAMES: tuple[str, ...] = ("PV", "Slack", "GENROU", "GENCLS")
+# The dynamic loads take over a static load (``pq``) and stand beside it.
+_LOAD_MODEL_NAMES: tuple[str, ...] = (*models_of("StaticLoad"), *models_of("DynLoad"))
+_SHUNT_MODEL_NAMES: tuple[str, ...] = models_of("StaticShunt")
 
 # Unit-8 dynamic-model class names surfaced as a separate ``controllers``
 # bucket on the topology snapshot (Unit 8.1). Order is the canonical
@@ -13,7 +26,7 @@ from typing import Literal
 # (``ss.IEEEX1``, ``ss.IEEEG1``, etc.). Models with no instances on a given
 # case are simply absent from the bucket — ``_collect_models`` skips empty
 # / missing model attrs.
-_CONTROLLER_MODEL_NAMES: tuple[str, ...] = (
+_FIRST_CONTROLLERS: tuple[str, ...] = (
     "IEEEX1",
     "ESDC2A",
     "SEXS",
@@ -82,6 +95,46 @@ _CONTROLLER_MODEL_NAMES: tuple[str, ...] = (
     "TimeSeries",
 )
 
+# ANDES's groups of models that hang on a generating unit: on its machine, on its exciter,
+# on its converter, or in place of its static generator.
+_UNIT_GROUPS: tuple[str, ...] = (
+    "Exciter",
+    "TurbineGov",
+    "PSS",
+    "VoltComp",
+    "DynShaft",
+    "RenGen",
+    "RenExciter",
+    "RenPlant",
+    "RenGovernor",
+    "RenAerodynamics",
+    "RenPitch",
+    "RenTorque",
+    "DG",
+    "DGProtection",
+)
+# ``PLBVFU1`` is in ANDES's group of machines and is none: it plays back a voltage and a
+# frequency behind an impedance, and has no inertia, no reactances and no controllers.
+_CONTROLLER_MODEL_NAMES: tuple[str, ...] = (
+    *_FIRST_CONTROLLERS,
+    *(name for name in models_of(*_UNIT_GROUPS) if name not in _FIRST_CONTROLLERS),
+    "PLBVFU1",
+)
+
+_OTHER_MODEL_NAMES: tuple[str, ...] = tuple(
+    name
+    for name in ANDES_MODELS
+    if name
+    not in {
+        "Bus",
+        "Line",
+        *_GENERATOR_MODEL_NAMES,
+        *_LOAD_MODEL_NAMES,
+        *_SHUNT_MODEL_NAMES,
+        *_CONTROLLER_MODEL_NAMES,
+    }
+)
+
 
 # Per-model ConstService sources that ANDES accepts as an ``Alter`` ``src`` but
 # which are NOT NumParams (so ``alterable_params``' NumParam scan misses them).
@@ -132,15 +185,50 @@ class ParamMeta:
     kind: ParamKind
     required: bool = False
     unit: str | None = None
+    #: What to call it, for a parameter that is TENSA's and so has no name to look up.
+    label: str | None = None
+    #: ``operation`` for what a unit costs and how it may move: a device can have none of it.
+    group: Literal["operation"] | None = None
+    #: What ANDES says of it, and the value it takes when it is left out.
+    info: str | None = None
+    default: float | str | None = None
+    #: The group or the model of ANDES whose devices a reference can name.
+    refers_to: str | None = None
+    #: Not among the ones a form or a table shows first.
+    more: bool = False
 
 
-_PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
+# What a unit costs and how it may move. ANDES has none of these: TENSA keeps them beside
+# the System (``tensa.core.unit_data``).
+_UNIT_TEXTS = {
+    "cost_c1": ("Energy cost", "$/MWh"),
+    "cost_c2": ("Quadratic cost", "$/MW²h"),
+    "cost_c0": ("Running cost", "$/h"),
+    "cost_startup": ("Start-up cost", "$"),
+    "cost_shutdown": ("Shut-down cost", "$"),
+    "ramp_up": ("Ramp-up rate", "MW/min"),
+    "ramp_down": ("Ramp-down rate", "MW/min"),
+    "min_up": ("Minimum up time", "h"),
+    "min_down": ("Minimum down time", "h"),
+}
+assert set(_UNIT_TEXTS) == set(UNIT_PARAMS)
+_UNIT_PARAMS = tuple(
+    ParamMeta(name, "number", unit=unit, label=label, group="operation")
+    for name, (label, unit) in _UNIT_TEXTS.items()
+)
+
+
+# The parameters of the common models that are shown first, in the order they are shown.
+# ``_with_andes`` adds what is not here from ANDES's own definitions, for these models
+# and for every other, and the unit of each from the catalogue. A unit is written here only
+# for a parameter that is TENSA's own.
+_SHOWN_FIRST: dict[str, tuple[ParamMeta, ...]] = {
     "Bus": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        ParamMeta("vmax", "number", unit="pu"),
-        ParamMeta("vmin", "number", unit="pu"),
+        ParamMeta("Vn", "number", required=True),
+        ParamMeta("vmax", "number"),
+        ParamMeta("vmin", "number"),
         ParamMeta("area", "number"),
         ParamMeta("zone", "number"),
     ),
@@ -149,15 +237,15 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("name", "string", required=True),
         ParamMeta("bus1", "bus_idx", required=True),
         ParamMeta("bus2", "bus_idx", required=True),
-        ParamMeta("r", "number", required=True, unit="pu"),
-        ParamMeta("x", "number", required=True, unit="pu"),
-        ParamMeta("b", "number", unit="pu"),
-        ParamMeta("g", "number", unit="pu"),
+        ParamMeta("r", "number", required=True),
+        ParamMeta("x", "number", required=True),
+        ParamMeta("b", "number"),
+        ParamMeta("g", "number"),
         ParamMeta("tap", "number"),
-        ParamMeta("phi", "number", unit="rad"),
+        ParamMeta("phi", "number"),
         # Long-term flow limit. The power flow does not use it: it is the
         # rating a line's loading is read against (0 means the case sets none).
-        ParamMeta("rate_a", "number", unit="MVA"),
+        ParamMeta("rate_a", "number"),
         # Connection status (1 = in service, 0 = out of service). Editable so
         # contingency studies can outage a branch through the API / inspector
         # and re-run PF, instead of faking an open line with huge impedance.
@@ -167,28 +255,30 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
-        ParamMeta("Sn", "number", required=True, unit="MVA"),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        ParamMeta("p0", "number", required=True, unit="pu"),
-        ParamMeta("v0", "number", required=True, unit="pu"),
-        ParamMeta("pmax", "number", unit="pu"),
-        ParamMeta("pmin", "number", unit="pu"),
-        ParamMeta("qmax", "number", unit="pu"),
-        ParamMeta("qmin", "number", unit="pu"),
+        ParamMeta("Sn", "number", required=True),
+        ParamMeta("Vn", "number", required=True),
+        ParamMeta("p0", "number", required=True),
+        ParamMeta("v0", "number", required=True),
+        ParamMeta("pmax", "number"),
+        ParamMeta("pmin", "number"),
+        ParamMeta("qmax", "number"),
+        ParamMeta("qmin", "number"),
+        *_UNIT_PARAMS,
     ),
     "Slack": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
-        ParamMeta("Sn", "number", required=True, unit="MVA"),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        ParamMeta("p0", "number", unit="pu"),
-        ParamMeta("v0", "number", required=True, unit="pu"),
-        ParamMeta("a0", "number", unit="rad"),
-        ParamMeta("pmax", "number", unit="pu"),
-        ParamMeta("pmin", "number", unit="pu"),
-        ParamMeta("qmax", "number", unit="pu"),
-        ParamMeta("qmin", "number", unit="pu"),
+        ParamMeta("Sn", "number", required=True),
+        ParamMeta("Vn", "number", required=True),
+        ParamMeta("p0", "number"),
+        ParamMeta("v0", "number", required=True),
+        ParamMeta("a0", "number"),
+        ParamMeta("pmax", "number"),
+        ParamMeta("pmin", "number"),
+        ParamMeta("qmax", "number"),
+        ParamMeta("qmin", "number"),
+        *_UNIT_PARAMS,
     ),
     "GENROU": (
         ParamMeta("idx", "string", required=True),
@@ -198,17 +288,17 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         # ANDES marks it mandatory. Without it the form produced a malformed
         # GENROU (rejected by ANDES + corrupting xlsx save).
         ParamMeta("gen", "gen_idx", required=True),
-        ParamMeta("Sn", "number", required=True, unit="MVA"),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        ParamMeta("H", "number", required=True, unit="MWs/MVA"),
-        ParamMeta("D", "number", unit="pu"),
-        ParamMeta("M", "number", unit="MWs/MVA"),
-        ParamMeta("ra", "number", unit="pu"),
-        ParamMeta("xl", "number", unit="pu"),
-        ParamMeta("xd", "number", unit="pu"),
-        ParamMeta("xq", "number", unit="pu"),
-        ParamMeta("xd1", "number", unit="pu"),
-        ParamMeta("xq1", "number", unit="pu"),
+        ParamMeta("Sn", "number", required=True),
+        ParamMeta("Vn", "number", required=True),
+        ParamMeta("H", "number", required=True, unit="s, machine base"),
+        ParamMeta("D", "number"),
+        ParamMeta("M", "number"),
+        ParamMeta("ra", "number"),
+        ParamMeta("xl", "number"),
+        ParamMeta("xd", "number"),
+        ParamMeta("xq", "number"),
+        ParamMeta("xd1", "number"),
+        ParamMeta("xq1", "number"),
         # Subtransient reactances + open-circuit time constants (full
         # standard GENROU parameter set; names verified against ANDES
         # ``System().GENROU.params``). Optional — ANDES carries defaults —
@@ -216,12 +306,12 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         # (xd > xd1 > xd2 > xl and xq > xq1 > xq2 > xl) so a textbook
         # transient set doesn't silently conflict with subtransient
         # defaults and destabilise the TDS.
-        ParamMeta("xd2", "number", unit="pu"),
-        ParamMeta("xq2", "number", unit="pu"),
-        ParamMeta("Td10", "number", unit="s"),
-        ParamMeta("Td20", "number", unit="s"),
-        ParamMeta("Tq10", "number", unit="s"),
-        ParamMeta("Tq20", "number", unit="s"),
+        ParamMeta("xd2", "number"),
+        ParamMeta("xq2", "number"),
+        ParamMeta("Td10", "number"),
+        ParamMeta("Td20", "number"),
+        ParamMeta("Tq10", "number"),
+        ParamMeta("Tq20", "number"),
     ),
     "GENCLS": (
         ParamMeta("idx", "string", required=True),
@@ -229,23 +319,25 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("bus", "bus_idx", required=True),
         # See GENROU above — ``gen`` is the mandatory static-generator link.
         ParamMeta("gen", "gen_idx", required=True),
-        ParamMeta("Sn", "number", required=True, unit="MVA"),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        # GENCLS's inertia parameter is ``M`` (ANDES GENCLS has no ``H`` — it
-        # was silently dropped before). Mark it required so the machine gets a
-        # real inertia instead of a default.
-        ParamMeta("M", "number", required=True, unit="MWs/MVA"),
-        ParamMeta("D", "number", unit="pu"),
-        ParamMeta("ra", "number", unit="pu"),
-        ParamMeta("xl", "number", unit="pu"),
+        ParamMeta("Sn", "number", required=True),
+        ParamMeta("Vn", "number", required=True),
+        # Asked for as ``H`` like the GENROU's. ANDES holds ``M`` (= 2H), which
+        # ``in_model_terms`` writes. Required, so the machine gets a real inertia
+        # instead of a default.
+        ParamMeta("H", "number", required=True, unit="s, machine base"),
+        ParamMeta("D", "number"),
+        ParamMeta("M", "number"),
+        ParamMeta("ra", "number"),
+        ParamMeta("xl", "number"),
+        ParamMeta("xd1", "number"),
     ),
     "PQ": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        ParamMeta("p0", "number", required=True, unit="pu"),
-        ParamMeta("q0", "number", required=True, unit="pu"),
+        ParamMeta("Vn", "number", required=True),
+        ParamMeta("p0", "number", required=True),
+        ParamMeta("q0", "number", required=True),
     ),
     # ANDES's ZIP is a dynamic load, not a load on a bus of its own: when a
     # time-domain run starts it takes over the static load ``pq`` names and
@@ -256,21 +348,21 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("pq", "string", required=True),
-        ParamMeta("kpp", "number", required=True, unit="%"),
-        ParamMeta("kpi", "number", required=True, unit="%"),
-        ParamMeta("kpz", "number", required=True, unit="%"),
-        ParamMeta("kqp", "number", required=True, unit="%"),
-        ParamMeta("kqi", "number", required=True, unit="%"),
-        ParamMeta("kqz", "number", required=True, unit="%"),
+        ParamMeta("kpp", "number", required=True),
+        ParamMeta("kpi", "number", required=True),
+        ParamMeta("kpz", "number", required=True),
+        ParamMeta("kqp", "number", required=True),
+        ParamMeta("kqi", "number", required=True),
+        ParamMeta("kqz", "number", required=True),
         ParamMeta("u", "number"),
     ),
     "Shunt": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
-        ParamMeta("Vn", "number", required=True, unit="kV"),
-        ParamMeta("g", "number", unit="pu"),
-        ParamMeta("b", "number", unit="pu"),
+        ParamMeta("Vn", "number", required=True),
+        ParamMeta("g", "number"),
+        ParamMeta("b", "number"),
     ),
     # ----- Dynamic models (Unit 8) -----
     # These extend the topology-edit surface to the 7 highest-priority dynamic
@@ -293,21 +385,21 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("TR", "number", unit="s"),
-        ParamMeta("TA", "number", unit="s"),
-        ParamMeta("TC", "number", unit="s"),
-        ParamMeta("TB", "number", unit="s"),
-        ParamMeta("TE", "number", unit="s"),
-        ParamMeta("TF1", "number", unit="s"),
-        ParamMeta("KF1", "number", unit="pu"),
-        ParamMeta("KA", "number", unit="pu"),
-        ParamMeta("KE", "number", unit="pu"),
-        ParamMeta("VRMAX", "number", unit="pu"),
-        ParamMeta("VRMIN", "number", unit="pu"),
-        ParamMeta("E1", "number", unit="pu"),
-        ParamMeta("SE1", "number", unit="pu"),
-        ParamMeta("E2", "number", unit="pu"),
-        ParamMeta("SE2", "number", unit="pu"),
+        ParamMeta("TR", "number"),
+        ParamMeta("TA", "number"),
+        ParamMeta("TC", "number"),
+        ParamMeta("TB", "number"),
+        ParamMeta("TE", "number"),
+        ParamMeta("TF1", "number"),
+        ParamMeta("KF1", "number"),
+        ParamMeta("KA", "number"),
+        ParamMeta("KE", "number"),
+        ParamMeta("VRMAX", "number"),
+        ParamMeta("VRMIN", "number"),
+        ParamMeta("E1", "number"),
+        ParamMeta("SE1", "number"),
+        ParamMeta("E2", "number"),
+        ParamMeta("SE2", "number"),
     ),
     "ESDC2A": (
         # idx + name from ModelData; syn from ExcBaseData (excbase.py:23).
@@ -316,22 +408,22 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("TR", "number", unit="s"),
-        ParamMeta("KA", "number", unit="pu"),
-        ParamMeta("TA", "number", unit="s"),
-        ParamMeta("TB", "number", unit="s"),
-        ParamMeta("TC", "number", unit="s"),
-        ParamMeta("VRMAX", "number", unit="pu"),
-        ParamMeta("VRMIN", "number", unit="pu"),
-        ParamMeta("KE", "number", unit="pu"),
-        ParamMeta("TE", "number", unit="s"),
-        ParamMeta("KF", "number", unit="pu"),
-        ParamMeta("TF1", "number", unit="s"),
+        ParamMeta("TR", "number"),
+        ParamMeta("KA", "number"),
+        ParamMeta("TA", "number"),
+        ParamMeta("TB", "number"),
+        ParamMeta("TC", "number"),
+        ParamMeta("VRMAX", "number"),
+        ParamMeta("VRMIN", "number"),
+        ParamMeta("KE", "number"),
+        ParamMeta("TE", "number"),
+        ParamMeta("KF", "number"),
+        ParamMeta("TF1", "number"),
         ParamMeta("Switch", "number"),
-        ParamMeta("E1", "number", unit="pu"),
-        ParamMeta("SE1", "number", unit="pu"),
-        ParamMeta("E2", "number", unit="pu"),
-        ParamMeta("SE2", "number", unit="pu"),
+        ParamMeta("E1", "number"),
+        ParamMeta("SE1", "number"),
+        ParamMeta("E2", "number"),
+        ParamMeta("SE2", "number"),
     ),
     "SEXS": (
         # idx + name from ModelData; syn from ExcBaseData (excbase.py:23).
@@ -340,11 +432,11 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
         ParamMeta("TATB", "number"),
-        ParamMeta("TB", "number", unit="s"),
-        ParamMeta("K", "number", unit="pu"),
-        ParamMeta("TE", "number", unit="s"),
-        ParamMeta("EMIN", "number", unit="pu"),
-        ParamMeta("EMAX", "number", unit="pu"),
+        ParamMeta("TB", "number"),
+        ParamMeta("K", "number"),
+        ParamMeta("TE", "number"),
+        ParamMeta("EMIN", "number"),
+        ParamMeta("EMAX", "number"),
     ),
     "IEEEG1": (
         # idx + name from ModelData; syn (mandatory) + Tn + wref0 from
@@ -354,28 +446,28 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
         ParamMeta("syn2", "string"),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
-        ParamMeta("K", "number", unit="pu"),
-        ParamMeta("T1", "number", unit="s"),
-        ParamMeta("T2", "number", unit="s"),
-        ParamMeta("T3", "number", unit="s"),
-        ParamMeta("UO", "number", unit="pu/s"),
-        ParamMeta("UC", "number", unit="pu/s"),
-        ParamMeta("PMAX", "number", unit="pu"),
-        ParamMeta("PMIN", "number", unit="pu"),
-        ParamMeta("T4", "number", unit="s"),
-        ParamMeta("K1", "number", unit="pu"),
-        ParamMeta("K2", "number", unit="pu"),
-        ParamMeta("T5", "number", unit="s"),
-        ParamMeta("K3", "number", unit="pu"),
-        ParamMeta("K4", "number", unit="pu"),
-        ParamMeta("T6", "number", unit="s"),
-        ParamMeta("K5", "number", unit="pu"),
-        ParamMeta("K6", "number", unit="pu"),
-        ParamMeta("T7", "number", unit="s"),
-        ParamMeta("K7", "number", unit="pu"),
-        ParamMeta("K8", "number", unit="pu"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
+        ParamMeta("K", "number"),
+        ParamMeta("T1", "number"),
+        ParamMeta("T2", "number"),
+        ParamMeta("T3", "number"),
+        ParamMeta("UO", "number"),
+        ParamMeta("UC", "number"),
+        ParamMeta("PMAX", "number"),
+        ParamMeta("PMIN", "number"),
+        ParamMeta("T4", "number"),
+        ParamMeta("K1", "number"),
+        ParamMeta("K2", "number"),
+        ParamMeta("T5", "number"),
+        ParamMeta("K3", "number"),
+        ParamMeta("K4", "number"),
+        ParamMeta("T6", "number"),
+        ParamMeta("K5", "number"),
+        ParamMeta("K6", "number"),
+        ParamMeta("T7", "number"),
+        ParamMeta("K7", "number"),
+        ParamMeta("K8", "number"),
     ),
     "TGOV1": (
         # idx + name from ModelData; syn + Tn + wref0 from TGBaseData
@@ -383,15 +475,15 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
-        ParamMeta("R", "number", unit="pu"),
-        ParamMeta("VMAX", "number", unit="pu"),
-        ParamMeta("VMIN", "number", unit="pu"),
-        ParamMeta("T1", "number", unit="s"),
-        ParamMeta("T2", "number", unit="s"),
-        ParamMeta("T3", "number", unit="s"),
-        ParamMeta("Dt", "number", unit="pu"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
+        ParamMeta("R", "number"),
+        ParamMeta("VMAX", "number"),
+        ParamMeta("VMIN", "number"),
+        ParamMeta("T1", "number"),
+        ParamMeta("T2", "number"),
+        ParamMeta("T3", "number"),
+        ParamMeta("Dt", "number"),
     ),
     "TGOV1N": (
         # Same inputs as TGOV1 (TGOV1Data, tgov1.py:10-42); TGOV1NModel only
@@ -399,15 +491,15 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
-        ParamMeta("R", "number", unit="pu"),
-        ParamMeta("VMAX", "number", unit="pu"),
-        ParamMeta("VMIN", "number", unit="pu"),
-        ParamMeta("T1", "number", unit="s"),
-        ParamMeta("T2", "number", unit="s"),
-        ParamMeta("T3", "number", unit="s"),
-        ParamMeta("Dt", "number", unit="pu"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
+        ParamMeta("R", "number"),
+        ParamMeta("VMAX", "number"),
+        ParamMeta("VMIN", "number"),
+        ParamMeta("T1", "number"),
+        ParamMeta("T2", "number"),
+        ParamMeta("T3", "number"),
+        ParamMeta("Dt", "number"),
     ),
     "IEEEST": (
         # idx + name from ModelData; avr (mandatory) from PSSBaseData
@@ -420,23 +512,23 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("MODE", "number", required=True),
         ParamMeta("busr", "string"),
         ParamMeta("busf", "string"),
-        ParamMeta("A1", "number", unit="s"),
-        ParamMeta("A2", "number", unit="s"),
-        ParamMeta("A3", "number", unit="s"),
-        ParamMeta("A4", "number", unit="s"),
-        ParamMeta("A5", "number", unit="s"),
-        ParamMeta("A6", "number", unit="s"),
-        ParamMeta("T1", "number", unit="s"),
-        ParamMeta("T2", "number", unit="s"),
-        ParamMeta("T3", "number", unit="s"),
-        ParamMeta("T4", "number", unit="s"),
-        ParamMeta("T5", "number", unit="s"),
-        ParamMeta("T6", "number", unit="s"),
-        ParamMeta("KS", "number", unit="pu"),
-        ParamMeta("LSMAX", "number", unit="pu"),
-        ParamMeta("LSMIN", "number", unit="pu"),
-        ParamMeta("VCU", "number", unit="pu"),
-        ParamMeta("VCL", "number", unit="pu"),
+        ParamMeta("A1", "number"),
+        ParamMeta("A2", "number"),
+        ParamMeta("A3", "number"),
+        ParamMeta("A4", "number"),
+        ParamMeta("A5", "number"),
+        ParamMeta("A6", "number"),
+        ParamMeta("T1", "number"),
+        ParamMeta("T2", "number"),
+        ParamMeta("T3", "number"),
+        ParamMeta("T4", "number"),
+        ParamMeta("T5", "number"),
+        ParamMeta("T6", "number"),
+        ParamMeta("KS", "number"),
+        ParamMeta("LSMAX", "number"),
+        ParamMeta("LSMIN", "number"),
+        ParamMeta("VCU", "number"),
+        ParamMeta("VCL", "number"),
     ),
     "REGCA1": (
         # idx + name from ModelData; bus (mandatory ACNode → Bus) and gen
@@ -448,21 +540,21 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
         ParamMeta("gen", "string", required=True),
-        ParamMeta("Sn", "number", unit="MVA"),
-        ParamMeta("Tg", "number", unit="s"),
-        ParamMeta("Rrpwr", "number", unit="pu"),
-        ParamMeta("Brkpt", "number", unit="pu"),
-        ParamMeta("Zerox", "number", unit="pu"),
+        ParamMeta("Sn", "number"),
+        ParamMeta("Tg", "number"),
+        ParamMeta("Rrpwr", "number"),
+        ParamMeta("Brkpt", "number"),
+        ParamMeta("Zerox", "number"),
         ParamMeta("Lvplsw", "number"),
-        ParamMeta("Lvpl1", "number", unit="pu"),
-        ParamMeta("Volim", "number", unit="pu"),
-        ParamMeta("Lvpnt1", "number", unit="pu"),
-        ParamMeta("Lvpnt0", "number", unit="pu"),
-        ParamMeta("Iolim", "number", unit="pu"),
-        ParamMeta("Tfltr", "number", unit="s"),
-        ParamMeta("Khv", "number", unit="pu"),
-        ParamMeta("Iqrmax", "number", unit="pu"),
-        ParamMeta("Iqrmin", "number", unit="pu"),
+        ParamMeta("Lvpl1", "number"),
+        ParamMeta("Volim", "number"),
+        ParamMeta("Lvpnt1", "number"),
+        ParamMeta("Lvpnt0", "number"),
+        ParamMeta("Iolim", "number"),
+        ParamMeta("Tfltr", "number"),
+        ParamMeta("Khv", "number"),
+        ParamMeta("Iqrmax", "number"),
+        ParamMeta("Iqrmin", "number"),
         ParamMeta("Accel", "number"),
         ParamMeta("gammap", "number"),
         ParamMeta("gammaq", "number"),
@@ -501,14 +593,14 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("TC", "number"),
         ParamMeta("TB1", "number"),
         ParamMeta("TC1", "number"),
-        ParamMeta("VAMAX", "number", unit="pu"),
-        ParamMeta("VAMIN", "number", unit="pu"),
+        ParamMeta("VAMAX", "number"),
+        ParamMeta("VAMIN", "number"),
         ParamMeta("KA", "number"),
         ParamMeta("TA", "number"),
         ParamMeta("ILR", "number"),
         ParamMeta("KLR", "number"),
-        ParamMeta("VRMAX", "number", unit="pu"),
-        ParamMeta("VRMIN", "number", unit="pu"),
+        ParamMeta("VRMAX", "number"),
+        ParamMeta("VRMIN", "number"),
         ParamMeta("KF", "number"),
         ParamMeta("TF", "number"),
         ParamMeta("KC", "number"),
@@ -522,21 +614,21 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("TR", "number", unit="s"),
-        ParamMeta("TA", "number", unit="s"),
-        ParamMeta("TC", "number", unit="s"),
-        ParamMeta("TB", "number", unit="s"),
-        ParamMeta("TE", "number", unit="s"),
-        ParamMeta("TF1", "number", unit="s"),
-        ParamMeta("KF1", "number", unit="pu"),
-        ParamMeta("KA", "number", unit="pu"),
-        ParamMeta("KE", "number", unit="pu"),
-        ParamMeta("VRMAX", "number", unit="pu"),
-        ParamMeta("VRMIN", "number", unit="pu"),
-        ParamMeta("E1", "number", unit="pu"),
-        ParamMeta("SE1", "number", unit="pu"),
-        ParamMeta("E2", "number", unit="pu"),
-        ParamMeta("SE2", "number", unit="pu"),
+        ParamMeta("TR", "number"),
+        ParamMeta("TA", "number"),
+        ParamMeta("TC", "number"),
+        ParamMeta("TB", "number"),
+        ParamMeta("TE", "number"),
+        ParamMeta("TF1", "number"),
+        ParamMeta("KF1", "number"),
+        ParamMeta("KA", "number"),
+        ParamMeta("KE", "number"),
+        ParamMeta("VRMAX", "number"),
+        ParamMeta("VRMIN", "number"),
+        ParamMeta("E1", "number"),
+        ParamMeta("SE1", "number"),
+        ParamMeta("E2", "number"),
+        ParamMeta("SE2", "number"),
     ),
     "ESST3A": (
         # idx + name from ModelData; syn from ExcBaseData (excbase.py:23).
@@ -544,27 +636,27 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("TR", "number", unit="s"),
+        ParamMeta("TR", "number"),
         ParamMeta("VIMAX", "number"),
         ParamMeta("VIMIN", "number"),
         ParamMeta("KM", "number"),
-        ParamMeta("TC", "number", unit="s"),
-        ParamMeta("TB", "number", unit="s"),
+        ParamMeta("TC", "number"),
+        ParamMeta("TB", "number"),
         ParamMeta("KA", "number"),
-        ParamMeta("TA", "number", unit="s"),
-        ParamMeta("VRMAX", "number", unit="pu"),
-        ParamMeta("VRMIN", "number", unit="pu"),
+        ParamMeta("TA", "number"),
+        ParamMeta("VRMAX", "number"),
+        ParamMeta("VRMIN", "number"),
         ParamMeta("KG", "number"),
         ParamMeta("KP", "number"),
         ParamMeta("KI", "number"),
-        ParamMeta("VBMAX", "number", unit="pu"),
+        ParamMeta("VBMAX", "number"),
         ParamMeta("KC", "number"),
         ParamMeta("XL", "number"),
-        ParamMeta("VGMAX", "number", unit="pu"),
-        ParamMeta("THETAP", "number", unit="deg"),
-        ParamMeta("TM", "number", unit="s"),
-        ParamMeta("VMMAX", "number", unit="pu"),
-        ParamMeta("VMMIN", "number", unit="pu"),
+        ParamMeta("VGMAX", "number"),
+        ParamMeta("THETAP", "number"),
+        ParamMeta("TM", "number"),
+        ParamMeta("VMMAX", "number"),
+        ParamMeta("VMMIN", "number"),
     ),
     "TG2": (
         # idx + name from ModelData; syn + Tn + wref0 from TGBaseData
@@ -574,26 +666,26 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
-        ParamMeta("R", "number", unit="pu"),
-        ParamMeta("pmax", "number", unit="pu"),
-        ParamMeta("pmin", "number", unit="pu"),
-        ParamMeta("dbl", "number", unit="pu"),
-        ParamMeta("dbu", "number", unit="pu"),
-        ParamMeta("dbc", "number", unit="pu"),
-        ParamMeta("T1", "number", unit="s"),
-        ParamMeta("T2", "number", unit="s"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
+        ParamMeta("R", "number"),
+        ParamMeta("pmax", "number"),
+        ParamMeta("pmin", "number"),
+        ParamMeta("dbl", "number"),
+        ParamMeta("dbu", "number"),
+        ParamMeta("dbc", "number"),
+        ParamMeta("T1", "number"),
+        ParamMeta("T2", "number"),
     ),
     "GAST": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
-        ParamMeta("R", "number", unit="pu"),
-        ParamMeta("VMAX", "number", unit="pu"),
-        ParamMeta("VMIN", "number", unit="pu"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
+        ParamMeta("R", "number"),
+        ParamMeta("VMAX", "number"),
+        ParamMeta("VMIN", "number"),
         ParamMeta("KT", "number"),
         ParamMeta("AT", "number"),
         ParamMeta("T1", "number"),
@@ -605,13 +697,13 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
-        ParamMeta("R", "number", unit="pu"),
-        ParamMeta("r", "number", unit="pu"),
-        ParamMeta("GMAX", "number", unit="pu"),
-        ParamMeta("GMIN", "number", unit="pu"),
-        ParamMeta("VELM", "number", unit="pu"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
+        ParamMeta("R", "number"),
+        ParamMeta("r", "number"),
+        ParamMeta("GMAX", "number"),
+        ParamMeta("GMIN", "number"),
+        ParamMeta("VELM", "number"),
         ParamMeta("Tf", "number"),
         ParamMeta("Tr", "number"),
         ParamMeta("Tg", "number"),
@@ -624,8 +716,8 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("syn", "syn_idx", required=True),
-        ParamMeta("Tn", "number", unit="MVA"),
-        ParamMeta("wref0", "number", unit="pu"),
+        ParamMeta("Tn", "number"),
+        ParamMeta("wref0", "number"),
         ParamMeta("T1", "number"),
         ParamMeta("T2", "number"),
         ParamMeta("T3", "number"),
@@ -642,12 +734,12 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("avr", "string", required=True),
-        ParamMeta("MODE", "number"),
-        ParamMeta("busr", "string", required=True),
-        ParamMeta("busf", "string", required=True),
-        ParamMeta("MODE2", "number"),
-        ParamMeta("busr2", "string", required=True),
-        ParamMeta("busf2", "string", required=True),
+        ParamMeta("MODE", "number", required=True),
+        ParamMeta("busr", "string"),
+        ParamMeta("busf", "string"),
+        ParamMeta("MODE2", "number", required=True),
+        ParamMeta("busr2", "string"),
+        ParamMeta("busf2", "string"),
         ParamMeta("K1", "number"),
         ParamMeta("K2", "number"),
         ParamMeta("T1", "number"),
@@ -662,46 +754,46 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("T10", "number"),
         ParamMeta("LSMAX", "number"),
         ParamMeta("LSMIN", "number"),
-        ParamMeta("VCU", "number", unit="pu"),
-        ParamMeta("VCL", "number", unit="pu"),
+        ParamMeta("VCU", "number"),
+        ParamMeta("VCL", "number"),
     ),
     "REGCP1": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
         ParamMeta("gen", "string", required=True),
-        ParamMeta("Sn", "number", unit="MVA"),
-        ParamMeta("Tg", "number", unit="s"),
-        ParamMeta("Rrpwr", "number", unit="pu"),
-        ParamMeta("Brkpt", "number", unit="pu"),
-        ParamMeta("Zerox", "number", unit="pu"),
+        ParamMeta("Sn", "number"),
+        ParamMeta("Tg", "number"),
+        ParamMeta("Rrpwr", "number"),
+        ParamMeta("Brkpt", "number"),
+        ParamMeta("Zerox", "number"),
         ParamMeta("Lvplsw", "number"),
-        ParamMeta("Lvpl1", "number", unit="pu"),
-        ParamMeta("Volim", "number", unit="pu"),
-        ParamMeta("Lvpnt1", "number", unit="pu"),
-        ParamMeta("Lvpnt0", "number", unit="pu"),
-        ParamMeta("Iolim", "number", unit="pu (mach base)"),
-        ParamMeta("Tfltr", "number", unit="s"),
+        ParamMeta("Lvpl1", "number"),
+        ParamMeta("Volim", "number"),
+        ParamMeta("Lvpnt1", "number"),
+        ParamMeta("Lvpnt0", "number"),
+        ParamMeta("Iolim", "number"),
+        ParamMeta("Tfltr", "number"),
         ParamMeta("Khv", "number"),
-        ParamMeta("Iqrmax", "number", unit="pu"),
-        ParamMeta("Iqrmin", "number", unit="pu"),
+        ParamMeta("Iqrmax", "number"),
+        ParamMeta("Iqrmin", "number"),
         ParamMeta("Accel", "number"),
         ParamMeta("gammap", "number"),
         ParamMeta("gammaq", "number"),
-        ParamMeta("pll", "string", required=True),
+        ParamMeta("pll", "string"),
     ),
     "REECA1": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("reg", "string", required=True),
-        ParamMeta("busr", "string", required=True),
-        ParamMeta("PFFLAG", "number"),
-        ParamMeta("VFLAG", "number"),
-        ParamMeta("QFLAG", "number"),
-        ParamMeta("PFLAG", "number"),
-        ParamMeta("PQFLAG", "number"),
-        ParamMeta("Vdip", "number", unit="pu"),
-        ParamMeta("Vup", "number", unit="pu"),
+        ParamMeta("busr", "string"),
+        ParamMeta("PFFLAG", "number", required=True),
+        ParamMeta("VFLAG", "number", required=True),
+        ParamMeta("QFLAG", "number", required=True),
+        ParamMeta("PFLAG", "number", required=True),
+        ParamMeta("PQFLAG", "number", required=True),
+        ParamMeta("Vdip", "number"),
+        ParamMeta("Vup", "number"),
         ParamMeta("Trv", "number"),
         ParamMeta("dbd1", "number"),
         ParamMeta("dbd2", "number"),
@@ -710,9 +802,9 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("Iql1", "number"),
         ParamMeta("Vref0", "number"),
         ParamMeta("Iqfrz", "number"),
-        ParamMeta("Thld", "number", unit="s"),
-        ParamMeta("Thld2", "number", unit="s"),
-        ParamMeta("Tp", "number", unit="s"),
+        ParamMeta("Thld", "number"),
+        ParamMeta("Thld2", "number"),
+        ParamMeta("Tp", "number"),
         ParamMeta("QMax", "number"),
         ParamMeta("QMin", "number"),
         ParamMeta("VMAX", "number"),
@@ -750,12 +842,12 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("ree", "string", required=True),
-        ParamMeta("line", "string", required=True),
-        ParamMeta("busr", "string", required=True),
-        ParamMeta("busf", "string", required=True),
-        ParamMeta("VCFlag", "number"),
-        ParamMeta("RefFlag", "number"),
-        ParamMeta("Fflag", "number"),
+        ParamMeta("line", "string"),
+        ParamMeta("busr", "string"),
+        ParamMeta("busf", "string"),
+        ParamMeta("VCFlag", "number", required=True),
+        ParamMeta("RefFlag", "number", required=True),
+        ParamMeta("Fflag", "number", required=True),
         ParamMeta("PLflag", "number"),
         ParamMeta("Tfltr", "number"),
         ParamMeta("Kp", "number"),
@@ -763,8 +855,8 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("Tft", "number"),
         ParamMeta("Tfv", "number"),
         ParamMeta("Vfrz", "number"),
-        ParamMeta("Rc", "number"),
-        ParamMeta("Xc", "number"),
+        ParamMeta("Rc", "number", required=True),
+        ParamMeta("Xc", "number", required=True),
         ParamMeta("Kc", "number"),
         ParamMeta("emax", "number"),
         ParamMeta("emin", "number"),
@@ -775,12 +867,12 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("Kpg", "number"),
         ParamMeta("Kig", "number"),
         ParamMeta("Tp", "number"),
-        ParamMeta("fdbd1", "number", unit="pu (Hz)"),
-        ParamMeta("fdbd2", "number", unit="pu (Hz)"),
+        ParamMeta("fdbd1", "number"),
+        ParamMeta("fdbd2", "number"),
         ParamMeta("femax", "number"),
         ParamMeta("femin", "number"),
-        ParamMeta("Pmax", "number", unit="pu (MW)"),
-        ParamMeta("Pmin", "number", unit="pu (MW)"),
+        ParamMeta("Pmax", "number"),
+        ParamMeta("Pmin", "number"),
         ParamMeta("Tg", "number"),
         ParamMeta("Ddn", "number"),
         ParamMeta("Dup", "number"),
@@ -794,55 +886,55 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("ree", "string", required=True),
-        ParamMeta("H", "number", unit="MWs/MVA"),
-        ParamMeta("DAMP", "number", unit="pu"),
+        ParamMeta("H", "number"),
+        ParamMeta("DAMP", "number"),
         ParamMeta("Htfrac", "number"),
-        ParamMeta("Freq1", "number", unit="pu (Hz)"),
-        ParamMeta("Dshaft", "number", unit="pu"),
-        ParamMeta("w0", "number", unit="pu"),
+        ParamMeta("Freq1", "number"),
+        ParamMeta("Dshaft", "number"),
+        ParamMeta("w0", "number"),
     ),
     "WTARA1": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("rego", "string", required=True),
-        ParamMeta("Ka", "number", unit="pu/deg"),
-        ParamMeta("theta0", "number", unit="deg"),
+        ParamMeta("Ka", "number"),
+        ParamMeta("theta0", "number"),
     ),
     "WTPTA1": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("rea", "string", required=True),
-        ParamMeta("Kiw", "number", unit="pu"),
-        ParamMeta("Kpw", "number", unit="pu"),
-        ParamMeta("Kic", "number", unit="pu"),
-        ParamMeta("Kpc", "number", unit="pu"),
-        ParamMeta("Kcc", "number", unit="pu"),
-        ParamMeta("Tp", "number", unit="s"),
-        ParamMeta("thmax", "number", unit="deg"),
-        ParamMeta("thmin", "number", unit="deg"),
-        ParamMeta("dthmax", "number", unit="deg"),
-        ParamMeta("dthmin", "number", unit="deg"),
+        ParamMeta("Kiw", "number"),
+        ParamMeta("Kpw", "number"),
+        ParamMeta("Kic", "number"),
+        ParamMeta("Kpc", "number"),
+        ParamMeta("Kcc", "number"),
+        ParamMeta("Tp", "number"),
+        ParamMeta("thmax", "number"),
+        ParamMeta("thmin", "number"),
+        ParamMeta("dthmax", "number"),
+        ParamMeta("dthmin", "number"),
     ),
     "WTTQA1": (
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("rep", "string", required=True),
-        ParamMeta("Kip", "number", unit="pu"),
-        ParamMeta("Kpp", "number", unit="pu"),
-        ParamMeta("Tp", "number", unit="s"),
-        ParamMeta("Twref", "number", unit="s"),
-        ParamMeta("Temax", "number", unit="pu"),
-        ParamMeta("Temin", "number", unit="pu"),
-        ParamMeta("Tflag", "number"),
-        ParamMeta("p1", "number", unit="pu"),
-        ParamMeta("sp1", "number", unit="pu"),
-        ParamMeta("p2", "number", unit="pu"),
-        ParamMeta("sp2", "number", unit="pu"),
-        ParamMeta("p3", "number", unit="pu"),
-        ParamMeta("sp3", "number", unit="pu"),
-        ParamMeta("p4", "number", unit="pu"),
-        ParamMeta("sp4", "number", unit="pu"),
-        ParamMeta("Tn", "number", unit="MVA"),
+        ParamMeta("Kip", "number"),
+        ParamMeta("Kpp", "number"),
+        ParamMeta("Tp", "number"),
+        ParamMeta("Twref", "number"),
+        ParamMeta("Temax", "number"),
+        ParamMeta("Temin", "number"),
+        ParamMeta("Tflag", "number", required=True),
+        ParamMeta("p1", "number"),
+        ParamMeta("sp1", "number"),
+        ParamMeta("p2", "number"),
+        ParamMeta("sp2", "number"),
+        ParamMeta("p3", "number"),
+        ParamMeta("sp3", "number"),
+        ParamMeta("p4", "number"),
+        ParamMeta("sp4", "number"),
+        ParamMeta("Tn", "number", required=True),
     ),
     # ESD1, the distributed energy storage model: PVD1's converter params
     # (pvd1.py, PVD1Data) followed by the state-of-charge ones (esd1.py,
@@ -858,33 +950,33 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
         ParamMeta("gen", "gen_idx", required=True),
-        ParamMeta("Sn", "number", required=True, unit="MVA"),
-        ParamMeta("fn", "number", unit="Hz"),
+        ParamMeta("Sn", "number", required=True),
+        ParamMeta("fn", "number"),
         ParamMeta("busf", "string"),
-        ParamMeta("xc", "number", unit="pu"),
+        ParamMeta("xc", "number"),
         ParamMeta("pqflag", "number", required=True),
         ParamMeta("igreg", "string"),
-        ParamMeta("qmx", "number", unit="pu"),
-        ParamMeta("qmn", "number", unit="pu"),
-        ParamMeta("pmx", "number", required=True, unit="pu"),
-        ParamMeta("v0", "number", unit="pu"),
-        ParamMeta("v1", "number", unit="pu"),
+        ParamMeta("qmx", "number"),
+        ParamMeta("qmn", "number"),
+        ParamMeta("pmx", "number", required=True),
+        ParamMeta("v0", "number"),
+        ParamMeta("v1", "number"),
         ParamMeta("dqdv", "number"),
-        ParamMeta("fdbd", "number", unit="Hz"),
-        ParamMeta("ddn", "number", unit="pu/Hz"),
-        ParamMeta("ialim", "number", unit="pu"),
-        ParamMeta("vt0", "number", unit="pu"),
-        ParamMeta("vt1", "number", unit="pu"),
-        ParamMeta("vt2", "number", unit="pu"),
-        ParamMeta("vt3", "number", unit="pu"),
+        ParamMeta("fdbd", "number"),
+        ParamMeta("ddn", "number"),
+        ParamMeta("ialim", "number"),
+        ParamMeta("vt0", "number"),
+        ParamMeta("vt1", "number"),
+        ParamMeta("vt2", "number"),
+        ParamMeta("vt3", "number"),
         ParamMeta("vrflag", "number"),
-        ParamMeta("ft0", "number", unit="Hz"),
-        ParamMeta("ft1", "number", unit="Hz"),
-        ParamMeta("ft2", "number", unit="Hz"),
-        ParamMeta("ft3", "number", unit="Hz"),
+        ParamMeta("ft0", "number"),
+        ParamMeta("ft1", "number"),
+        ParamMeta("ft2", "number"),
+        ParamMeta("ft3", "number"),
         ParamMeta("frflag", "number"),
-        ParamMeta("tip", "number", unit="s"),
-        ParamMeta("tiq", "number", unit="s"),
+        ParamMeta("tip", "number"),
+        ParamMeta("tiq", "number"),
         ParamMeta("gammap", "number"),
         ParamMeta("gammaq", "number"),
         ParamMeta("recflag", "number"),
@@ -892,7 +984,7 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("SOCmin", "number"),
         ParamMeta("SOCmax", "number"),
         ParamMeta("SOCinit", "number"),
-        ParamMeta("En", "number", required=True, unit="MWh"),
+        ParamMeta("En", "number", required=True),
         ParamMeta("EtaC", "number"),
         ParamMeta("EtaD", "number"),
     ),
@@ -908,8 +1000,8 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
         ParamMeta("idx", "string", required=True),
         ParamMeta("name", "string", required=True),
         ParamMeta("bus", "bus_idx", required=True),
-        ParamMeta("Ta", "number", unit="s"),
-        ParamMeta("Tv", "number", unit="s"),
+        ParamMeta("Ta", "number"),
+        ParamMeta("Tv", "number"),
     ),
     # Unit 15: TimeSeries profile. Imports an xlsx hourly profile and
     # applies its values to a target device's parameters at exact step
@@ -937,8 +1029,93 @@ _PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
 }
 
 
+# Parameters a form or a table shows at once although ``_SHOWN_FIRST`` has them not: whether
+# a device is in service, and the base the impedances of a line or a transformer are on.
+_NEVER_MORE: frozenset[tuple[str, str]] = frozenset(
+    {("Line", "Sn"), ("Line", "Vn1"), ("Line", "Vn2")}
+)
+
+
+def _with_andes(model: str, shown: tuple[ParamMeta, ...]) -> tuple[ParamMeta, ...]:
+    """``shown`` with what ANDES says of each parameter, and the parameters it lacks after them."""
+    declared: dict[str, dict[str, Any]] = {
+        param["name"]: param for param in ANDES_MODELS[model].params
+    }
+    told: list[ParamMeta] = []
+    for meta in shown:
+        found = declared.pop(meta.name, None)
+        if found is None:
+            told.append(meta)
+            continue
+        told.append(
+            replace(
+                meta,
+                unit=found.get("unit"),
+                info=found.get("info"),
+                default=found.get("default"),
+                refers_to=found.get("refers_to"),
+            )
+        )
+    for name, found in declared.items():
+        told.append(
+            ParamMeta(
+                name,
+                found["kind"],
+                required=bool(found.get("required")),
+                unit=found.get("unit"),
+                info=found.get("info"),
+                default=found.get("default"),
+                refers_to=found.get("refers_to"),
+                more=bool(shown) and name != "u" and (model, name) not in _NEVER_MORE,
+            )
+        )
+    return tuple(told)
+
+
+#: How a reference to a group is given in a form.
+_KIND_OF_TARGET: dict[str, ParamKind] = {
+    "ACNode": "bus_idx",
+    "Bus": "bus_idx",
+    "StaticGen": "gen_idx",
+    "SynGen": "syn_idx",
+}
+
+
+def _of_the_catalogue(kind: str) -> tuple[ParamMeta, ...]:
+    """The parameters of a kind ANDES has no model for. A constant with no usual value has to be
+    given."""
+    told = [ParamMeta("idx", "string"), ParamMeta("name", "string")]
+    told.append(ParamMeta("u", "number", default=1.0, info="In service (1) or not (0)."))
+    for name, item in kinds()[kind]["params"].items():
+        default = item.get("default")
+        reference = item["type"] == "reference"
+        told.append(
+            ParamMeta(
+                name,
+                _KIND_OF_TARGET.get(str(item.get("to")), "string") if reference else "number",
+                required=bool(item.get("required")) or (not reference and default is None),
+                unit=unit_text(item, "pu"),
+                info=item.get("help"),
+                default=default,
+                refers_to=item.get("to"),
+            )
+        )
+    return tuple(told)
+
+
+def _can_be_added(kind: str) -> bool:
+    """Whether TENSA has names for the constants of ``kind``: some it only keeps as a file has them."""
+    return any(item["type"] != "reference" for item in kinds()[kind]["params"].values())
+
+
+_PARAMS_BY_MODEL: dict[str, tuple[ParamMeta, ...]] = {
+    model: _with_andes(model, _SHOWN_FIRST.get(model, ()))
+    for model in (*_SHOWN_FIRST, *(name for name in ANDES_MODELS if name not in _SHOWN_FIRST))
+} | {name: _of_the_catalogue(name) for name, kind in kinds().items() if kind["engines"].get("andes") is None and _can_be_added(name)}
+
+
 def allowed_param_names(model: str) -> tuple[str, ...]:
-    """Return the param names allowed for a given ANDES model class.
+    """Return the param names allowed for a kind of element.
 
     Used by the wrapper-side whitelist check before any ANDES call. Returns
     an empty tuple for unknown models — callers should treat that as

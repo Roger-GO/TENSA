@@ -3,10 +3,13 @@
  * names, the warnings that follow what is typed, and the values it opens with.
  */
 import { describe, it, expect } from 'vitest';
+import type { ParamValue } from '@/api/types';
 
 import {
   elementDefaults,
+  branchBaseEquivalent,
   elementHelp,
+  fieldText,
   elementWarnings,
   namedAfterIdx,
   systemBaseEquivalent,
@@ -28,14 +31,14 @@ describe('elementHelp', () => {
     expect(help!.fields.Sn).toContain('system base (100 MVA)');
   });
 
-  it('says that a ZIP load takes over a PQ load, and what its shares are', () => {
+  it('says that a ZIP load takes over a load, and what its shares are', () => {
     const help = elementHelp('ZIP', { baseMva: 100 });
     expect(help).not.toBeNull();
     const note = help!.note.join(' ');
-    expect(note).toContain('takes over the PQ load named in pq');
-    expect(note).toContain('Add the PQ load first.');
+    expect(note).toContain('takes over the load named in pq');
+    expect(note).toContain('Add the load first.');
     expect(note).toContain('each three must add up to 100');
-    expect(help!.fields.pq).toContain('idx of the PQ load');
+    expect(help!.fields.pq).toContain('idx of the load');
     expect(Object.keys(help!.fields).sort()).toEqual([
       'kpi',
       'kpp',
@@ -61,10 +64,10 @@ describe('elementHelp', () => {
 
   it('says what a battery needs first, how to plot its charge and how to step its power', () => {
     const note = elementHelp('ESD1', { baseMva: 100 })!.note.join(' ');
-    expect(note).toContain('add a PV generator there first');
+    expect(note).toContain('add a generator there first');
     expect(note).toContain('pIG_y');
-    expect(note).toContain('ANDES variables to record');
-    expect(note).toContain('Alter disturbance on Pext0');
+    expect(note).toContain('Model variables to record');
+    expect(note).toContain('parameter change of its Pext0');
   });
 
   it('explains the fields whose names do not', () => {
@@ -97,7 +100,7 @@ describe('elementHelp', () => {
     );
   });
 
-  it('says what the four numbers of a PV generator are, with no note above them', () => {
+  it('says what the four numbers of a Generator are, with no note above them', () => {
     const help = elementHelp('PV', { baseMva: 100 });
     expect(help!.note).toEqual([]);
     // Sn does not scale the powers: said without setting the two side by side.
@@ -119,7 +122,7 @@ describe('elementHelp', () => {
     expect(bare.Sn).not.toContain('MVA)');
   });
 
-  it('explains a Slack generator alike, but not its power, which the power flow finds', () => {
+  it('explains a Grid or reference generator alike, but not its power, which the power flow finds', () => {
     const fields = elementHelp('Slack', { baseMva: 100 })!.fields;
     expect(fields.Sn).toBeTruthy();
     expect(fields.Vn).toBeTruthy();
@@ -258,7 +261,8 @@ describe('the help of a load and of a line', () => {
 
   it('says which base a line is on and what order of size its values have', () => {
     const help = elementHelp('Line', { baseMva: 100 })!;
-    expect(help.fields.r).toContain('per unit of the system base (100 MVA)');
+    expect(help.fields.r).toContain('per unit on the rating Sn and Vn1 of this branch');
+    expect(help.fields.r).toContain('the system base (100 MVA)');
     expect(help.fields.r).toContain('from about 0.01 to 0.22');
     expect(help.fields.x).toContain('from about 0.04 to 0.35');
     expect(help.fields.rate_a).toContain('not checked for overload');
@@ -282,5 +286,48 @@ describe('systemBaseEquivalent', () => {
     expect(systemBaseEquivalent('PQ', 'p0', '', context)).toBeNull();
     expect(systemBaseEquivalent('PQ', 'p0', 'abc', context)).toBeNull();
     expect(systemBaseEquivalent('PQ', 'p0', '0.9', { baseMva: null })).toBeNull();
+  });
+});
+
+describe('the base of a branch', () => {
+  const context = { baseMva: 100, busKv: 20 };
+
+  it('says an impedance on the system base where the branch has a rating of its own', () => {
+    expect(branchBaseEquivalent('Line', 'x', { x: '0.15', Sn: '900' }, context)).toBe(
+      '= 0.0166667 pu on 100 MVA',
+    );
+    // An admittance goes the other way.
+    expect(branchBaseEquivalent('Line', 'b', { b: 0.02, Sn: 900 }, context)).toBe(
+      '= 0.18 pu on 100 MVA',
+    );
+    // And so does the voltage base, squared.
+    expect(branchBaseEquivalent('Line', 'x', { x: 0.1, Vn1: 40 }, context)).toBe(
+      '= 0.4 pu on 100 MVA',
+    );
+  });
+
+  it('says nothing where the two bases are one, or where it does not know', () => {
+    const same: Record<string, ParamValue>[] = [
+      { x: 0.1 },
+      { x: 0.1, Sn: '' },
+      { x: 0.1, Sn: 100, Vn1: 20 },
+    ];
+    for (const values of same) {
+      expect(branchBaseEquivalent('Line', 'x', values, context)).toBeNull();
+    }
+    expect(branchBaseEquivalent('PQ', 'x', { x: 1, Sn: 9 }, context)).toBeNull();
+    expect(
+      branchBaseEquivalent('Line', 'x', { x: 1, Sn: 9 }, { baseMva: null, busKv: null }),
+    ).toBeNull();
+  });
+});
+
+describe('the line under a field', () => {
+  it('is the form’s own where it has one, and what ANDES says with the default otherwise', () => {
+    const meta = { name: 'KA', kind: 'number', required: false, info: 'regulator gain' } as const;
+    expect(fieldText({ ...meta, default: 200 })).toBe('Regulator gain. Left empty: 200.');
+    expect(fieldText({ ...meta, required: true, default: 200 })).toBe('Regulator gain.');
+    expect(fieldText(meta, 'Ours.')).toBe('Ours.');
+    expect(fieldText({ name: 'idx', kind: 'string', required: true })).toBeUndefined();
   });
 });

@@ -1,16 +1,19 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ElementKindGlyph } from '@/components/elements/ElementKindGlyph';
+import { useTopologySchema } from '@/api/queries';
+import type { TopologySchema } from '@/api/types';
 import {
+  allElementKinds,
   ELEMENT_KINDS,
   groupElementKinds,
   searchElementKinds,
   type ElementKind,
 } from '@/components/elements/elementKinds';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/cn';
-import { requestResetRun } from '@/lib/resetRunRequest';
+import { enginesInShort, kindInfoOf } from '@/lib/kindEngines';
+import { groupOfKind } from '@/lib/modelGroups';
 import { useAddComponent } from '@/lib/useAddComponent';
 import { useCaseStore } from '@/store/case';
 import { useLayoutStore } from '@/store/layout';
@@ -27,6 +30,14 @@ import { COMPONENT_DND_MIME } from './componentDnd';
  * group or one of the other words a kind is known under ("avr" finds the
  * exciters, "storage" the battery), so a model is found without knowing which
  * group it is in.
+ *
+ * The list opens with the common kinds. All models, a button over it, has every
+ * other model that can be added as well (`allElementKinds`), some 150 of them:
+ * there each group is closed until it is opened, and says how many it has. A
+ * search always looks through all of them and shows what it finds.
+ *
+ * Not every engine has every model, so each row says which ones run it, and what
+ * ANDES does with a model it has none of (`enginesInShort`).
  *
  * Each row is HTML5-draggable (``draggable=true`` + native ``onDragStart``);
  * the canvas (``SldCanvas``) consumes the drag via a matching ``onDrop``
@@ -47,8 +58,7 @@ import { COMPONENT_DND_MIME } from './componentDnd';
  * are one stop for the Tab key between them (the row the keyboard was last on,
  * or the first), so Tab leaves the list in one press. A line
  * under the search box says how to add, and says instead why nothing can be
- * added when that is so (``useAddComponent``), with a Reset run button in it
- * when the reason is a run that has fixed the system. With no case open, a click
+ * added when that is so (``useAddComponent``). With no case open, a click
  * starts a blank system as a drop on the empty canvas does, and the line says
  * that too. The saved cases are on the sidebar's other tab, which the palette
  * hides, so with no case open a line above the search box leads there.
@@ -74,27 +84,56 @@ export interface ComponentLibraryProps {
 }
 
 export function ComponentLibrary({ className }: ComponentLibraryProps) {
-  const { blockedReason, lockedByRun, add } = useAddComponent();
+  const { blockedReason, add } = useAddComponent();
   const caseOpen = useCaseStore((s) => s.selection !== null);
   const caseLoading = useCaseStore((s) => s.loadingPath !== null);
   const showLeftSidebarTab = useLayoutStore((s) => s.showLeftSidebarTab);
   const [query, setQuery] = useState('');
-  const sections = useMemo(() => groupElementKinds(searchElementKinds(query)), [query]);
-  const shownKinds = sections.flatMap((section) => section.kinds);
-  const shown = shownKinds.length;
+  const [showAll, setShowAll] = useState(false);
+  // The groups that were opened in the list of all models.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const schema = useTopologySchema().data;
+  const everyKind = useMemo(() => allElementKinds(schema), [schema]);
   const searching = query.trim() !== '';
-  // The one row Tab stops at: the row that last had the focus while the search
-  // still shows it, and the first row otherwise.
-  const [lastRow, setLastRow] = useState<string | null>(null);
-  const tabStop = shownKinds.some((kind) => kind.value === lastRow)
-    ? lastRow
-    : (shownKinds[0]?.value ?? null);
+  const sections = useMemo(
+    () =>
+      groupElementKinds(
+        searching ? searchElementKinds(query, everyKind) : showAll ? everyKind : ELEMENT_KINDS,
+        showAll && !searching,
+      ),
+    [searching, query, showAll, everyKind],
+  );
+  const shown = sections.reduce((n, section) => n + section.kinds.length, 0);
+  // The list of all models is a list of groups to open; a search and the common
+  // kinds show their rows.
+  const closable = showAll && !searching;
+  const isOpen = (group: string) => !closable || opened.has(group);
+  // What the arrow keys walk, in order: the heading of a group that opens and
+  // closes, and the rows that are shown.
+  const stops = sections.flatMap((section) => [
+    ...(closable ? [groupStop(section.group)] : []),
+    ...(isOpen(section.group) ? section.kinds.map((kind) => rowStop(section.group, kind)) : []),
+  ]);
+  // The one of them Tab stops at: the one that last had the focus while it is
+  // still shown, and the first otherwise.
+  const [lastStop, setLastStop] = useState<string | null>(null);
+  const tabStop = lastStop !== null && stops.includes(lastStop) ? lastStop : (stops[0] ?? null);
+  const toggle = (group: string) =>
+    setOpened((before) => {
+      const next = new Set(before);
+      if (!next.delete(group)) next.add(group);
+      return next;
+    });
   const hintId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = (): HTMLElement[] =>
-    Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-component-kind]') ?? []);
+    Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>(
+        '[data-component-kind], [data-component-group]',
+      ) ?? [],
+    );
 
   const clearSearch = () => {
     setQuery('');
@@ -203,20 +242,23 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
           <p id={hintId} data-testid="component-library-hint">
             {blockedReason ?? (caseOpen ? HINT : HINT_NO_CASE)}
           </p>
-          {/* The way out of a run's lock, where the lock is said. */}
-          {lockedByRun ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void requestResetRun()}
-              data-testid="component-library-reset-run"
-              className="h-6 px-2 text-[11px]"
-            >
-              Reset run
-            </Button>
-          ) : null}
         </div>
+        {!searching && everyKind.length > ELEMENT_KINDS.length ? (
+          <div role="group" aria-label="Components shown" className="flex gap-1">
+            <ShownButton
+              label={`Common (${ELEMENT_KINDS.length})`}
+              pressed={!showAll}
+              onClick={() => setShowAll(false)}
+              testId="component-library-common"
+            />
+            <ShownButton
+              label={`All models (${everyKind.length})`}
+              pressed={showAll}
+              onClick={() => setShowAll(true)}
+              testId="component-library-all"
+            />
+          </div>
+        ) : null}
         {/* Always in the tree, so a screen reader hears the count change as it is typed. */}
         <p
           role="status"
@@ -225,7 +267,7 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
             searching ? 'text-muted-foreground px-0.5 text-[11px] leading-none' : 'sr-only'
           }
         >
-          {searching ? `${shown} of ${ELEMENT_KINDS.length} components` : ''}
+          {searching ? `${shown} of ${everyKind.length} components` : ''}
         </p>
       </div>
 
@@ -243,7 +285,8 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
             <p>
               No component matches{' '}
               <span className="text-foreground font-medium break-all">“{query.trim()}”</span>.
-              Search by name, model or category: “exciter”, “GENROU”, “load”.
+              Search by name, model or category: “exciter”, “GENROU”, “load”. A model that only
+              comes with a PSS/E file, because TENSA has no names for its constants, is not listed.
             </p>
             <button
               type="button"
@@ -265,10 +308,13 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
               key={group}
               group={group}
               kinds={kinds}
+              schema={schema}
+              open={isOpen(group)}
+              onToggle={closable ? () => toggle(group) : null}
               blockedReason={blockedReason}
               blockedId={hintId}
               tabStop={tabStop}
-              onRowFocus={setLastRow}
+              onStopFocus={setLastStop}
               onAdd={add}
             />
           ))
@@ -278,21 +324,77 @@ export function ComponentLibrary({ className }: ComponentLibraryProps) {
   );
 }
 
+interface ShownButtonProps {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+  testId: string;
+}
+
+/** One of the two buttons that say how much of the list is shown. */
+function ShownButton({ label, pressed, onClick, testId }: ShownButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      data-testid={testId}
+      className={cn(
+        'rounded-[var(--radius-sm)] border px-2 py-0.5 text-[11px]',
+        'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+        pressed
+          ? 'border-primary bg-primary/10 text-foreground'
+          : 'border-border text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {label}
+    </button>
+  );
+}
+
+/** What the heading of a group goes by among the stops of the keyboard; no kind has a space in it. */
+function groupStop(group: string): string {
+  return `group ${group}`;
+}
+
+/** What a row goes by among them: a kind can be in two groups. */
+function rowStop(group: string, kind: ElementKind): string {
+  return `${group}/${kind.value}`;
+}
+
 interface GroupProps {
   group: string;
   kinds: readonly ElementKind[];
+  schema: TopologySchema | undefined;
+  /** Whether its rows are shown. */
+  open: boolean;
+  /** Opens or closes it, or `null` for a group that is always open. */
+  onToggle: (() => void) | null;
   /** Why nothing can be added now, or `null`. */
   blockedReason: string | null;
   /** The id of the element that shows `blockedReason`. */
   blockedId: string;
-  /** The kind whose row is the list's stop for the Tab key, or `null` with no row. */
+  /** The row or heading that is the list's stop for the Tab key, or `null` with none. */
   tabStop: string | null;
-  onRowFocus: (kind: string) => void;
+  onStopFocus: (stop: string) => void;
   onAdd: (kind: string) => void;
 }
 
-function Group({ group, kinds, blockedReason, blockedId, tabStop, onRowFocus, onAdd }: GroupProps) {
+function Group({
+  group,
+  kinds,
+  schema,
+  open,
+  onToggle,
+  blockedReason,
+  blockedId,
+  tabStop,
+  onStopFocus,
+  onAdd,
+}: GroupProps) {
   const headingId = useId();
+  const listId = useId();
+  const stop = groupStop(group);
   return (
     <section
       aria-labelledby={headingId}
@@ -300,51 +402,79 @@ function Group({ group, kinds, blockedReason, blockedId, tabStop, onRowFocus, on
       className="flex flex-col gap-0.5"
     >
       <h2
-        id={headingId}
+        id={onToggle === null ? headingId : undefined}
         className={cn(
           // Room under the heading for the focus ring of the first row.
           'text-muted-foreground/90 px-1 pb-1.5',
           'text-[10px] leading-none font-semibold tracking-[0.12em] uppercase',
         )}
       >
-        {group}
+        {onToggle === null ? (
+          group
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            tabIndex={tabStop === stop ? 0 : -1}
+            onFocus={() => onStopFocus(stop)}
+            onClick={onToggle}
+            data-component-group={group}
+            data-testid={`component-library-toggle-${group}`}
+            className={cn(
+              'flex w-full items-center gap-1.5 rounded-[var(--radius-sm)] py-1 text-left',
+              'tracking-[inherit] uppercase',
+              'hover:text-foreground transition-colors duration-[var(--duration-fast)]',
+              'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+            )}
+          >
+            <Chevron open={open} />
+            <span id={headingId}>{group}</span>
+            <span className="ml-auto font-mono font-normal tracking-normal">{kinds.length}</span>
+          </button>
+        )}
       </h2>
-      <ul role="list" className="flex flex-col gap-0.5">
-        {kinds.map((kind) => (
-          <li key={kind.value}>
-            <Row
-              kind={kind}
-              blockedReason={blockedReason}
-              blockedId={blockedId}
-              tabStop={kind.value === tabStop}
-              onFocus={onRowFocus}
-              onAdd={onAdd}
-            />
-          </li>
-        ))}
-      </ul>
+      {open ? (
+        <ul id={listId} role="list" className="flex flex-col gap-0.5">
+          {kinds.map((kind) => (
+            <li key={kind.value}>
+              <Row
+                kind={kind}
+                schema={schema}
+                blockedReason={blockedReason}
+                blockedId={blockedId}
+                tabStop={rowStop(group, kind) === tabStop}
+                onFocus={() => onStopFocus(rowStop(group, kind))}
+                onAdd={onAdd}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }
 
 interface RowProps {
   kind: ElementKind;
+  schema: TopologySchema | undefined;
   blockedReason: string | null;
   blockedId: string;
   /** Whether Tab stops at this row; the arrow keys reach every row. */
   tabStop: boolean;
-  onFocus: (kind: string) => void;
+  onFocus: () => void;
   onAdd: (kind: string) => void;
 }
 
-function Row({ kind, blockedReason, blockedId, tabStop, onFocus, onAdd }: RowProps) {
+function Row({ kind, schema, blockedReason, blockedId, tabStop, onFocus, onAdd }: RowProps) {
   const blocked = blockedReason !== null;
   const descriptionId = useId();
+  const info = kindInfoOf(kind.submitModel, schema);
   return (
     <div
       role="button"
       tabIndex={tabStop ? 0 : -1}
-      onFocus={() => onFocus(kind.value)}
+      onFocus={onFocus}
       draggable={!blocked}
       aria-disabled={blocked ? true : undefined}
       data-testid={`component-library-item-${kind.value}`}
@@ -398,15 +528,43 @@ function Row({ kind, blockedReason, blockedId, tabStop, onFocus, onAdd }: RowPro
           'flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border',
         )}
       >
-        <ElementKindGlyph kind={kind.value} />
+        <ElementKindGlyph kind={kind.value} modelGroup={groupOfKind(kind.submitModel, schema)} />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-xs leading-tight font-medium">{kind.label}</span>
         <span id={descriptionId} className="text-muted-foreground text-[11px] leading-snug">
           {kind.description}
+          {info === null ? null : (
+            <span
+              data-testid={`component-library-engines-${kind.value}`}
+              className="text-muted-foreground/80 block text-[10px]"
+            >
+              {enginesInShort(info)}
+            </span>
+          )}
         </span>
       </span>
     </div>
+  );
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn(
+        'h-2.5 w-2.5 shrink-0 transition-transform duration-[var(--duration-fast)]',
+        open ? 'rotate-90' : '',
+      )}
+    >
+      <path d="M9 5l7 7-7 7" />
+    </svg>
   );
 }
 

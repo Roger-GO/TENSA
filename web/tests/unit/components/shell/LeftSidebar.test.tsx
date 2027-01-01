@@ -3,8 +3,7 @@
  *
  * Concerns:
  *  - Two tabs, Project and Components, each with the panel it names.
- *  - Project mounts the sections (Case, Saved cases) with stable testids, and
- *    a Disturbances section between the two once a case is loaded; each
+ *  - Project mounts the sections (Case, Saved cases) with stable testids; each
  *    renders its uppercase heading. Components mounts the palette.
  *  - The tab shown is the one kept in the layout store, so it is the same
  *    after a reload, and a value the store should not hold shows Project.
@@ -348,33 +347,11 @@ describe('<LeftSidebar />', () => {
     });
   });
 
-  describe('Disturbances section', () => {
-    it('is not there before a case is loaded: there is nothing to disturb', () => {
-      render(withClient(<LeftSidebar />));
-      expect(screen.queryByTestId('left-sidebar-section-disturbances')).toBeNull();
-      expect(screen.queryByTestId('scheduled-disturbances')).toBeNull();
+  it('leaves the disturbances to the setup of the run they act in', () => {
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
     });
-
-    it('sits between the case and the saved cases once a case is loaded', () => {
-      useCaseStore.setState({
-        selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
-      });
-      render(withClient(<LeftSidebar />));
-      const caseSection = screen.getByTestId('left-sidebar-section-case');
-      const disturbances = screen.getByTestId('left-sidebar-section-disturbances');
-      const saved = screen.getByTestId('left-sidebar-section-saved-cases');
-      expect(projectPanel()).toContainElement(disturbances);
-      expect(screen.getByTestId('left-sidebar-section-disturbances-heading').textContent).toBe(
-        'Disturbances',
-      );
-      expect(
-        caseSection.compareDocumentPosition(disturbances) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(
-        disturbances.compareDocumentPosition(saved) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      // With nothing scheduled it offers the first fault.
-      expect(screen.getByRole('button', { name: 'Add fault' })).toBeInTheDocument();
-    });
+    render(withClient(<LeftSidebar />));
+    expect(screen.queryByTestId('scheduled-disturbances')).toBeNull();
   });
 });

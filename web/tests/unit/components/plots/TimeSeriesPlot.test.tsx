@@ -91,6 +91,7 @@ import { TimeSeriesPlot } from '@/components/plots/TimeSeriesPlot';
 import * as alignModule from '@/components/plots/multiRunAlign';
 import { useRunsStore } from '@/store/runs';
 import { useHistoryStore } from '@/store/history';
+import { useAnalysesStore } from '@/store/analyses';
 import { useLayoutStore } from '@/store/layout';
 import * as plotModule from '@/store/plot';
 import { usePlotStore } from '@/store/plot';
@@ -151,30 +152,30 @@ describe('TimeSeriesPlot', () => {
     expect(constructSpy).not.toHaveBeenCalled();
   });
 
-  it('says where a first run is set up, and its button opens the TDS tab', async () => {
+  it('says where a first run is set up, and its button opens the time-domain setup', async () => {
     const user = userEvent.setup();
     useLayoutStore.setState({
       activeBottomDrawerTab: 'buses',
-      activeAnalysisSubTab: 'plot',
-      bottomDrawerCollapsed: true,
+      rightSidebarTab: 'properties',
+      rightInspectorCollapsed: true,
     });
     try {
       const { getByTestId } = render(<TimeSeriesPlot />);
       expect(getByTestId('time-series-plot-empty')).toHaveTextContent(
-        'How long the run goes, its step and what it records are set in the TDS tab.',
+        'How long the run goes, its step and what it records are set in the Analysis tab, under Time domain.',
       );
 
       await user.click(screen.getByRole('button', { name: 'Open TDS settings' }));
 
       const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('tds');
-      expect(layout.bottomDrawerCollapsed).toBe(false);
+      expect(layout.rightSidebarTab).toBe('analysis');
+      expect(layout.rightInspectorCollapsed).toBe(false);
+      expect(useAnalysesStore.getState().routine).toBe('tds');
     } finally {
       useLayoutStore.setState({
         activeBottomDrawerTab: 'buses',
-        activeAnalysisSubTab: 'plot',
-        bottomDrawerCollapsed: false,
+        rightSidebarTab: 'analysis',
+        rightInspectorCollapsed: false,
       });
     }
   });
@@ -194,7 +195,7 @@ describe('TimeSeriesPlot', () => {
     expect(queryByTestId('time-series-plot-open-history')).toBeNull();
   });
 
-  it('points at the history when runs are kept but none is active, as after Reset run', () => {
+  it('points at the history when runs are kept but none is active, as after Clear run from view', () => {
     seedRun('r1', ['Bus_1_v']);
     useRunsStore.getState().markRunDone('r1', 1);
     useRunsStore.getState().clearActiveRun();
@@ -251,7 +252,7 @@ describe('TimeSeriesPlot', () => {
     expect(over.closest('[data-export-ignore]')).not.toBeNull();
   });
 
-  it('plots a pinned run when no run is active, as after Reset run or a reload of the page', () => {
+  it('plots a pinned run when no run is active, as after Clear run from view or a reload of the page', () => {
     seedRun('r1', ['Bus_1_v', 'Bus_5_v']);
     appendRows('r1', [0, 0.1, 0.2], { Bus_1_v: [1.0, 1.0, 1.0], Bus_5_v: [0.99, 0.98, 0.97] });
     useRunsStore.getState().markRunDone('r1', 0.2);
@@ -549,7 +550,7 @@ describe('TimeSeriesPlot — multi-run overlay (Unit 9 v2.0)', () => {
     expect(screen.getByTestId('run-legend-chip-r2')).toBeInTheDocument();
   });
 
-  it('goes back to the pinned runs once the active run is released, as by Reset run', () => {
+  it('goes back to the pinned runs once the active run is released, as by Clear run from view', () => {
     seedRun('r1', ['Bus_1_v']);
     appendRows('r1', [0, 1], { Bus_1_v: [1.0, 1.0] });
     seedRun('r2', ['Bus_1_v']);
@@ -577,6 +578,17 @@ describe('TimeSeriesPlot — multi-run overlay (Unit 9 v2.0)', () => {
     usePlotStore.getState().setSelection('r1', new Set(['Bus_1_v']));
     render(<TimeSeriesPlot />);
     expect(screen.queryByTestId('time-series-plot-legend')).toBeNull();
+  });
+
+  it('one run alone says which it is and the engine it is from', () => {
+    seedRun('r1', ['Bus_1_v']);
+    appendRows('r1', [0, 1], { Bus_1_v: [1.0, 1.0] });
+    useRunsStore.setState(({ runs }) => ({
+      runs: { ...runs, r1: { ...runs.r1!, ordinal: 4, engine: 'veragrid' } },
+    }));
+    usePlotStore.getState().setSelection('r1', new Set(['Bus_1_v']));
+    render(<TimeSeriesPlot />);
+    expect(screen.getByTestId('time-series-plot-run')).toHaveTextContent('TDS #4 (VeraGrid)');
   });
 
   it('mismatched timelines: 5s run + 10s run produce a shared axis with NaN gaps', () => {
@@ -1354,7 +1366,7 @@ describe('TimeSeriesPlot chart titles and toolbar', () => {
   });
 });
 
-describe('TimeSeriesPlot: ANDES variables', () => {
+describe('TimeSeriesPlot: model variables', () => {
   beforeEach(() => {
     constructSpy.mockClear();
     useRunsStore.setState({ runs: {}, activeRunId: null, overlayRunIds: new Set() });
@@ -1385,7 +1397,7 @@ describe('TimeSeriesPlot: ANDES variables', () => {
     });
   }
 
-  it('draws one chart per ANDES variable, the devices of a variable together', () => {
+  it('draws one chart per model variable, the devices of a variable together', () => {
     seedAndes();
     usePlotStore
       .getState()
@@ -1397,10 +1409,10 @@ describe('TimeSeriesPlot: ANDES variables', () => {
     render(<TimeSeriesPlot />);
 
     expect(screen.getByTestId('time-series-plot-group-dae:omega')).toHaveTextContent(
-      'omega · ANDES variable',
+      'omega · model variable',
     );
     expect(screen.getByTestId('time-series-plot-group-dae:vf')).toHaveTextContent(
-      'vf · ANDES variable',
+      'vf · model variable',
     );
     expect(constructSpy).toHaveBeenCalledTimes(2);
     const labels = constructSpy.mock.calls.map((c) =>

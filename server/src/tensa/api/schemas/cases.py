@@ -44,6 +44,27 @@ class LoadCaseRequest(BaseModel):
     )
 
 
+class BlankSystemRequest(BaseModel):
+    """Request body for ``POST /sessions/{id}/blank``, which can be left out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    replace: bool = Field(
+        default=False,
+        description=(
+            "Put the empty System in the place of the one that is open, as a load of another "
+            "case does. Its edits that were not saved are lost. When false, an open System "
+            "is a 409."
+        ),
+    )
+    freq_hz: float = Field(
+        default=60.0, gt=0, le=1000, description="The rated frequency of the system, in Hz."
+    )
+    base_mva: float = Field(
+        default=100.0, gt=0, le=1e6, description="The base power of the system, in MVA."
+    )
+
+
 class BlankSystemResponse(BaseModel):
     """Response body for ``POST /sessions/{id}/blank`` (201).
 
@@ -76,17 +97,19 @@ class SaveCaseRequest(BaseModel):
         ...,
         description=(
             "Workspace-relative output filename. Extension must match "
-            "``format`` (``.xlsx`` for xlsx, ``.json`` for json, "
+            "``format`` (``.xlsx`` for tensa and xlsx, ``.json`` for json, "
             "``.raw`` for raw, ``.m`` for m). The file name must be portable to "
             "Windows: no ``:``, trailing dot or space, or device names "
             "such as ``CON`` or ``nul.xlsx``."
         ),
         min_length=1,
     )
-    format: Literal["xlsx", "json", "raw", "m"] = Field(
+    format: Literal["tensa", "xlsx", "json", "raw", "m"] = Field(
         ...,
         description=(
-            "Output format. ``xlsx`` is the ANDES-native Excel layout. "
+            "Output format. ``tensa`` is TENSA's own workbook, an ``.xlsx`` with "
+            "everything the case holds for every engine and the one format that leaves "
+            "nothing out: use it to keep a system. ``xlsx`` is the ANDES-native Excel layout. "
             "``json`` is the ANDES JSON serialization. ``raw`` is "
             "PSS/E v33 emitted by the substrate's hand-rolled writer; "
             "it covers the power-flow data: Bus, PQ loads, Shunt, PV "
@@ -138,10 +161,21 @@ class SaveCaseResponse(BaseModel):
     dyr_notes: list[str] = Field(
         default_factory=list,
         description=(
-            "What the ``.dyr`` writer could not write or wrote as another "
-            "model: the dynamic devices no PSS/E reader entry covers, and "
-            "a model written under another name (TGOV1N as TGOV1). Empty "
-            "when no ``.dyr`` was written or nothing was left out."
+            "What the file, in any format, does not hold of the system or "
+            "holds another way, one sentence each: dynamic models a ``.m`` "
+            "has no place for, generation costs in an ``.xlsx``, a device no "
+            "PSS/E reader entry covers, a model written under another name "
+            "(TGOV1N as TGOV1). Empty when the file holds all of it."
+        ),
+    )
+    opened: bool = Field(
+        default=False,
+        description=(
+            "Whether the file is the open case from now on: true for the first save of a "
+            "system that was built from scratch, in a format that holds all of it (``tensa``, "
+            "or ``xlsx`` and ``json`` when nothing was left out). A reload then goes back to "
+            "the file and its edits are no longer undone. False when the file is a copy "
+            "beside the open case."
         ),
     )
     job_id: str | None = Field(

@@ -1,7 +1,7 @@
 /**
  * Nothing on the diagram is drawn over anything else.
  *
- *   open each example case with no saved layout -> every line and
+ *   open each example case, one with the layout it ships with and the others with none -> every line and
  *   transformer has a run and a tap of its own, none passes through a bar,
  *   a symbol or a label, and no two boxes reach into each other -> Tidy
  *   diagram and Tidy and re-layout both say there is nothing to do -> run a
@@ -129,12 +129,15 @@ const EXAMPLES: {
   /**
    * The connectors that do not drop square onto their bar, where a bus is so
    * crowded that its device has no place in line with its tap: one leaves the
-   * middle of its face for the end of the bar. None on the small cases.
+   * middle of its face for the end of the bar. None on the other small cases.
    */
   slanted?: string[];
+  /** The same once the case was laid out again, where that is not as it opens. */
+  slantedLaidOut?: string[];
   /**
    * Whether a re-layout of the case as it opens finds nothing to move. It does
-   * on the small cases. On the 140-bus case it puts buses on the grid that the
+   * on the small cases the app arranges. The layout IEEE 14 ships with has buses between the
+   * lines of the grid. On the 140-bus case it puts buses on the grid that the
    * automatic layout left off it, and writes the layout, which the later check
    * that looking at a case writes nothing would then catch.
    */
@@ -147,6 +150,9 @@ const EXAMPLES: {
       ['load-PQ_4', 70, -64],
       ['load-PQ_9', 14, -191],
     ],
+    // The buses come closer together in a layout of the app's than in the one it ships with.
+    slantedLaidOut: ['stub-generator-4', 'stub-load-PQ_9'],
+    arranged: false,
   },
   {
     file: 'kundur_full.xlsx',
@@ -196,7 +202,7 @@ function slantedConnectors(edges: Drawing['edges']): string[] {
   return slanted.sort();
 }
 
-for (const { file, moves, slanted = [], arranged = true } of EXAMPLES) {
+for (const { file, moves, slanted = [], slantedLaidOut = slanted, arranged = true } of EXAMPLES) {
   test(`${file}: nothing is drawn over anything else as it opens, with values, moved by hand, and laid out again`, async ({
     page,
   }) => {
@@ -292,7 +298,7 @@ for (const { file, moves, slanted = [], arranged = true } of EXAMPLES) {
       expect(Math.abs(node.x % GRID_STEP), `bus ${id}`).toBe(0);
       expect(Math.abs(node.y % GRID_STEP), `bus ${id}`).toBe(0);
     }
-    expect(slantedConnectors(laidOut.edges)).toEqual(slanted);
+    expect(slantedConnectors(laidOut.edges)).toEqual(slantedLaidOut);
     expect(problems(laidOut)).toEqual([]);
     expect(branchesIntoDevices(laidOut)).toEqual([]);
     expect(await overlapsOnScreen(page)).toEqual([]);
@@ -536,7 +542,12 @@ test('wecc_full.xlsx: a gallery case of 179 buses is drawn with nothing over any
 });
 
 /** The device connectors of IEEE 118 that do not drop square onto their bar, as it is drawn. */
-const IEEE118_SLANTED: string[] = ['stub-load-PQ_46'];
+const IEEE118_SLANTED: string[] = [
+  'stub-load-PQ_22',
+  'stub-load-PQ_46',
+  'stub-shunt-Shunt_10',
+  'stub-shunt-Shunt_2',
+];
 
 test('case118.m: a steady-state gallery case of 118 buses is drawn with nothing over anything else as it opens, tidied, with values and laid out again', async ({
   page,
@@ -579,7 +590,7 @@ test('case118.m: a steady-state gallery case of 118 buses is drawn with nothing 
   expect(await labelProblems(page)).toEqual([]);
   // The six generators past a reactive limit that the catalog's entry names, and the buses near
   // a voltage limit it warns of, are what the Violations tab counts.
-  await expect(page.getByTestId('bottom-drawer-tab-violations')).toContainText('6');
+  await expect(page.getByTestId('results-drawer-tab-violations')).toContainText('6');
   // Opening a case, tidying a tidy diagram and running a power flow write nothing beside it.
   expect(written).toEqual([]);
 
@@ -601,13 +612,13 @@ test('case118.m: a steady-state gallery case of 118 buses is drawn with nothing 
  * past their rating where the file gives a rating).
  */
 const STEADY_GALLERY: [string, string, string[], string][] = [
-  ['rts24', 'pglib_opf_case24_ieee_rts.m', ['stub-generator-13', 'stub-generator-33'], '5'],
+  ['rts24', 'pglib_opf_case24_ieee_rts.m', ['stub-generator-14', 'stub-generator-33'], '5'],
   ['ieee30', 'pglib_opf_case30_ieee.m', ['stub-load-PQ_1'], '5'],
   ['ieee57', 'pglib_opf_case57_ieee.m', [], '5'],
-  ['rts_gmlc', 'RTS-GMLC.RAW', ['stub-generator-52', 'stub-generator-84'], '22'],
+  ['rts_gmlc', 'RTS-GMLC.RAW', ['stub-generator-52', 'stub-generator-84'], '20'],
   ['pegase89', 'case89pegase.m', [], '1'],
   ['activsg200', 'case_ACTIVSg200.m', [], '4'],
-  ['ieee300', 'case300.m', ['stub-load-PQ_137', 'stub-shunt-Shunt_9'], '21'],
+  ['ieee300', 'case300.m', ['stub-load-PQ_46', 'stub-load-PQ_81', 'stub-load-PQ_99'], '21'],
 ];
 
 for (const [id, file, slanted, violations] of STEADY_GALLERY) {
@@ -650,7 +661,7 @@ for (const [id, file, slanted, violations] of STEADY_GALLERY) {
     expect(problems(shown)).toEqual([]);
     expect(await overlapsOnScreen(page)).toEqual([]);
     expect(await labelProblems(page)).toEqual([]);
-    await expect(page.getByTestId('bottom-drawer-tab-violations')).toHaveText(
+    await expect(page.getByTestId('results-drawer-tab-violations')).toHaveText(
       new RegExp(`^Violations\\s*${violations}$`),
     );
     // Opening a case, tidying a tidy diagram and running a power flow write nothing beside it.
@@ -707,7 +718,7 @@ for (const [id, file, violations] of SMALL_GALLERY) {
     expect(await overlapsOnScreen(page)).toEqual([]);
     expect(await labelProblems(page)).toEqual([]);
     if (violations !== undefined) {
-      await expect(page.getByTestId('bottom-drawer-tab-violations')).toContainText(violations);
+      await expect(page.getByTestId('results-drawer-tab-violations')).toContainText(violations);
     }
   });
 }
@@ -837,15 +848,18 @@ test('ieee14_full.xlsx: a load dragged straight up past a generator keeps its co
   await runPowerFlow(page);
   await settled(page);
 
-  await dropInDiagram(page, 'load-PQ_1', 0, -150);
+  // The load and the generator that stand side by side over bus 6.
+  await dropInDiagram(page, 'load-PQ_5', 0, -52);
   const moved = await settled(page);
   expect(problems(moved)).toEqual([]);
   expect(await overlapsOnScreen(page), 'with the load above the generator').toEqual([]);
-  // Whichever run of its connector is level with the block of generator 1, it
+  // Whichever run of its connector is level with the block of generator 4, it
   // is 6 or more from its edge (the rule of the checker, less the pixel of
   // slack the screen reading is given).
-  const block = moved.nodes['generator-1']!;
-  const points = moved.edges['stub-load-PQ_1']!.points;
+  const block = moved.nodes['generator-4']!;
+  const load = moved.nodes['load-PQ_5']!;
+  expect(load.y + load.height).toBeLessThan(block.y);
+  const points = moved.edges['stub-load-PQ_5']!.points;
   for (let i = 1; i < points.length; i += 1) {
     const [[x1, y1], [x2, y2]] = [points[i - 1]!, points[i]!];
     if (Math.max(y1, y2) <= block.y || Math.min(y1, y2) >= block.y + block.height) continue;
@@ -858,5 +872,5 @@ test('ieee14_full.xlsx: a load dragged straight up past a generator keeps its co
   const again = await settled(page);
   expect(problems(again)).toEqual([]);
   expect(await overlapsOnScreen(page), 'after the reload').toEqual([]);
-  expect(again.edges['stub-load-PQ_1']!.points).toEqual(moved.edges['stub-load-PQ_1']!.points);
+  expect(again.edges['stub-load-PQ_5']!.points).toEqual(moved.edges['stub-load-PQ_5']!.points);
 });

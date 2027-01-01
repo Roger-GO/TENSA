@@ -56,40 +56,44 @@ const drawn: {
   zoom: 1,
 };
 
-vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: {
-    nodes: DrawnNode[];
-    edges: DrawnEdge[];
-    onNodesChange: (changes: PositionChange[]) => void;
-    onNodeDragStart: DragHandler;
-    onNodeDragStop: DragHandler;
-  }) => {
-    drawn.nodes = props.nodes;
-    drawn.edges = props.edges;
-    drawn.onNodesChange = props.onNodesChange;
-    drawn.onNodeDragStart = props.onNodeDragStart;
-    drawn.onNodeDragStop = props.onNodeDragStop;
-    return null;
-  },
-  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  Handle: () => null,
-  Background: () => null,
-  Controls: () => null,
-  MiniMap: () => null,
-  BaseEdge: () => null,
-  BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
-  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
-  SelectionMode: { Partial: 'partial', Full: 'full' },
-  useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
-    selector({ transform: [0, 0, 1] }),
-  useReactFlow: () => ({
-    setCenter: vi.fn(),
-    getZoom: () => drawn.zoom,
-    getNodes: () => [],
-    fitView: vi.fn(),
-    screenToFlowPosition: (p: { x: number; y: number }) => p,
-  }),
-}));
+vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
+  return {
+    ReactFlow: (props: {
+      nodes: DrawnNode[];
+      edges: DrawnEdge[];
+      onNodesChange: (changes: PositionChange[]) => void;
+      onNodeDragStart: DragHandler;
+      onNodeDragStop: DragHandler;
+    }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
+      drawn.nodes = props.nodes;
+      drawn.edges = props.edges;
+      drawn.onNodesChange = props.onNodesChange;
+      drawn.onNodeDragStart = props.onNodeDragStart;
+      drawn.onNodeDragStop = props.onNodeDragStop;
+      return null;
+    },
+    ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+    Handle: () => null,
+    Background: () => null,
+    Controls: () => null,
+    MiniMap: () => null,
+    BaseEdge: () => null,
+    BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
+    Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+    SelectionMode: { Partial: 'partial', Full: 'full' },
+    useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
+      selector({ transform: [0, 0, 1] }),
+    useReactFlow: () => ({
+      setCenter: vi.fn(),
+      getZoom: () => drawn.zoom,
+      getNodes: () => [],
+      fitView: vi.fn(),
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
+    }),
+  };
+});
 
 // An ELK that lays the buses out on a slope, a little off the grid. It is
 // asked for the places of the buses only: the diagram is arranged around
@@ -285,8 +289,7 @@ describe('place, save, reload', () => {
       'transformer-T34',
     ]);
 
-    // Saved under a new name, which has no curated layout and no ELK run of
-    // its own to fall back on.
+    // Saved under a new name, which has no ELK run of its own to fall back on.
     await reload('saved-copy.xlsx', saved);
 
     expect(picture()).toEqual(before);
@@ -294,10 +297,16 @@ describe('place, save, reload', () => {
     expect(elkLayout).not.toHaveBeenCalled();
   });
 
-  it('a case in its curated layout keeps that layout under a new name', async () => {
-    // `ieee14` has a layout shipped with the app, found by the file's name.
+  it('a case with a layout of its buses alone keeps that layout under a new name', async () => {
     mockTopology = { ...chain(), buses: [1, 2, 3, 4].map((i) => entry(i, 'Bus', {})) };
-    open('ieee14.raw');
+    mockSidecar = {
+      schema_version: '1',
+      andes_version: '2.0.0',
+      last_modified: '2026-01-01T00:00:00Z',
+      coordinates: Object.fromEntries([1, 2, 3, 4].map((i) => [i, { x: 200 * i, y: 100 * i }])),
+      non_bus_coordinates: {},
+    };
+    open('system.raw');
     await draw();
     const before = picture();
     expect(before.positions['1']).toEqual({ x: 200, y: 100 });
@@ -305,7 +314,6 @@ describe('place, save, reload', () => {
 
     await reload('my-system.xlsx', savedLayout());
 
-    // The new name matches no curated layout; the saved one carries it.
     expect(picture()).toEqual(before);
     expect(elkLayout).not.toHaveBeenCalled();
   });
@@ -414,6 +422,16 @@ describe('place, save, reload', () => {
     drawn.nodes = [];
     await draw();
     expect(drawn.nodes.find((n) => n.id === '1')?.position).toEqual(movedTo);
+    expect(putSidecarSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a drag still waiting to be written when the page is reloaded or closed is written then', async () => {
+    open('kundur.xlsx');
+    await draw();
+    dropAt('1', { x: -80.5, y: 45.25 });
+    await waitFor(() => expect(drawn.nodes.find((n) => n.id === '1')?.position.x).toBe(-80.5));
+    expect(putSidecarSpy).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pagehide'));
     expect(putSidecarSpy).toHaveBeenCalledTimes(1);
   });
 

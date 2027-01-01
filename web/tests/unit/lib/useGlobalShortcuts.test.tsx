@@ -51,6 +51,7 @@ vi.mock('@/api/queries', async () => {
 
 /** What the eigenvalue analysis leaves in the analyze store, for a test that needs a result. */
 const AN_EIG_RESULT: EigResult = {
+  engine: 'andes',
   eigenvalues: [],
   damping_ratios: [],
   frequencies_hz: [],
@@ -218,22 +219,15 @@ describe('<GlobalShortcuts /> — single-key bindings', () => {
   it('runs the active routine again when ⌘Enter is pressed, once it has run', () => {
     // The default active routine is `pflow`. After ⌘Enter, the
     // run.active-routine command's `action` calls `handleSelectRoutine`
-    // which delegates to the analyze + layout stores for non-pflow
-    // routines. Switch to `eig` so the test has an observable side
+    // which selects the routine and opens the Analysis tab of the right
+    // sidebar. Switch to `eig` so the test has an observable side
     // effect. The command repeats a run, so the eigenvalue analysis has
     // one (see the test below for a key pressed before that).
     const setSubMode = vi.fn();
-    const setActiveBottomDrawerTab = vi.fn();
-    const setActiveAnalysisSubTab = vi.fn();
     const origSetSubMode = useAnalyzeStore.getState().setSubMode;
-    const origSetActiveBottomDrawerTab = useLayoutStore.getState().setActiveBottomDrawerTab;
-    const origSetActiveAnalysisSubTab = useLayoutStore.getState().setActiveAnalysisSubTab;
     act(() => {
       useAnalyzeStore.setState({ setSubMode });
-      useLayoutStore.setState({
-        setActiveBottomDrawerTab,
-        setActiveAnalysisSubTab,
-      });
+      useLayoutStore.setState({ rightSidebarTab: 'properties', rightInspectorCollapsed: true });
       useRunModeStore.setState({ activeRoutine: 'eig' });
       useAnalyzeStore.setState({ eigResult: AN_EIG_RESULT });
     });
@@ -250,15 +244,11 @@ describe('<GlobalShortcuts /> — single-key bindings', () => {
         document.dispatchEvent(event);
       });
       expect(setSubMode).toHaveBeenCalledWith('eig');
-      expect(setActiveBottomDrawerTab).toHaveBeenCalledWith('analysis');
-      expect(setActiveAnalysisSubTab).toHaveBeenCalledWith('eig');
+      expect(useLayoutStore.getState().rightSidebarTab).toBe('analysis');
+      expect(useLayoutStore.getState().rightInspectorCollapsed).toBe(false);
     } finally {
       act(() => {
         useAnalyzeStore.setState({ setSubMode: origSetSubMode, eigResult: null });
-        useLayoutStore.setState({
-          setActiveBottomDrawerTab: origSetActiveBottomDrawerTab,
-          setActiveAnalysisSubTab: origSetActiveAnalysisSubTab,
-        });
       });
     }
   });
@@ -376,11 +366,8 @@ describe('<GlobalShortcuts /> — v3 Unit 2 view toggles', () => {
     expect(useLayoutStore.getState().leftSidebarCollapsed).toBe(true);
   });
 
-  it('⌘J toggles the bottom drawer AND clears the unread bit', () => {
-    useLayoutStore.setState({
-      drawerHasUnreadResults: true,
-      bottomDrawerCollapsed: true,
-    });
+  it('⌘J toggles the System bar', () => {
+    useLayoutStore.setState({ bottomDrawerCollapsed: true });
     render(withProviders(<GlobalShortcuts />));
     const event = new KeyboardEvent('keydown', {
       key: 'j',
@@ -393,7 +380,6 @@ describe('<GlobalShortcuts /> — v3 Unit 2 view toggles', () => {
       document.dispatchEvent(event);
     });
     expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(false);
-    expect(useLayoutStore.getState().drawerHasUnreadResults).toBe(false);
   });
 
   it('⌘\\ toggles the right inspector', () => {
@@ -465,6 +451,24 @@ describe('<GlobalShortcuts /> — Undo and Redo', () => {
     press('z', 'KeyZ', { metaKey: true });
     expect(undoMutate).toHaveBeenCalledTimes(2);
     expect(redoMutate).not.toHaveBeenCalled();
+  });
+
+  it.each(['option', 'radio'])('Ctrl+Z works with the focus on an element of role %s', (role) => {
+    MOCK_TOPOLOGY = { ...emptyTopology(), undo: DELETE };
+    render(
+      withProviders(
+        <>
+          <GlobalShortcuts />
+          <div data-testid="picked" />
+        </>,
+      ),
+    );
+    // As a browser reflects the attribute, which is what the library reads.
+    const picked = screen.getByTestId('picked');
+    picked.setAttribute('role', role);
+    Object.defineProperty(picked, 'role', { value: role });
+    press('z', 'KeyZ', { ctrlKey: true }, picked);
+    expect(undoMutate).toHaveBeenCalledTimes(1);
   });
 
   it('Ctrl+Shift+Z, Cmd+Shift+Z and Ctrl+Y each put it back', () => {

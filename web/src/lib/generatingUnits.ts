@@ -1,16 +1,18 @@
 /**
  * Generating units: which models of a case make up one generator.
  *
- * ANDES describes a generator in pieces. The power flow solves a static
+ * A case describes a generator in pieces. The power flow solves a static
  * generator (`PV`, `Slack`). A time-domain run puts a machine in its place
- * (`GENROU`, `GENCLS`, which names the generator in `gen`), and the machine
+ * (any model of the group `SynGen`, which names the generator in `gen`), and the machine
  * has its controllers: an exciter and a governor name it in `syn`, a
  * stabiliser names the exciter in `avr`. A converter does the same from the
  * other side: `REGCA1` names the generator in `gen`, `REECA1` the converter
  * in `reg`, `REPCA1` the electrical control in `ree`. To the person reading
  * the diagram all of that is one generator on one bus, so the diagram draws
  * it as one symbol and the Inspector lists it as one unit. This module is
- * the one place that says what belongs together.
+ * the one place that says what belongs together. What a model is comes from its
+ * group and never from its name, so a unit is the same whichever models of the
+ * catalogue it is made of.
  *
  * A unit goes by the idx of its static generator: that is what the power
  * flow reports on, what every other model of the unit leads back to, and
@@ -21,12 +23,8 @@
  * Pure: nothing is read but the topology.
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
-import {
-  controllerSubKindLabel,
-  subKindForControllerClass,
-  type ControllerSubKind,
-} from '@/lib/controllers';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { deviceLabel, subKindForControllerClass, type ControllerSubKind } from '@/lib/controllers';
+import { groupOf, isMachine } from '@/lib/modelGroups';
 import type { SelectedElement } from '@/store/case';
 
 /** What a model is to its unit: the generator, a machine, or a kind of controller. */
@@ -35,8 +33,10 @@ export type UnitRole = 'generator' | 'machine' | ControllerSubKind;
 /** One model of a generating unit. */
 export interface UnitMember {
   entry: TopologyEntry;
-  /** ANDES model class (`PV`, `GENROU`, `EXST1`). */
+  /** The model (`PV`, `GENROU`, `EXST1`). */
   kind: string;
+  /** The group of the model, or `null` for one nothing names. */
+  group: string | null;
   idx: string;
   role: UnitRole;
   /**
@@ -85,28 +85,42 @@ function refOf(entry: TopologyEntry, param: string): string | null {
 }
 
 /**
- * The params in which a controller names another controller, and the model
- * the name is meant for. An idx is only unique within a group of models, so
- * an exciter and a governor can both be `1`: the model a param is meant for
- * is the one taken. Failing that, a model the diagram has no name for is
- * taken (it may be of that group, and new to the table that names them), and
- * never a model of another group. A stabiliser whose exciter the case does
- * not list therefore belongs to no unit: it is not hung on the governor that
- * happens to have the exciter's idx.
+ * The params in which a controller names another controller, and the groups of
+ * models the name is meant for. An idx is only unique within a group, so an
+ * exciter and a governor can both be `1`: the model of the group a param is
+ * meant for is the one taken. Failing that, a model nothing gives a group for
+ * is taken (it may be of that group), and never a model of another group. A
+ * stabiliser whose exciter the case does not list therefore belongs to no
+ * unit: it is not hung on the governor that happens to have the exciter's idx.
  *
- * A wind turbine continues the converter's chain: its drive train (`WTDTA1`)
- * names the electrical control in `ree`, its aerodynamics the drive train in
- * `rego`, its pitch control the aerodynamics in `rea` and its torque control
- * the pitch control in `rep`.
+ * A wind turbine continues the converter's chain: its drive train names the
+ * electrical control in `ree`, its aerodynamics the drive train in `rego`, its
+ * pitch control the aerodynamics in `rea` and its torque control the pitch
+ * control in `rep`. The parts of the turbines TENSA keeps as a PSS/E file has
+ * them are all of one group, `RenMechanical`. The protection of a distributed
+ * resource names the resource in `dev`, a param a time series has too, for any
+ * model at all.
  */
-const CHAIN_REFS: ReadonlyArray<{ param: string; meant: (kind: string) => boolean }> = [
-  { param: 'avr', meant: (kind) => subKindForControllerClass(kind) === 'exciter' },
-  { param: 'reg', meant: (kind) => kind.startsWith('REG') },
-  { param: 'ree', meant: (kind) => kind.startsWith('REE') },
-  { param: 'rego', meant: (kind) => kind.startsWith('WTD') },
-  { param: 'rea', meant: (kind) => kind.startsWith('WTAR') },
-  { param: 'rep', meant: (kind) => kind.startsWith('WTP') },
+const CHAIN_REFS: ReadonlyArray<{ param: string; meant: readonly string[] }> = [
+  { param: 'avr', meant: ['Exciter'] },
+  { param: 'reg', meant: ['RenGen'] },
+  { param: 'ree', meant: ['RenExciter'] },
+  { param: 'rego', meant: ['RenGovernor', 'RenMechanical'] },
+  { param: 'rea', meant: ['RenAerodynamics', 'RenMechanical'] },
+  { param: 'rep', meant: ['RenPitch', 'RenMechanical'] },
 ];
+const PROTECTION_REFS: typeof CHAIN_REFS = [{ param: 'dev', meant: ['DG'] }];
+
+/**
+ * The groups of `others` that act on a machine, an exciter or a converter, and
+ * so belong to its unit like the controllers do.
+ */
+const UNIT_GROUPS_OF_OTHERS: ReadonlySet<string> = new Set([
+  'OverexcitationLimiter',
+  'UnderexcitationLimiter',
+  'TurbineLoadController',
+  'RenMechanical',
+]);
 
 /** The order the controllers of one model are listed in. */
 const ROLE_ORDER: readonly UnitRole[] = [
@@ -151,7 +165,13 @@ interface Draft {
  */
 export function generatingUnits(topology: TopologySummary): GeneratingUnits {
   const generators = topology.generators ?? [];
-  const controllers = topology.controllers ?? [];
+  // A limiter or a turbine part that leads to no unit is not `loose`: the
+  // diagram has no symbol for one that stands alone, and the Other models table
+  // lists it.
+  const parts = (topology.others ?? []).filter((entry) =>
+    UNIT_GROUPS_OF_OTHERS.has(groupOf(entry) ?? ''),
+  );
+  const controllers = [...(topology.controllers ?? []), ...parts];
 
   const drafts: Draft[] = [];
   const byIdx = new Map<string, Draft>();
@@ -161,7 +181,7 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
   const machineByIdx = new Map<string, TopologyEntry>();
 
   for (const entry of generators) {
-    if (DYNAMIC_GENERATOR_KINDS.has(entry.kind)) continue;
+    if (isMachine(entry)) continue;
     const idx = String(entry.idx);
     // Two static generators cannot share an idx; a second one is not drawn.
     if (staticByIdx.has(idx)) continue;
@@ -172,7 +192,7 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
     unitOf.set(entry, draft);
   }
   for (const entry of generators) {
-    if (!DYNAMIC_GENERATOR_KINDS.has(entry.kind)) continue;
+    if (!isMachine(entry)) continue;
     const idx = String(entry.idx);
     if (machineByIdx.has(idx)) continue;
     const bus = refOf(entry, 'bus');
@@ -214,13 +234,14 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
       const found = staticByIdx.get(gen) ?? machineByIdx.get(gen);
       if (found !== undefined) return found;
     }
-    for (const { param, meant } of CHAIN_REFS) {
+    const chain = groupOf(entry) === 'DGProtection' ? PROTECTION_REFS : CHAIN_REFS;
+    for (const { param, meant } of chain) {
       const ref = refOf(entry, param);
       if (ref === null) continue;
       const named = (controllersByIdx.get(ref) ?? []).filter((other) => other !== entry);
       return (
-        named.find((other) => meant(other.kind)) ??
-        named.find((other) => subKindForControllerClass(other.kind) === 'other') ??
+        named.find((other) => meant.includes(groupOf(other) ?? '')) ??
+        named.find((other) => groupOf(other) === null) ??
         null
       );
     }
@@ -246,7 +267,7 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
   for (const entry of controllers) {
     const parent = parentOf.get(entry) ?? null;
     if (parent === null || unitOfController(entry) === null) {
-      loose.push(entry);
+      if (!parts.includes(entry)) loose.push(entry);
       continue;
     }
     const list = childrenOf.get(parent);
@@ -254,7 +275,8 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
     else childrenOf.set(parent, [entry]);
   }
 
-  const roleOf = (entry: TopologyEntry): UnitRole => subKindForControllerClass(entry.kind);
+  const roleOf = (entry: TopologyEntry): UnitRole =>
+    subKindForControllerClass(entry.kind, entry.group);
   const units = drafts.map((draft): GeneratingUnit => {
     const members: UnitMember[] = [];
     const add = (entry: TopologyEntry, role: UnitRole, depth: number): void => {
@@ -262,6 +284,7 @@ export function generatingUnits(topology: TopologySummary): GeneratingUnits {
       members.push({
         entry,
         kind: entry.kind,
+        group: groupOf(entry),
         idx,
         role,
         nodeId: nodeIdOf(role, entry.kind, idx),
@@ -391,10 +414,10 @@ export function unitGenerators(
  * The few letters a model goes by on the symbol of its unit: what it is to
  * the unit (`SG` a machine, `AVR` an exciter, `GOV` a governor, `PSS` a
  * stabiliser), or for a converter and its controls the WECC name of the
- * stage (`REGC`, `REEC`, `REPC`). Any other model goes by the first letters
- * of its class.
+ * stage (`REGC`, `REEC`, `REPC`). A limiter of the exciter goes by what it
+ * limits (`OEL`, `UEL`), and any other model by the first letters of its name.
  */
-export function unitChipLabel(member: Pick<UnitMember, 'kind' | 'role'>): string {
+export function unitChipLabel(member: Pick<UnitMember, 'kind' | 'role' | 'group'>): string {
   switch (member.role) {
     case 'generator':
       return 'GEN';
@@ -407,6 +430,8 @@ export function unitChipLabel(member: Pick<UnitMember, 'kind' | 'role'>): string
     case 'pss':
       return 'PSS';
     default: {
+      if (member.group === 'OverexcitationLimiter') return 'OEL';
+      if (member.group === 'UnderexcitationLimiter') return 'UEL';
       const stage = /^RE([GEP])C/.exec(member.kind);
       return stage ? `RE${stage[1]}C` : member.kind.slice(0, 4).toUpperCase();
     }
@@ -417,8 +442,8 @@ export function unitChipLabel(member: Pick<UnitMember, 'kind' | 'role'>): string
  * What a model is to its unit, in words (a tooltip, an accessible name): a
  * controller by the words the Inspector heads it with.
  */
-export function unitRoleLabel(role: UnitRole): string {
+export function unitRoleLabel({ role, group }: Pick<UnitMember, 'role' | 'group'>): string {
   if (role === 'generator') return 'Generator';
   if (role === 'machine') return 'Machine';
-  return controllerSubKindLabel(role);
+  return deviceLabel(role, group);
 }

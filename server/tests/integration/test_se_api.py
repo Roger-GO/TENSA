@@ -5,9 +5,6 @@ case. Exercises:
 
 - Happy path: load IEEE 14, run PF, generate measurements (returns count
   > 0), run SE → 200 with converged=true, residuals populated.
-- 409 pre-PF: pre-PF call to /se/measurements/generate → 409
-  (substrate gates independently per Unit 1a spike).
-- 409 pre-PF: pre-PF call to /se → 409.
 - 409 pre-measurements: SE called without prior measurement generation
   → 409 with "Generate measurements first".
 - 422 under-determined: minimum measurement set produces a singular
@@ -144,50 +141,31 @@ async def test_se_happy_path_returns_converged_with_residuals(
     assert len(body["flagged_indices"]) < body["measurement_count"]
 
 
-# ---- edge: pre-PF call to /se/measurements/generate → 409 ----------------
 
 
 @pytest.mark.integration
-async def test_se_generate_without_pflow_returns_409(
+async def test_se_measurements_solve_the_power_flow_first(
     client: httpx.AsyncClient,
 ) -> None:
-    """Per Unit 1a spike: ``SE.init`` only logs an error when PF
-    hasn't converged before returning False. The substrate gates
-    ``ss.PFlow.converged is True`` independently and raises
-    ``SePrerequisiteError`` → 409 with an actionable "Run PFlow first"
-    message."""
+    """The power flow it starts from is solved for it, and one that does not converge is a
+    409 that says so."""
     sid = await _create_session_and_load(client)
+    resp = await client.post(f"/api/sessions/{sid}/se/measurements/generate", json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()
 
-    resp = await client.post(
-        f"/api/sessions/{sid}/se/measurements/generate",
-        json={},
+    heavy = await client.put(
+        f"/api/sessions/{sid}/elements/PQ/PQ_1", json={"params": {"p0": 500.0}}
     )
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    detail = body.get("detail") or ""
-    assert "PFlow" in detail or "pflow" in detail.lower()
+    assert heavy.status_code == 200, heavy.text
+    refused = await client.post(f"/api/sessions/{sid}/se/measurements/generate", json={})
+    assert refused.status_code == 409, refused.text
+    assert "does not converge" in refused.json()["detail"]
+    assert refused.json()["recovery"]["kind"] == "run-pflow"
 
 
-# ---- edge: pre-PF call to /se → 409 --------------------------------------
 
 
-@pytest.mark.integration
-async def test_se_run_without_pflow_returns_409(
-    client: httpx.AsyncClient,
-) -> None:
-    """Mirror of the generate route's gate — running SE without a
-    converged PF is a 409 even if the user happens to call /se before
-    /se/measurements/generate."""
-    sid = await _create_session_and_load(client)
-
-    resp = await client.post(
-        f"/api/sessions/{sid}/se",
-        json={},
-    )
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    detail = body.get("detail") or ""
-    assert "PFlow" in detail or "pflow" in detail.lower()
 
 
 # ---- edge: SE called without prior measurement generation → 409 ----------
@@ -197,10 +175,7 @@ async def test_se_run_without_pflow_returns_409(
 async def test_se_run_without_generate_returns_409(
     client: httpx.AsyncClient,
 ) -> None:
-    """When PF has converged but the user skipped the
-    /se/measurements/generate step, the substrate raises
-    ``SePrerequisiteError`` with an actionable "Generate measurements
-    first" detail. Route maps to 409."""
+    """An estimate without measurements is a 409 that asks for them, and not for a power flow."""
     sid = await _create_session_and_load(client)
     pf = await client.post(
         f"/api/sessions/{sid}/pflow",
@@ -215,7 +190,8 @@ async def test_se_run_without_generate_returns_409(
     assert resp.status_code == 409, resp.text
     body = resp.json()
     detail = body.get("detail") or ""
-    assert "generate" in detail.lower() or "measurements" in detail.lower()
+    assert "Generate measurements first" in detail
+    assert body["recovery"]["kind"] == "add-measurements"
 
 
 # ---- request-validation: bad noise_seed type → 422 ------------------------

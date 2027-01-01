@@ -34,10 +34,8 @@ import { LABEL_FROM_MEDIUM } from '@/components/shell/topBarLayout';
 
 export function InFlightChip() {
   const jobs = useJobsStore((s) => s.jobs);
-  const setActiveBottomDrawerTab = useLayoutStore((s) => s.setActiveBottomDrawerTab);
-  const setBottomDrawerCollapsed = useLayoutStore((s) => s.setBottomDrawerCollapsed);
+  const showResultsTab = useLayoutStore((s) => s.showResultsTab);
   const setActivityPanelTab = useLayoutStore((s) => s.setActivityPanelTab);
-  const clearDrawerUnread = useLayoutStore((s) => s.clearDrawerUnread);
 
   // Memoize the filter+sort: this control is always mounted in the TopBar and
   // ``jobs`` gets a fresh reference on every JobStream event (incl. terminal
@@ -59,10 +57,8 @@ export function InFlightChip() {
     count === 1 ? `Running ${shortKindLabel(active[0]!.kind)}…` : `Running ${count} jobs`;
 
   const openActivity = () => {
-    setActiveBottomDrawerTab('activity');
     setActivityPanelTab('active');
-    setBottomDrawerCollapsed(false);
-    clearDrawerUnread();
+    showResultsTab('activity');
   };
 
   const chip = (

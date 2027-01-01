@@ -7,6 +7,7 @@ import { useExampleCasesStore } from '@/store/exampleCases';
 import { usePflowStore } from '@/store/pflow';
 import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useRunsStore } from '@/store/runs';
+import { useSessionStore } from '@/store/session';
 import { useSnapshotStore } from '@/store/snapshot';
 import { parseWorkspacePath } from '@/api/types';
 
@@ -22,6 +23,8 @@ describe('App scaffold', () => {
     usePflowStore.getState().clearPflow();
     useRunsStore.getState().clearRuns();
     useReloadedCaseStore.setState({ closed: null });
+    // There is no server here, which the page of the test before may have come to say.
+    useSessionStore.setState({ startFailed: null, recoveryFailed: false });
   });
 
   it('mounts the AppShell with the top bar landmark', () => {
@@ -38,6 +41,7 @@ describe('App scaffold', () => {
     // never had a power flow. Importing ``App`` has to be enough to wire it.
     useCaseStore.getState().setCase({ primaryPath: parseWorkspacePath('a.xlsx'), addfiles: [] });
     usePflowStore.getState().setLastRun({
+      engine: 'andes',
       run_id: 'pf-1',
       converged: true,
       iterations: 3,
@@ -82,9 +86,8 @@ describe('App scaffold', () => {
       .getAllByTestId('empty-state')
       .find((el) => el.getAttribute('data-empty-state-key') === 'app-shell-no-case')!;
     expect(page).toHaveTextContent('Pick a case file in the Project tab of the left sidebar');
-    expect(page).toHaveTextContent(
-      'click or drag a component from its Components tab to start a blank system',
-    );
+    expect(page).toHaveTextContent('press New system in the Project tab');
+    expect(page).toHaveTextContent('click or drag a component from the Components tab');
     // The sidebar has the tabs the page names, and is on the one with the case files.
     expect(screen.getByRole('tab', { name: 'Project' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Components' })).toBeInTheDocument();
@@ -106,20 +109,25 @@ describe('App scaffold', () => {
   it('says after a reload that the case it had open is being opened again, not "No case loaded"', async () => {
     // A reload starts an empty session, and the page opens the case the tab
     // had open by itself. Until the session is there it says so.
+    // The session is still on its way: a refused one is said in place of the case.
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
     useReloadedCaseStore.setState({ closed: { primaryPath: 'kundur_full.xlsx', addfiles: [] } });
     try {
       render(<App />);
-      const page = await waitFor(() =>
-        screen
+      const page = await waitFor(() => {
+        const found = screen
           .getAllByTestId('empty-state')
-          .find((el) => el.getAttribute('data-empty-state-key') === 'app-shell-case-loading')!,
-      );
+          .find((el) => el.getAttribute('data-empty-state-key') === 'app-shell-case-loading');
+        expect(found).toBeDefined();
+        return found!;
+      });
       expect(page).toHaveTextContent('Loading kundur_full.xlsx');
       expect(page).toHaveTextContent(
         'The page was reloaded: the case it had open is opened again, with the edits made to it.',
       );
       expect(screen.queryByText('No case loaded')).not.toBeInTheDocument();
     } finally {
+      vi.unstubAllGlobals();
       useReloadedCaseStore.setState({ closed: null });
       useCaseStore.getState().setLoadingPath(null);
     }

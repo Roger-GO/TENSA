@@ -173,6 +173,23 @@ async def test_create_blank_when_case_loaded_returns_409(
         f"/api/sessions/{sid}/blank",
     )
     assert resp.status_code == 409, resp.text
+    # Asked to, it takes the place of the case, and nothing of that is left.
+    await client.post(
+        f"/api/sessions/{sid}/disturbances",
+        json={"kind": "fault", "bus_idx": 1, "tf": 1.0, "tc": 1.1},
+    )
+    resp = await client.post(f"/api/sessions/{sid}/blank", json={"replace": True})
+    assert resp.status_code == 201, resp.text
+    topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
+    assert topology["buses"] == [] and topology["state"] == "pre-setup"
+    added = await client.post(
+        f"/api/sessions/{sid}/elements", json={"model": "Bus", "params": {"idx": 7, "Vn": 230.0}}
+    )
+    assert added.status_code < 300, added.text
+    topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
+    assert [bus["key"] for bus in topology["buses"]] == ["bus:7"]
+    pending = (await client.get(f"/api/sessions/{sid}/disturbances")).json()
+    assert not pending.get("disturbances"), pending
 
 
 # ---- POST /elements (add) -------------------------------------------------
@@ -323,23 +340,24 @@ async def test_edit_element_takes_a_reference_sent_as_text_on_an_integer_idx_cas
 
 
 @pytest.mark.integration
-async def test_add_element_post_pf_returns_409(client: httpx.AsyncClient) -> None:
+async def test_elements_can_be_added_edited_and_deleted_after_a_power_flow(
+    client: httpx.AsyncClient,
+) -> None:
     sid = await _create_session(client)
     await _load_ieee14(client, sid)
-    # PF commits setup
-    await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
+    steps = (
+        ("POST", "", {"model": "Bus", "params": {"idx": "99", "name": "BUS99", "Vn": 69.0}}),
+        ("PUT", "/Bus/99", {"params": {"Vn": 110.0}}),
+        ("DELETE", "/Bus/99", None),
     )
-    resp = await client.post(
-        f"/api/sessions/{sid}/elements",
-        json={
-            "model": "Bus",
-            "params": {"idx": "99", "name": "BUS99", "Vn": 100.0},
-        },
-    )
-    assert resp.status_code == 409, resp.text
-    assert "/reload" in resp.text
+    for method, path, body in steps:
+        solved = await client.post(f"/api/sessions/{sid}/pflow", json={})
+        assert solved.json()["converged"] is True, solved.text
+        resp = await client.request(method, f"/api/sessions/{sid}/elements{path}", json=body)
+        assert resp.status_code in (200, 201), resp.text
+        topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
+        # The results of the run are no longer those of the case.
+        assert topology["state"] == "pre-setup"
 
 
 @pytest.mark.integration
@@ -446,19 +464,6 @@ async def test_edit_element_unknown_idx_returns_404(
     assert resp.status_code == 404, resp.text
 
 
-@pytest.mark.integration
-async def test_edit_element_post_pf_returns_409(client: httpx.AsyncClient) -> None:
-    sid = await _create_session(client)
-    await _load_ieee14(client, sid)
-    await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    resp = await client.put(
-        f"/api/sessions/{sid}/elements/Bus/1",
-        json={"params": {"Vn": 110.0}},
-    )
-    assert resp.status_code == 409, resp.text
 
 
 @pytest.mark.integration
@@ -538,7 +543,7 @@ async def test_edit_numeric_param_that_is_no_number_returns_422(
         json={"params": {"r": "abc"}},
     )
     assert resp.status_code == 422, resp.text
-    assert "'r' must be a number" in resp.json()["detail"]
+    assert "Line.r takes a number, not 'abc'" in resp.json()["detail"]
 
 
 # ---- replay buffer + blank-session reload ---------------------------------
@@ -1096,18 +1101,16 @@ async def test_undo_and_redo_take_back_and_put_back_any_kind_of_edit(
 
 
 @pytest.mark.integration
-async def test_undo_and_redo_after_pf_return_409(client: httpx.AsyncClient) -> None:
+async def test_undo_and_redo_after_a_power_flow(client: httpx.AsyncClient) -> None:
     sid = await _create_session(client)
     await _load_ieee14(client, sid)
     await _add_bus(client, sid, "100", name="EXTRA")
     await _add_bus(client, sid, "101", name="EXTRA2")
-    assert (await client.post(f"/api/sessions/{sid}/undo-last-edit")).status_code == 200
-    await client.post(f"/api/sessions/{sid}/pflow", json={})
-
-    for route in ("undo-last-edit", "redo-edit"):
+    for route, buses in (("undo-last-edit", {"100"}), ("redo-edit", {"100", "101"})):
+        assert (await client.post(f"/api/sessions/{sid}/pflow", json={})).status_code == 200
         resp = await client.post(f"/api/sessions/{sid}/{route}")
-        assert resp.status_code == 409, resp.text
-        assert "/reload" in resp.text
+        assert resp.status_code == 200, resp.text
+        assert {str(b["idx"]) for b in resp.json()["buses"]} & {"100", "101"} == buses
 
 
 @pytest.mark.integration
@@ -1182,23 +1185,6 @@ async def test_delete_warns_about_the_disturbances_that_act_on_the_element(
     assert topo["redo"]["op"] == "delete" and topo["redo"]["idx"] == 14
 
 
-@pytest.mark.integration
-async def test_delete_after_pf_returns_409(client: httpx.AsyncClient) -> None:
-    """Delete on a committed session -> 409 with the standard /reload directive."""
-    sid = await _create_session(client)
-    await _load_ieee14(client, sid)
-    # Add a bus first so we have something user-added to delete.
-    await _add_bus(client, sid, "100", name="EXTRA")
-    # Commit setup via PF
-    await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    resp = await client.delete(
-        f"/api/sessions/{sid}/elements/Bus/100",
-    )
-    assert resp.status_code == 409, resp.text
-    assert "/reload" in resp.text
 
 
 @pytest.mark.integration
@@ -1247,19 +1233,19 @@ async def test_delete_atomicity_replay_failure_preserves_state(
     w.add_element("Bus", {"idx": "2", "name": "B2", "Vn": 100.0})
     w.add_element("Bus", {"idx": "3", "name": "B3", "Vn": 100.0})
 
-    pre_ss = w._ss
+    pre_case = w.held
     pre_log = list(w._edit_log)
 
-    def _boom(self: Wrapper, ops: object) -> None:
+    def _boom(self: Wrapper, *args: object, **kwargs: object) -> None:
         raise ElementValidationError("synthetic replay failure")
 
-    monkeypatch.setattr(Wrapper, "_build_system", _boom)
+    monkeypatch.setattr(Wrapper, "_held_after", _boom)
 
     with pytest.raises(ElementValidationError):
         w.delete_element("Bus", "2")
 
-    # The session is as it was: ss and log are unchanged.
-    assert w._ss is pre_ss
+    # The session is as it was: its case and its log are unchanged.
+    assert w.held is pre_case
     assert w._edit_log == pre_log
 
 
@@ -1301,13 +1287,16 @@ async def test_every_reference_the_builder_takes_is_one_a_delete_follows() -> No
     pytest.importorskip("andes")
     import andes
 
-    from tensa.core.edit_log import reference_params
+    from tensa.core.case_edits import is_beyond
     from tensa.core.wrapper import _PARAMS_BY_MODEL
+    from tensa.engines.andes.references import reference_params
 
     followed = reference_params(andes.System(no_output=True, default_config=True))
     expected = {"bus_idx": {"ACNode", "Bus"}, "gen_idx": {"StaticGen"}, "syn_idx": {"SynGen"}}
     undeclared: set[tuple[str, str]] = set()
     for model_name, metas in _PARAMS_BY_MODEL.items():
+        if is_beyond(model_name):
+            continue  # followed through the case document: test_beyond_andes.py
         for meta in metas:
             if meta.kind not in expected:
                 continue
@@ -1333,17 +1322,24 @@ async def test_the_parameters_the_builder_lists_are_the_models_own() -> None:
     pytest.importorskip("andes")
     import andes
 
+    from tensa.core.case_edits import is_beyond
+    from tensa.core.unit_data import UNIT_MODELS, UNIT_PARAMS
     from tensa.core.wrapper import _PARAMS_BY_MODEL
 
     ss = andes.System(no_output=True, default_config=True)
-    # ``H`` is the inertia constant the GENROU form asks for; ``add_element``
+    # ``H`` is the inertia constant the forms of a machine ask for; ``add_element``
     # hands ANDES ``M``.
-    renamed = {("GENROU", "H")}
+    renamed = {("GENROU", "H"), ("GENCLS", "H")}
+    # The costs, ramps and minimum times of a unit are TENSA's to keep: ANDES has none.
+    ours = {(model_name, name) for model_name in UNIT_MODELS for name in UNIT_PARAMS}
+    assert ours <= {(name, meta.name) for name, metas in _PARAMS_BY_MODEL.items() for meta in metas}
     foreign = {
         (model_name, meta.name)
         for model_name, metas in _PARAMS_BY_MODEL.items()
         for meta in metas
-        if meta.name not in getattr(ss, model_name).params
+        if not is_beyond(model_name)
+        and (model_name, meta.name) not in ours
+        and meta.name not in getattr(ss, model_name).params
     }
     assert foreign == renamed
     # And nothing ANDES holds mandatory is missing from a form. The flag is a
@@ -1357,11 +1353,11 @@ async def test_the_parameters_the_builder_lists_are_the_models_own() -> None:
             if param.get_property("mandatory") and getattr(param, "export", True)
         }
         for model_name in _PARAMS_BY_MODEL
+        if not is_beyond(model_name)
     }
     assert mandatory_of["ZIP"] == {"pq", "kpp", "kpi", "kpz", "kqp", "kqi", "kqz"}
-    for model_name, metas in _PARAMS_BY_MODEL.items():
-        listed = {meta.name for meta in metas}
-        mandatory = mandatory_of[model_name]
+    for model_name, mandatory in mandatory_of.items():
+        listed = {meta.name for meta in _PARAMS_BY_MODEL[model_name]}
         assert mandatory <= listed, f"{model_name} lacks {sorted(mandatory - listed)}"
 
 

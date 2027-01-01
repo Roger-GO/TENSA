@@ -32,14 +32,18 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
-from tensa.api._run_as_job import _run_as_job
+from tensa.api.calculation import calculate, calculate_as_job, payload_dict
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import ProblemDetails
-from tensa.core.session import (
-    SessionExpiredError,
-    SessionManager,
-    WorkerError,
+from tensa.api.schemas.engine_choice import (
+    CHOICE,
+    RanInAnEngine,
+    RunEngineQuery,
+    RunsInAnEngine,
+    RunsTheDynamics,
 )
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
+from tensa.core.session import WorkerError
 
 router = APIRouter()
 
@@ -47,7 +51,7 @@ router = APIRouter()
 # ---- response schemas -----------------------------------------------------
 
 
-class EigRunRequest(BaseModel):
+class EigRunRequest(StartsFromAPowerFlow, RunsTheDynamics):
     """Request body for ``POST /sessions/{id}/eig``.
 
     Empty body — ANDES's ``EIG.run()`` takes no public arguments. Kept
@@ -61,15 +65,15 @@ class EigRunRequest(BaseModel):
     load_model: Literal["impedance", "power", "as-case"] | None = Field(
         default=None,
         description=(
-            "How loads behave in the analysis: ``impedance`` (the default), "
-            "``power`` or ``as-case``. A Sienna session takes all three; an "
-            "ANDES session takes it left out or ``impedance``, which is what "
-            "ANDES does, and refuses the other two with 422."
+            "How loads behave in the analysis. Left out, or ``as-case``: a load follows the "
+            "shares of constant impedance, current and power the case gives it, and one "
+            "with none is a constant impedance. ``impedance`` and ``power`` make that of "
+            "every load."
         ),
     )
 
 
-class EigSweepRequest(BaseModel):
+class EigSweepRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/eig/sweep``: one parameter of
     one device and the values to take the eigenvalues at."""
 
@@ -112,7 +116,7 @@ class ComplexNumberModel(BaseModel):
     imag: float = Field(..., description="Imaginary part of the eigenvalue.")
 
 
-class EigResultResponse(BaseModel):
+class EigResultResponse(RanInAnEngine):
     """Wire shape of ``POST /sessions/{id}/eig``.
 
     The state matrix itself (``As``) is intentionally omitted from this
@@ -188,17 +192,16 @@ class EigResultResponse(BaseModel):
         default=None,
         description=(
             "The load model the analysis used (``impedance``, ``power`` or "
-            "``as-case``). Set by the Sienna engine; ``null`` for ANDES, "
-            "whose loads behave as the case and its own defaults leave them."
+            "``as-case``), where the engine says it; ``null`` otherwise. The notes say what the "
+            "loads were."
         ),
     )
     notes: list[str] = Field(
         default_factory=list,
         description=(
-            "Standing notes on the result. A Sienna result carries the note "
-            "that PSID's small-signal results are work in progress in "
-            "validation, by PSID's own documentation (spec section 13). "
-            "Empty for ANDES."
+            "Standing notes on the result: what the loads are in it, and for a "
+            "Sienna result that PSID's small-signal results are work in progress in "
+            "validation, by PSID's own documentation (spec section 13)."
         ),
     )
     job_id: str | None = Field(
@@ -251,7 +254,7 @@ class EigSweepPointModel(BaseModel):
     )
 
 
-class EigSweepResponse(BaseModel):
+class EigSweepResponse(RanInAnEngine):
     """Wire shape of ``POST /sessions/{id}/eig/sweep``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -280,10 +283,8 @@ class EigSweepResponse(BaseModel):
     tds_initialized: bool = Field(
         ...,
         description=(
-            "Whether the session's dynamic state is initialised, which the "
-            "sweep does not change: ``false`` unless an eigenvalue analysis "
-            "or a time-domain run of the session initialised it, so a power "
-            "flow can still run after a sweep that followed one."
+            "``false``: each point is computed on a system of its own and nothing "
+            "of the session's is initialised by it."
         ),
     )
     job_id: str | None = Field(
@@ -310,7 +311,7 @@ class ParticipationFactorModel(BaseModel):
     )
 
 
-class EigParticipationResponse(BaseModel):
+class EigParticipationResponse(RanInAnEngine):
     """Wire shape of ``GET /sessions/{id}/eig/modes/{mode_idx}/participation``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -330,33 +331,6 @@ class EigParticipationResponse(BaseModel):
 # ---- helpers --------------------------------------------------------------
 
 
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``EigPrerequisiteError`` → 409, ``ElementNotFoundError`` → 404,
-    ``EigComputationError`` → 422, ``SetupFailedError`` → 422), recovery, and the
-    body shape. This route only appends the documented "reload to recover" hint to
-    ``SetupFailedError``'s detail.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 # ---- routes ---------------------------------------------------------------
 
 
@@ -371,9 +345,8 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case loaded OR the session has no converged PFlow result. "
-                "Run /pflow first; ``EIG._pre_check`` only warns and would "
-                "otherwise crash with a non-actionable TypeError."
+                "No case loaded, or the power flow of the case, which is solved first, does "
+                "not converge."
             ),
         },
         422: {
@@ -392,42 +365,33 @@ async def run_eig(
 ) -> EigResultResponse:
     """Synchronously run ``ss.EIG.run()`` and return the result.
 
-    Side-effect note: ANDES mutates ``dae.t`` to 0 and sets
-    ``TDS.initialized=True`` as part of EIG's pre-check. The response's
-    ``tds_initialized`` field surfaces this so the UI can render an
-    info banner ("Running EIG initialised the dynamic state...").
+    The analysis starts from the power flow of the case, which is solved for it with the
+    settings in ``pflow``, and leaves nothing that a later run would start from.
     """
-    mgr = _manager(request)
-    try:
-        async with _run_as_job(
-            mgr, session_id, "eig", request_summary=body.model_dump()
-        ) as job_id:
-            args: dict[str, Any] = {}
-            if body.load_model is not None:
-                args["load_model"] = body.load_model
-            payload = await mgr.invoke(session_id, "run_eig", args)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    args: dict[str, Any] = body.start()
+    if body.load_model is not None:
+        args["load_model"] = body.load_model
+    ran, job_id = await calculate_as_job(
+        request,
+        session_id,
+        "eig",
+        "run_eig",
+        args,
+        summary=body.model_dump(),
+        engine=body.engine,
+        leave_out_unsupported=body.leave_out_unsupported,
+    )
+    return eig_answer(payload_dict(ran, "run_eig"), ran.engine, job_id)
 
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-dict payload for run_eig: "
-                f"{type(payload).__name__}"
-            ),
-        )
-    eigenvalues = [
-        ComplexNumberModel(real=float(z["real"]), imag=float(z["imag"]))
-        for z in payload.get("eigenvalues") or []
-    ]
+
+def eig_answer(payload: dict[str, Any], engine: str, job_id: str | None = None) -> EigResultResponse:
+    """A worker's eigenvalue analysis on the wire, for this route and ``/analyses``."""
     return EigResultResponse(
-        eigenvalues=eigenvalues,
+        engine=engine,
+        eigenvalues=[
+            ComplexNumberModel(real=float(z["real"]), imag=float(z["imag"]))
+            for z in payload.get("eigenvalues") or []
+        ],
         damping_ratios=[float(d) for d in payload.get("damping_ratios") or []],
         frequencies_hz=[float(f) for f in payload.get("frequencies_hz") or []],
         mode_count=int(payload.get("mode_count", 0)),
@@ -462,9 +426,8 @@ async def run_eig(
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case loaded OR the session has no converged power flow. "
-                "Run /pflow first: the sweep solves each point's power flow "
-                "with that run's settings."
+                "No case loaded, or the power flow of the case, which is solved first, does "
+                "not converge. The power flow of each point has the settings of ``pflow``."
             ),
         },
         422: {
@@ -490,37 +453,17 @@ async def run_eig_sweep(
     case, so the time grows with the number of values; the session's own
     System is not touched.
     """
-    mgr = _manager(request)
-    try:
-        async with _run_as_job(
-            mgr, session_id, "eig", request_summary=body.model_dump()
-        ) as job_id:
-            payload = await mgr.invoke(
-                session_id,
-                "run_eig_sweep",
-                {
-                    "model": body.model,
-                    "idx": body.idx,
-                    "param": body.param,
-                    "values": list(body.values),
-                },
-            )
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    ran, job_id = await calculate_as_job(
+        request,
+        session_id,
+        "eig",
+        "run_eig_sweep",
+        body.model_dump(exclude={*CHOICE, "pflow"}) | body.start(),
+        summary=body.model_dump(),
+        engine=body.engine,
+    )
+    payload = payload_dict(ran, "run_eig_sweep")
 
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-dict payload for run_eig_sweep: "
-                f"{type(payload).__name__}"
-            ),
-        )
     points = [
         EigSweepPointModel(
             value=float(point["value"]),
@@ -534,6 +477,7 @@ async def run_eig_sweep(
         for point in payload.get("points") or []
     ]
     return EigSweepResponse(
+        engine=ran.engine,
         model=str(payload.get("model", body.model)),
         idx=str(payload.get("idx", body.idx)),
         param=str(payload.get("param", body.param)),
@@ -570,35 +514,21 @@ async def get_eig_participation(
     session_id: str,
     mode_idx: int,
     request: Request,
+    engine: RunEngineQuery = None,
 ) -> EigParticipationResponse:
     """Slice ``EIG.pfactors[mode_idx]`` and return the per-state row.
 
     Substrate-side slice: there is no per-mode lazy API in ANDES. The
     full ``pfactors`` matrix is held in memory after EIG.run.
     """
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(
-            session_id,
-            "eig_participation",
-            {"mode_idx": int(mode_idx)},
+        ran = await calculate(
+            request, session_id, "eig_participation", {"mode_idx": int(mode_idx)}, engine=engine
         )
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
+    payload = payload_dict(ran, "eig_participation")
 
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-dict payload for eig_participation: "
-                f"{type(payload).__name__}"
-            ),
-        )
     rows: list[ParticipationFactorModel] = []
     for entry in payload.get("participation") or []:
         rows.append(
@@ -608,6 +538,7 @@ async def get_eig_participation(
             )
         )
     return EigParticipationResponse(
+        engine=ran.engine,
         mode_idx=int(payload.get("mode_idx", mode_idx)),
         participation=rows,
     )
@@ -637,6 +568,7 @@ async def get_eig_participation(
 async def get_eig_state_matrix(
     session_id: str,
     request: Request,
+    engine: RunEngineQuery = None,
 ) -> Response:
     """Return ``EIG.As`` (and ``EIG.mu``) as a ``.mat`` blob.
 
@@ -644,16 +576,11 @@ async def get_eig_state_matrix(
     download because for non-trivial cases (NPCC 140 → 334×334) inline
     JSON would balloon the response unnecessarily.
     """
-    mgr = _manager(request)
     try:
-        payload: Any = await mgr.invoke(session_id, "eig_state_matrix", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "eig_state_matrix", engine=engine)
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
+    payload = ran.payload
 
     if not isinstance(payload, (bytes, bytearray)):
         raise HTTPException(
@@ -663,7 +590,7 @@ async def get_eig_state_matrix(
                 f"{type(payload).__name__}"
             ),
         )
-    filename = f"andes-eig-{session_id[:8]}.mat"
+    filename = f"{ran.engine}-eig-{session_id[:8]}.mat"
     return Response(
         content=bytes(payload),
         media_type="application/octet-stream",

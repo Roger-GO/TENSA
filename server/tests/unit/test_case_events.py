@@ -1,116 +1,98 @@
-"""Unit tests for the timed events a case defines, read off a System.
+"""Unit tests for the timed events a case defines.
 
-``events_in_case`` lists the ``Fault``, ``Toggle`` and ``Alter`` devices of a System
-just loaded from a case file, so a client can say what a run will do besides what it
-scheduled itself. A device that cannot act must not be listed, and a listed one must
-be plain JSON-able data (ANDES hands back numpy scalars).
+The topology lists them, so a client can say what a run will do besides what it scheduled
+itself. One that never acts is not listed as acting, and a listed one is plain data.
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
-import numpy as np
 import pytest
 
-from tensa.core.case_events import CaseEvent, event_from_spec, events_in_case
+from tensa.core.case_edits import topology_of
+from tensa.core.case_events import CaseEvent, event_from_spec
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.engines.case_doc import BusRecord, CaseDocument, LineRecord, LoadRecord
+from tensa.engines.language.held import open_case
 
 pytestmark = pytest.mark.unit
 
 
-def _model(**columns: Any) -> Any:
-    """A stand-in ANDES model: each column is a param whose ``.v`` holds the values."""
-    return SimpleNamespace(**{name: SimpleNamespace(v=values) for name, values in columns.items()})
-
-
-def _system(**models: Any) -> Any:
-    return SimpleNamespace(**models)
-
-
-def test_a_system_without_events_lists_none() -> None:
-    empty = _model(idx=[], u=[], name=[], model=[], dev=[], t=[])
-    assert events_in_case(_system(Toggle=empty, Fault=_model(idx=[]), Alter=None)) == []
-    assert events_in_case(_system()) == []
-
-
-def test_a_toggle_names_the_device_it_flips_and_when() -> None:
-    toggle = _model(
-        idx=[1], u=np.array([1.0]), name=["Toggler_1"], model=["Line"], dev=["Line_8"], t=np.array([2.0])
+def _acting(*events: dict[str, Any]) -> list[CaseEvent]:
+    """The events of a case of two buses that act, in the order they do."""
+    document = CaseDocument(
+        name="two",
+        base_mva=100.0,
+        freq_hz=60.0,
+        buses=[
+            BusRecord(key=f"bus:{number}", number=number, vn_kv=230.0, type=type_)
+            for number, type_ in ((1, "ref"), (2, "pq"))
+        ],
+        lines=[LineRecord(key="branch:1-2-1", from_bus=1, to_bus=2, ckt="1", r_pu=0.0, x_pu=0.1)],
+        loads=[LoadRecord(key="load:2-1", bus=2, id="1", p_mw=50.0, q_mvar=0.0)],
+        events=[{"key": f"event:{at}", **event} for at, event in enumerate(events, 1)],
     )
-    assert events_in_case(_system(Toggle=toggle)) == [
-        CaseEvent(
-            source="case", kind="toggle", t=2.0, name="Toggler_1", model="Line", dev_idx="Line_8"
-        )
-    ]
+    held = open_case(document, {})
+    return topology_of(held).events
+
+
+def test_a_case_without_events_lists_none() -> None:
+    assert _acting() == []
+
+
+def test_a_trip_names_the_device_it_flips_and_when() -> None:
+    (event,) = _acting({"kind": "branch_trip", "target": "branch:1-2-1", "t": 2.0, "name": "trip"})
+    assert (event.source, event.kind, event.t, event.name) == ("case", "toggle", 2.0, "trip")
+    assert (event.model, event.dev_idx) == ("Line", "Line_1")
+
+
+def test_an_event_is_also_told_as_every_engine_reads_it() -> None:
+    trip = {"kind": "branch_trip", "target": "branch:1-2-1", "t": 2.0}
+    step = {"kind": "load_step", "target": "load:2-1", "t": 3.0, "p_mw": 60.0, "q_mvar": 5.0}
+    first, *both = _acting({**trip, "name": "trip"}, step)
+    assert first.disturbance == trip
+    # The powers of a load are two changes of it, and one step.
+    assert [(event.src, event.disturbance) for event in both] == [("Ppf", step), ("Qpf", step)]
 
 
 def test_a_fault_names_its_bus_and_when_it_starts_and_clears() -> None:
-    fault = _model(
-        idx=["F1"], u=[1], name=["Fault_1"], bus=[np.int64(7)], tf=[1.0], tc=[1.1], xf=[0.05], rf=[0]
-    )
-    (event,) = events_in_case(_system(Fault=fault))
+    fault = {"kind": "bus_fault", "bus": "bus:2", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0.0, "x_pu": 0.05}
+    (event,) = _acting(fault)
     assert event == CaseEvent(
-        source="case", kind="fault", t=1.0, name="Fault_1", tc=1.1, model="Bus", dev_idx=7
+        source="case", kind="fault", t=1.0, tc=1.1, model="Bus", dev_idx=2, disturbance=fault
     )
-    # A numpy idx is a plain int, so the event serialises.
-    assert type(event.dev_idx) is int
 
 
 def test_a_fault_with_no_clearing_time_is_never_cleared() -> None:
-    # ANDES gives a TimerParam -1 when the case leaves it out.
-    fault = _model(idx=[1], u=[1], name=["F"], bus=[3], tf=[1.0], tc=[-1.0])
-    (event,) = events_in_case(_system(Fault=fault))
+    (event,) = _acting({"kind": "bus_fault", "bus": "bus:2", "t_on": 1.0, "r_pu": 0.0, "x_pu": 0.05})
     assert event.tc is None
 
 
 def test_an_alter_carries_what_it_changes() -> None:
-    alter = _model(
-        idx=[1],
-        u=[1],
-        name=["Alter_1"],
-        model=["PQ"],
-        dev=["PQ_1"],
-        src=["Ppf"],
-        t=[3.0],
-        method=["*"],
-        amount=[1.2],
+    (event,) = _acting(
+        {"kind": "set", "target": "load:2-1", "param": "Ppf", "t": 3.0, "method": "*", "value": 1.2}
     )
-    assert events_in_case(_system(Alter=alter)) == [
-        CaseEvent(
-            source="case",
-            kind="alter",
-            t=3.0,
-            name="Alter_1",
-            model="PQ",
-            dev_idx="PQ_1",
-            src="Ppf",
-            method="*",
-            amount=1.2,
-        )
-    ]
+    assert (event.kind, event.t, event.model, event.dev_idx) == ("alter", 3.0, "PQ", "PQ_1")
+    assert (event.src, event.method, event.amount) == ("Ppf", "*", 1.2)
 
 
-def test_a_device_that_cannot_act_is_left_out() -> None:
-    toggle = _model(
-        idx=[1, 2, 3, 4],
-        u=[1, 0, 1, 1],  # the second is switched off
-        name=["on", "off", "never", "nan"],
-        model=["Line"] * 4,
-        dev=["L1", "L2", "L3", "L4"],
-        t=[2.0, 2.0, -1.0, float("nan")],  # the third has no time (-1), the fourth a bad one
+def test_an_event_that_cannot_act_is_left_out() -> None:
+    trip = {"kind": "branch_trip", "target": "branch:1-2-1"}
+    events = _acting(
+        {**trip, "t": 2.0, "name": "on"},
+        {**trip, "t": 2.0, "name": "off", "in_service": False},
+        {**trip, "t": -1.0, "name": "never"},
     )
-    assert [e.name for e in events_in_case(_system(Toggle=toggle))] == ["on"]
+    assert [event.name for event in events] == ["on"]
 
 
-def test_events_come_out_in_time_order_across_models() -> None:
-    toggle = _model(idx=[1], u=[1], name=["T"], model=["Line"], dev=["L1"], t=[2.0])
-    fault = _model(idx=[1], u=[1], name=["F"], bus=[1], tf=[0.5], tc=[0.6])
-    alter = _model(
-        idx=[1], u=[1], name=["A"], model=["PQ"], dev=["P"], src=["Ppf"], t=[1.0], method=["="], amount=[0]
+def test_events_come_out_in_time_order_across_kinds() -> None:
+    events = _acting(
+        {"kind": "branch_trip", "target": "branch:1-2-1", "t": 2.0},
+        {"kind": "bus_fault", "bus": "bus:1", "t_on": 0.5, "t_clear": 0.6, "r_pu": 0.0, "x_pu": 0.05},
+        {"kind": "set", "target": "load:2-1", "param": "Ppf", "t": 1.0, "method": "=", "value": 0.0},
     )
-    events = events_in_case(_system(Toggle=toggle, Fault=fault, Alter=alter))
     assert [(e.kind, e.t) for e in events] == [("fault", 0.5), ("alter", 1.0), ("toggle", 2.0)]
 
 

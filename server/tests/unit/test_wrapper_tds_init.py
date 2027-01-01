@@ -8,6 +8,7 @@ the other wrapper unit tests.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -83,16 +84,13 @@ class _System:
         self.exit_code = 0
         self.is_setup = True
         self.no_check_init: list[int] = []
-        self.j_updates = 0
-
-    def j_update(self, models: Any = None) -> None:
-        self.j_updates += 1
 
 
 def _wrapper_with(ss: Any) -> Wrapper:
     wrapper = Wrapper(workspace=None, session_id="s", owner_pid=None)
     wrapper._ss = ss  # noqa: SLF001
-    wrapper._is_setup = True  # noqa: SLF001
+    # The stand-in has no network to solve.
+    wrapper._solved = lambda refusal, pflow=None: ss  # type: ignore[method-assign]  # noqa: SLF001
     return wrapper
 
 
@@ -141,16 +139,6 @@ def test_config_is_put_back_even_when_init_raises() -> None:
     with pytest.raises(SetupFailedError, match="TDS.init raised: boom"):
         wrapper.init_tds(test_init=True)
     assert ss.TDS.config.test_init == 0
-
-
-@pytest.mark.unit
-def test_already_initialised_is_refused_and_init_not_called_again() -> None:
-    ss = _System(_Dae([0.0], ["v Bus 1"], 0), _Exist({"GENROU": object()}, {}))
-    ss.TDS.initialized = True
-    wrapper = _wrapper_with(ss)
-    with pytest.raises(SetupFailedError, match="already initialised"):
-        wrapper.init_tds()
-    assert ss.TDS.calls == 0
 
 
 @pytest.mark.unit
@@ -267,42 +255,6 @@ def test_a_test_init_that_is_not_a_bool_is_refused_before_anything_is_touched(
 
 
 @pytest.mark.unit
-def test_the_power_flow_runs_first_and_one_that_fails_stops_the_call() -> None:
-    ss = _System(_Dae([0.0], ["v Bus 1"], 0), _Exist({"GENROU": object()}, {}))
-    runs: list[int] = []
-
-    class _Unsolved:
-        converged = False
-
-        def run(self) -> None:
-            runs.append(1)
-
-    ss.PFlow = _Unsolved()  # type: ignore[assignment]
-    with pytest.raises(SetupFailedError, match="power flow did not converge"):
-        _wrapper_with(ss).init_tds()
-    assert runs == [1]
-    assert ss.TDS.calls == 0
-
-    class _Solves:
-        converged = False
-
-        def run(self) -> None:
-            self.converged = True
-
-    ss.PFlow = _Solves()  # type: ignore[assignment]
-    assert _wrapper_with(ss).init_tds().initialized is True
-    assert ss.TDS.calls == 1
-
-
-@pytest.mark.unit
-def test_the_jacobians_are_evaluated_when_the_test_does_not_do_it() -> None:
-    for test_init, expected in ((True, 0), (False, 1)):
-        ss = _System(_Dae([0.0], ["v Bus 1"], 0), _Exist({"GENROU": object()}, {}))
-        _wrapper_with(ss).init_tds(test_init=test_init)
-        assert ss.j_updates == expected
-
-
-@pytest.mark.unit
 def test_a_nan_residual_is_counted_and_kept_out_of_the_largest() -> None:
     ss = _System(
         _Dae([0.25, float("nan")], ["omega GENROU 1", "v Bus 1"], 1),
@@ -332,16 +284,9 @@ def test_equations_andes_does_not_check_are_left_out() -> None:
 
 @pytest.mark.unit
 def test_a_passing_case_reports_empty_lists_and_test_ok_true() -> None:
-    pytest.importorskip("andes")
-    import andes
-
-    ss = andes.load(
-        andes.get_case("kundur/kundur_full.xlsx"),
-        setup=False,
-        no_output=True,
-    )
+    andes = pytest.importorskip("andes")
     wrapper = Wrapper(workspace=None, session_id="s", owner_pid=None)
-    wrapper._ss = ss  # noqa: SLF001
+    wrapper.load_case(Path(andes.get_case("kundur/kundur_full.xlsx")))
     result = wrapper.init_tds()
     assert result.initialized is True
     assert result.test_ok is True
@@ -351,5 +296,6 @@ def test_a_passing_case_reports_empty_lists_and_test_ok_true() -> None:
     assert result.residuals == []
     assert result.diagnostics_truncated is False
     # No step was taken.
+    ss = wrapper._require_loaded()  # noqa: SLF001
     assert float(ss.dae.t) == 0.0
     assert int(ss.dae.kcount) == 0

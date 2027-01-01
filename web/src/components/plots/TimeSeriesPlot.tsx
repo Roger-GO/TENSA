@@ -9,6 +9,7 @@ import {
   chartKeyOf,
   chartTitle,
   findClosestFrameIdx,
+  seriesLabel,
 } from '@/store/plot';
 import type { DeltaCursors, ParsedSeries, VarGroup } from '@/store/plot';
 import type { RunRecord } from '@/store/runs';
@@ -377,7 +378,7 @@ function buildGroupChart(
         : scaleColumn(col.subarray(0, len), factor),
     );
     series.push({
-      label: name,
+      label: seriesLabel(parsed),
       scale,
       stroke: colorFor(name, theme),
       width: 1.5,
@@ -482,7 +483,7 @@ function buildMultiRunGroupChart(
       // Series label encodes the run's label + var name so the legend
       // distinguishes the same var across runs.
       const seriesProps: uPlot.Series = {
-        label: `${runLabel(run)} · ${name}`,
+        label: `${runLabel(run)} · ${seriesLabel(parsed)}`,
         scale,
         stroke,
         width: 1.5,
@@ -802,7 +803,7 @@ export function TimeSeriesPlot({
   // The one run the single-run parts follow (the CSV and COMTRADE exports, the
   // scrub cursor): the active run while there is one, see ``primaryRunOf``.
   const primaryRun = primaryRunOf(overlayRuns, effectiveRunId);
-  // Runs kept after Reset run, a case change or a reload of the page, which
+  // Runs kept after Clear run from view, a case change or a reload of the page, which
   // nothing plots until one is started or pinned: the empty plot says how many
   // there are and has a button that opens the run history.
   const retainedRunCount = useRunsStore((s) => Object.keys(s.runs).length);
@@ -1058,7 +1059,8 @@ export function TimeSeriesPlot({
         ) : (
           <EmptyPlotMessage message="Run a TDS to see results">
             <span className="text-xs">
-              How long the run goes, its step and what it records are set in the TDS tab.
+              How long the run goes, its step and what it records are set in the Analysis tab, under
+              Time domain.
             </span>
             <Button
               type="button"
@@ -1103,6 +1105,12 @@ export function TimeSeriesPlot({
         <div className="flex flex-wrap items-center gap-2">
           <Toolbar>{toolbar}</Toolbar>
           <CursorControls runId={effectiveRunId} />
+          {/* With several runs each has a chip. One alone says what it is, its engine too. */}
+          {!isMultiRun && primaryRun !== null && primaryRun !== undefined ? (
+            <span data-testid="time-series-plot-run" className="text-muted-foreground text-xs">
+              {runLabel(primaryRun)}
+            </span>
+          ) : null}
           {isMultiRun || externalTraces.length > 0 ? (
             <div
               data-testid="time-series-plot-legend"

@@ -9,9 +9,11 @@
  *
  * Pure: nothing read but the arguments.
  */
-import type { ParamValue, TopologyEntry, TopologyParamMeta, TopologySummary } from '@/api/types';
+import type { ParamValue, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { namedAfterIdx } from './elementHelp';
-import { staticGenerators } from './genLink';
+import { askedOf, firstWay, GIVEN_AS, inOwnWords, usualValue } from './formFields';
+import { isStaticGenerator } from '@/lib/modelGroups';
+import { devicesOfModel, devicesReferredTo } from '@/lib/topology';
 
 /**
  * Compute the next-available idx for a given model, used to prefill the
@@ -26,7 +28,7 @@ export function nextAvailableIdx(
   reserved: readonly string[] = [],
 ): string {
   if (!topology) return '1';
-  const bucket = bucketForModel(topology, model);
+  const bucket = devicesOfModel(topology, model);
   const existing = [...bucket.map((e) => String(e.idx)), ...reserved];
   if (existing.length === 0) {
     return defaultPrefixFor(model) + '1';
@@ -52,18 +54,6 @@ export function nextAvailableIdx(
   return defaultPrefixFor(model) + (existing.length + 1);
 }
 
-function bucketForModel(topology: TopologySummary, model: string): TopologyEntry[] {
-  if (model === 'Bus') return topology.buses;
-  if (model === 'Line') return [...(topology.lines ?? []), ...(topology.transformers ?? [])];
-  if (['PV', 'Slack', 'GENROU', 'GENCLS'].includes(model))
-    return (topology.generators ?? []).filter((g) => g.kind === model);
-  if (['PQ', 'ZIP'].includes(model)) return (topology.loads ?? []).filter((l) => l.kind === model);
-  if (model === 'Shunt') return topology.shunts ?? [];
-  // Everything else the form adds is a controller: an exciter, a governor, a
-  // battery. They are listed together, each under its own model.
-  return (topology.controllers ?? []).filter((c) => c.kind === model);
-}
-
 function defaultPrefixFor(model: string): string {
   if (model === 'Bus') return '';
   if (model === 'Line') return 'L';
@@ -75,7 +65,7 @@ function defaultPrefixFor(model: string): string {
 /** The idx values the case already has for `model`: a new element cannot take one of them. */
 export function existingIdxSetFor(topology: TopologySummary | null, model: string): Set<string> {
   if (!topology) return new Set();
-  return new Set(bucketForModel(topology, model).map((e) => String(e.idx)));
+  return new Set(devicesOfModel(topology, model).map((e) => String(e.idx)));
 }
 
 export function emptyValueFor(meta: TopologyParamMeta): ParamValue {
@@ -84,9 +74,45 @@ export function emptyValueFor(meta: TopologyParamMeta): ParamValue {
   return '';
 }
 
+/**
+ * What a field opens with: nothing, or for one in TENSA's words the value that is
+ * taken when it is left alone (a set-point of 1 pu, in service).
+ */
+function openingValueOf(meta: TopologyParamMeta): ParamValue {
+  return (meta.param === undefined ? null : usualValue(meta)) ?? emptyValueFor(meta);
+}
+
+/**
+ * Whether the name goes with the idx until one is typed. In the form of an element of the
+ * network it does not: the name is the first thing asked, and an empty one says that it is.
+ */
+export function namesItself(model: string, metas: readonly TopologyParamMeta[]): boolean {
+  return namedAfterIdx(model) && !inOwnWords(metas);
+}
+
+/** The three kinds of a param that names a device, and the group each names one of. */
+const GROUP_OF_KIND: Readonly<Record<string, string>> = {
+  bus_idx: 'ACNode',
+  gen_idx: 'StaticGen',
+  syn_idx: 'SynGen',
+};
+
+/**
+ * The ANDES group or model whose devices the field picks one of, or `null`
+ * for a box to type in. A param that names a device of another group
+ * (`avr`, `ree`, `node1`) is a text with a `refers_to`; the `dev` of a time
+ * series, which can be of any model, stays a box.
+ */
+export function pickTarget(meta: TopologyParamMeta): string | null {
+  const byKind = GROUP_OF_KIND[meta.kind];
+  if (byKind !== undefined) return byKind;
+  const target = meta.refers_to ?? null;
+  return target === null || target.startsWith('<') ? null : target;
+}
+
 /** Whether the field is a list to pick from, not a box to type in. */
 export function isPick(meta: TopologyParamMeta): boolean {
-  return meta.kind === 'bus_idx' || meta.kind === 'gen_idx' || meta.kind === 'syn_idx';
+  return pickTarget(meta) !== null;
 }
 
 /** What an empty required field says under itself. */
@@ -110,9 +136,11 @@ export function seedElementValues(
   const init: Record<string, ParamValue> = {};
   for (const m of metas) {
     init[m.name] =
-      m.name === 'idx' ? nextAvailableIdx(model, topology, reservedIdxs) : emptyValueFor(m);
+      m.name === 'idx' ? nextAvailableIdx(model, topology, reservedIdxs) : openingValueOf(m);
   }
-  if (namedAfterIdx(model) && 'idx' in init && 'name' in init) init.name = init.idx;
+  const way = firstWay(metas);
+  if (way !== null) init[GIVEN_AS] = way;
+  if (namesItself(model, metas) && 'idx' in init && 'name' in init) init.name = init.idx;
   if (defaults) {
     for (const [k, v] of Object.entries(defaults)) init[k] = v;
   }
@@ -133,9 +161,9 @@ export function withHeldValues(
   for (const [name, value] of Object.entries(held)) {
     if (name in seeded) out[name] = value;
   }
-  if (namedAfterIdx(model) && 'idx' in held && !('name' in held) && 'name' in out) {
-    out.name = out.idx!;
-  }
+  // The name was after the idx it opened with, and is after the one that was kept.
+  const follows = 'name' in seeded && seeded.name !== '' && seeded.name === seeded.idx;
+  if (follows && namedAfterIdx(model) && 'idx' in held && !('name' in held)) out.name = out.idx!;
   return out;
 }
 
@@ -178,35 +206,99 @@ export function withBusRating(
   return out;
 }
 
-/**
- * What the lists of a form offer, by the kind of field: the buses, the
- * static generators and the synchronous machines of the case, as the idx
- * values `BusIdxSelect`, `GenIdxSelect` and `SynIdxSelect` list.
- */
-export interface PickTargets {
-  bus_idx: ReadonlySet<string>;
-  gen_idx: ReadonlySet<string>;
-  syn_idx: ReadonlySet<string>;
+/** Whether a form with the fields `metas` is of a device that takes over a static generator. */
+export function takesGenerator(metas: readonly TopologyParamMeta[]): boolean {
+  return (
+    metas.some((m) => m.name === 'bus' && m.kind === 'bus_idx') &&
+    metas.some((m) => m.name === 'gen' && pickTarget(m) === 'StaticGen')
+  );
 }
 
+/** Whether it has a rating `Sn` of its own besides, which starts from that generator's. */
+export function ratedForGenerator(metas: readonly TopologyParamMeta[]): boolean {
+  return takesGenerator(metas) && metas.some((m) => m.name === 'Sn' && m.kind === 'number');
+}
+
+/** The rating (MVA) the case gives the static generator `gen`, or `null` when it gives none. */
+export function generatorRating(topology: TopologySummary | null, gen: string): number | null {
+  if (gen === '') return null;
+  const entry = (topology?.generators ?? []).find(
+    (g) => isStaticGenerator(g) && String(g.idx) === gen,
+  );
+  const mva = Number(entry?.fields?.mbase_mva ?? NaN);
+  return Number.isFinite(mva) && mva > 0 ? mva : null;
+}
+
+/** `values` with the rating of the generator a device takes over, as `withBusRating` its voltage. */
+export function withGeneratorRating(
+  metas: readonly TopologyParamMeta[],
+  values: Readonly<Record<string, ParamValue>>,
+  held: Readonly<Record<string, ParamValue>>,
+  topology: TopologySummary | null,
+): Record<string, ParamValue> {
+  const out: Record<string, ParamValue> = { ...values };
+  if (!ratedForGenerator(metas) || 'Sn' in held) return out;
+  const rating = generatorRating(topology, String(values.gen ?? ''));
+  if (rating !== null) out.Sn = rating;
+  return out;
+}
+
+/** The idx values the lists of a form offer, by the group or model they are of (`pickTarget`). */
+export type PickTargets = (target: string) => ReadonlySet<string>;
+
 export function pickTargets(topology: TopologySummary | null): PickTargets {
-  return {
-    bus_idx: new Set((topology?.buses ?? []).map((b) => String(b.idx))),
-    gen_idx: new Set(staticGenerators(topology).map((g) => g.idx)),
-    syn_idx: new Set(
-      (topology?.generators ?? [])
-        .filter((g) => g.kind === 'GENROU' || g.kind === 'GENCLS')
-        .map((g) => String(g.idx)),
-    ),
+  const offered = new Map<string, ReadonlySet<string>>();
+  return (target) => {
+    let idxs = offered.get(target);
+    if (idxs === undefined) {
+      idxs = new Set(devicesReferredTo(topology, target).map((entry) => String(entry.idx)));
+      offered.set(target, idxs);
+    }
+    return idxs;
   };
 }
 
-/** What a pick that the case no longer has says under its field. */
-const GONE_TEXT: Record<keyof PickTargets, (value: string) => string> = {
-  bus_idx: (value) => `Bus ${value} is not in the system. Pick one from the list.`,
-  gen_idx: (value) => `Generator ${value} is not in the system. Pick one from the list.`,
-  syn_idx: (value) => `Machine ${value} is not in the system. Pick one from the list.`,
+/** What a device of a group or a model is called in a sentence. */
+const TARGET_NOUN: Readonly<Record<string, string>> = {
+  ACNode: 'bus',
+  Bus: 'bus',
+  ACLine: 'line',
+  StaticGen: 'generator',
+  SynGen: 'machine',
+  StaticLoad: 'load',
+  Exciter: 'exciter',
+  RenGen: 'converter (REGCA1 and its like)',
+  RenExciter: 'electrical control (REECA1 and its like)',
+  RenGovernor: 'drive train (WTDTA1)',
+  RenAerodynamics: 'aerodynamics (WTARA1)',
+  RenPitch: 'pitch control (WTPTA1)',
+  DG: 'distributed resource (ESD1, PVD1)',
+  PLL: 'phase-locked loop',
+  Node: 'DC node',
+  BusFreq: 'frequency measurement (BusFreq)',
+  BusROCOF: 'ROCOF measurement (BusROCOF)',
+  COI: 'center of inertia (COI)',
 };
+
+export function targetNoun(target: string): string {
+  return TARGET_NOUN[target] ?? `${target} device`;
+}
+
+const TERMINALS: ReadonlySet<string> = new Set(['bus', 'bus1', 'bus2', 'from_bus', 'to_bus']);
+
+/**
+ * Whether a param is a bus the device is connected to. A device can name others:
+ * the bus whose voltage a PV regulates (`busr`), the one a stabilizer measures.
+ */
+export function isTerminalBus(meta: TopologyParamMeta): boolean {
+  return meta.kind === 'bus_idx' && TERMINALS.has(meta.name);
+}
+
+/** What a pick that the case no longer has says under its field. */
+function goneText(target: string, value: string): string {
+  const noun = targetNoun(target).replace(/ \(.*/, '');
+  return `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${value} is not in the system. Pick one from the list.`;
+}
 
 export interface ValueCheck {
   /** What is wrong with a field, by its name; empty when the values can be sent. */
@@ -230,7 +322,7 @@ export function checkElementValues(
 ): ValueCheck {
   const errors: Record<string, string> = {};
   const params: Record<string, ParamValue> = {};
-  for (const m of metas) {
+  for (const m of askedOf(metas, values)) {
     const v = values[m.name];
     if (m.required) {
       if (m.kind === 'bool') {
@@ -244,19 +336,18 @@ export function checkElementValues(
     // before the server roundtrip rejects it (Issue 6).
     if (m.name === 'idx' && typeof v === 'string' && v !== '') {
       if (existingIdxs.has(v)) {
-        errors[m.name] = `idx "${v}" is already taken`;
+        errors[m.name] =
+          m.param === undefined ? `idx "${v}" is already taken` : `The ID ${v} is already taken`;
         continue;
       }
     }
     // Skip empty optional fields entirely so the substrate falls
     // back to ANDES's own defaults instead of receiving "" / NaN.
     if (!m.required && (v === '' || v === undefined)) continue;
-    if (targets !== undefined && isPick(m)) {
-      const kind = m.kind as keyof PickTargets;
-      if (!targets[kind].has(String(v))) {
-        errors[m.name] = GONE_TEXT[kind](String(v));
-        continue;
-      }
+    const target = targets === undefined ? null : pickTarget(m);
+    if (targets !== undefined && target !== null && !targets(target).has(String(v))) {
+      errors[m.name] = goneText(target, String(v));
+      continue;
     }
     if (m.kind === 'number') {
       const n = Number(v);

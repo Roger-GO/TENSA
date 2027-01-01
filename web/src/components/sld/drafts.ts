@@ -34,7 +34,14 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { ParamValue, TopologyParamMeta, TopologySchema, TopologySummary } from '@/api/types';
 import { elementDefaults } from '@/components/elements/elementHelp';
-import { ELEMENT_KINDS, type ElementKind } from '@/components/elements/elementKinds';
+import { elementKindOf, type ElementKind } from '@/components/elements/elementKinds';
+import {
+  fieldsOf,
+  heldInOwnWords,
+  inOwnWords,
+  isMain,
+  saidAs,
+} from '@/components/elements/formFields';
 import {
   checkElementValues,
   existingIdxSetFor,
@@ -42,9 +49,11 @@ import {
   pickTargets,
   seedElementValues,
   withBusRating,
+  withGeneratorRating,
   withHeldValues,
 } from '@/components/elements/elementValues';
 import { subKindForControllerClass } from '@/lib/controllers';
+import { groupOfKind } from '@/lib/modelGroups';
 import type { RouteOverride, SelectedElement } from '@/store/case';
 import { DRAFT_NODE_SIZE, type DraftElement, type KeptRoute } from '@/store/drafts';
 
@@ -81,25 +90,24 @@ export function draftBranchEdgeId(draftId: string): string {
 /** The kinds a draft is drawn as a branch for, once it names both its buses. */
 const BRANCH_KINDS: ReadonlySet<string> = new Set(['Line', 'Transformer2W']);
 
-/** The models whose element is a node of its own on the diagram, with the type of that node. */
-const NODE_TYPE_OF_MODEL: Readonly<Record<string, 'generator' | 'load' | 'shunt'>> = {
-  PV: 'generator',
-  Slack: 'generator',
-  PQ: 'load',
-  Shunt: 'shunt',
+/** The groups whose elements are nodes of their own on the diagram, with the type of that node. */
+const NODE_TYPE_OF_GROUP: Readonly<Record<string, 'generator' | 'load' | 'shunt'>> = {
+  StaticGen: 'generator',
+  StaticLoad: 'load',
+  StaticShunt: 'shunt',
 };
 
-/** The entry of `ELEMENT_KINDS` a draft is of, or `null` for a kind the app no longer offers. */
-export function draftKind(draft: Pick<DraftElement, 'kind'>): ElementKind | null {
-  return ELEMENT_KINDS.find((k) => k.value === draft.kind) ?? null;
+/** The entry of the kind a draft is of (`elementKindOf`). */
+export function draftKind(draft: Pick<DraftElement, 'kind'>): ElementKind {
+  return elementKindOf(draft.kind);
 }
 
 export interface DraftStatus {
   /** Whether nothing is missing or refused: the draft can be added as it is. */
   ready: boolean;
-  /** The required fields that are empty, by name, in the order the form shows them. */
+  /** The required fields that are empty, as `saidAs` calls them, in the order the form shows them. */
   missing: string[];
-  /** The fields that hold a value the form refuses, by name. */
+  /** The fields that hold a value the form refuses, called the same way. */
   refused: string[];
   /** The values the form of the draft shows: what it was given, over what a form opens with. */
   values: Record<string, ParamValue>;
@@ -113,8 +121,8 @@ export function draftFields(
   schema: TopologySchema | null | undefined,
 ): readonly TopologyParamMeta[] | null {
   const kind = draftKind(draft);
-  const metas = kind === null ? undefined : schema?.models[kind.submitModel];
-  return metas === undefined || metas.length === 0 ? null : metas;
+  const metas = fieldsOf(schema, kind.value, kind.submitModel);
+  return metas.length === 0 ? null : metas;
 }
 
 /** What a form of `kind` opens with besides the next free idx: the kind's own values, or the model's for this case. */
@@ -138,7 +146,7 @@ export function draftReservedIdxs(
   drafts: readonly DraftElement[],
   topology: TopologySummary | null,
 ): Map<string, string[]> {
-  const modelOf = (draft: DraftElement) => draftKind(draft)?.submitModel;
+  const modelOf = (draft: DraftElement) => draftKind(draft).submitModel;
   const typed = (draft: DraftElement): string | null => {
     const idx = draft.values.idx;
     return idx === undefined || String(idx) === '' ? null : String(idx);
@@ -148,7 +156,6 @@ export function draftReservedIdxs(
   const reserved = new Map<string, string[]>();
   for (const draft of drafts) {
     const model = modelOf(draft);
-    if (model === undefined) continue;
     const before = proposed.get(model) ?? [];
     const kept = [
       ...drafts
@@ -180,17 +187,19 @@ export function draftStatus(
 ): DraftStatus | null {
   const kind = draftKind(draft);
   const metas = draftFields(draft, schema);
-  if (kind === null || metas === null) return null;
+  if (metas === null) return null;
   const model = kind.submitModel;
   const defaults = draftDefaults(kind, topology?.base_mva ?? null);
-  const values = withBusRating(
+  const held = heldInOwnWords(metas, draft.values, topology?.base_mva ?? null);
+  const opened = withHeldValues(
+    model,
+    seedElementValues(model, metas, topology, defaults, reservedIdxs),
+    held,
+  );
+  const values = withGeneratorRating(
     metas,
-    withHeldValues(
-      model,
-      seedElementValues(model, metas, topology, defaults, reservedIdxs),
-      draft.values,
-    ),
-    draft.values,
+    withBusRating(metas, opened, held, topology),
+    held,
     topology,
   );
   const { errors, params } = checkElementValues(
@@ -200,29 +209,30 @@ export function draftStatus(
     pickTargets(topology),
   );
   const isEmpty = (name: string) => values[name] === '' || values[name] === undefined;
-  // In the order the form shows them: the required fields, then the others.
-  const wrong = [...metas.filter((m) => m.required), ...metas.filter((m) => !m.required)]
-    .map((m) => m.name)
-    .filter((name) => name in errors);
+  // In the order the form shows them: the ones it opens with, then the others.
+  const main = (m: TopologyParamMeta) => isMain(m, inOwnWords(metas));
+  const wrong = [...metas.filter(main), ...metas.filter((m) => !main(m))].filter(
+    (m) => m.name in errors,
+  );
   return {
     ready: wrong.length === 0,
-    missing: wrong.filter(isEmpty),
-    refused: wrong.filter((name) => !isEmpty(name)),
+    missing: wrong.filter((m) => isEmpty(m.name)).map(saidAs),
+    refused: wrong.filter((m) => !isEmpty(m.name)).map(saidAs),
     values,
     // What the form opens with goes with the add where a field was left empty.
     params: defaults ? { ...defaults, ...params } : params,
   };
 }
 
-/** "bus", "bus and Vn", "bus, Vn and p0". */
+/** "bus", "bus and active power", "bus, Vn and M". */
 function listOf(names: readonly string[]): string {
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /**
- * What a draft still lacks, in a few words: `Missing bus and Vn`, `Check
- * idx`, or `Ready to add`. For the list of drafts and the name of its node.
+ * What a draft still lacks, in a few words: `Missing bus and active power`,
+ * `Check ID`, or `Ready to add`. For the list of drafts and the name of its node.
  */
 export function draftSummary(status: DraftStatus | null): string {
   if (status === null) return 'Checking';
@@ -238,9 +248,11 @@ export function draftSummary(status: DraftStatus | null): string {
 /** A draft as the list of drafts shows it (`SldDraftsIndicator`). */
 export interface DraftRow {
   id: string;
-  /** The kind the draft is of: a `value` of `ELEMENT_KINDS`. */
+  /** The kind the draft is of: a `value` of `elementKindOf`. */
   kind: string;
-  /** What the draft is called, `PV generator 3`. */
+  /** The group of its model, which its symbol goes by (`ElementKindGlyph`). */
+  modelGroup: string | null;
+  /** What the draft is called, `Generator 3`. */
   name: string;
   /** Whether it can be added to the system as it is. */
   ready: boolean;
@@ -260,6 +272,7 @@ export function draftRows(
     return {
       id: draft.id,
       kind: draft.kind,
+      modelGroup: draftModelGroup(draft, schema),
       name: draftName(draft, status),
       ready: status?.ready === true,
       summary: draftSummary(status),
@@ -267,9 +280,9 @@ export function draftRows(
   });
 }
 
-/** What a draft is called: its kind and the idx it has now, `PV generator 3`. */
+/** What a draft is called: its kind and the idx it has now, `Generator 3`. */
 export function draftName(draft: DraftElement, status: DraftStatus | null): string {
-  const label = draftKind(draft)?.label ?? draft.kind;
+  const label = draftKind(draft).label;
   const idx = status?.values.idx;
   return idx === undefined || idx === '' ? label : `${label} ${String(idx)}`;
 }
@@ -282,6 +295,14 @@ export function draftCaption(draft: DraftElement, status: DraftStatus | null): s
   const text = String(idx);
   // An idx that already says what it is (`GENROU_2`) stands alone.
   return text.toLowerCase().startsWith(model.toLowerCase()) ? text : `${model} ${text}`;
+}
+
+/** The group of the model a draft is of, or `null` while nothing names it. */
+export function draftModelGroup(
+  draft: Pick<DraftElement, 'kind'>,
+  schema: TopologySchema | null | undefined,
+): string | null {
+  return groupOfKind(draftKind(draft).submitModel, schema);
 }
 
 /** What a draft is connected to on the diagram, from the values it holds. */
@@ -303,7 +324,7 @@ export function draftWiring(
     return idx !== null && buses.has(idx) ? idx : null;
   };
   if (BRANCH_KINDS.has(draft.kind)) {
-    const [from, to] = [named('bus1'), named('bus2')];
+    const [from, to] = [named('from_bus') ?? named('bus1'), named('to_bus') ?? named('bus2')];
     return { bus: null, ends: from !== null && to !== null && from !== to ? { from, to } : null };
   }
   return { bus: named('bus'), ends: null };
@@ -314,10 +335,12 @@ export interface DraftNodeData extends Record<string, unknown> {
   draft: true;
   /** The id of the draft, which is the id of the node as well. */
   idx: string;
-  /** What the draft is called, `PV generator 3`. */
+  /** What the draft is called, `Generator 3`. */
   name: string;
-  /** The kind it is a draft of: a `value` of `ELEMENT_KINDS`. */
+  /** The kind it is a draft of: a `value` of `elementKindOf`. */
   kind: string;
+  /** The group of its model, which its symbol goes by. */
+  modelGroup: string | null;
   /** The short name under the symbol. */
   caption: string;
   ready: boolean;
@@ -413,6 +436,7 @@ export function draftGraph(
       idx: draft.id,
       name,
       kind: draft.kind,
+      modelGroup: draftModelGroup(draft, schema),
       caption: draftCaption(draft, status),
       ready: status?.ready === true,
       summary,
@@ -451,39 +475,51 @@ export function draftIdOf(item: { data?: unknown } | null | undefined): string |
 
 /**
  * The id of the node the element a draft was added as is drawn on, for a
- * model that has a node of its own: a bus, a static generator, a load, a
- * shunt. `null` for the others (a line is an edge, a machine joins the
+ * model that has a node of its own by its `group`: a bus, a static generator,
+ * a load, a shunt. `null` for the others (a line is an edge, a machine joins the
  * symbol of its generator, a controller is named on that symbol).
  */
-export function addedNodeId(model: string, idx: string): string | null {
-  if (model === 'Bus') return idx;
-  const type = NODE_TYPE_OF_MODEL[model];
+export function addedNodeId(group: string | null, idx: string): string | null {
+  if (group === 'ACNode') return idx;
+  const type = group === null ? undefined : NODE_TYPE_OF_GROUP[group];
   return type === undefined ? null : `${type}-${idx}`;
 }
 
 /**
  * The element a draft was added as, as the Inspector selects one: by the
- * model it was sent as and the values it was sent with. A line with a tap
- * or a phase shift is listed with the transformers.
+ * model it was sent as, the group of that model and the values it was sent with. A line that is
+ * marked as a transformer, or has a tap or a phase shift, is listed with the transformers. One
+ * that joins two voltages is as well, which the case store settles from the next topology.
  */
 export function addedElement(
   model: string,
+  group: string | null,
   params: Readonly<Record<string, ParamValue>>,
 ): SelectedElement | null {
   const idx = params.idx === undefined ? '' : String(params.idx);
   if (idx === '') return null;
-  if (model === 'Bus') return { kind: 'bus', idx };
-  if (model === 'Line') {
+  if (group === 'ACNode') return { kind: 'bus', idx };
+  if (group === 'ACLine') {
     const off = (name: string, nominal: number): boolean => {
       const value = params[name];
       return value !== undefined && Math.abs(Number(value) - nominal) > 1e-9;
     };
-    return { kind: off('tap', 1) || off('phi', 0) ? 'transformer' : 'line', idx };
+    return {
+      kind: off('trans', 0) || off('tap', 1) || off('phi', 0) ? 'transformer' : 'line',
+      idx,
+    };
   }
-  if (model === 'PV' || model === 'Slack' || model === 'GENROU' || model === 'GENCLS') {
+  if (group === 'StaticGen' || group === 'SynGen') {
     return { kind: 'generator', idx, modelClass: model };
   }
-  if (model === 'PQ' || model === 'ZIP') return { kind: 'load', idx, modelClass: model };
-  if (model === 'Shunt') return { kind: 'shunt', idx };
-  return { kind: 'controller', subKind: subKindForControllerClass(model), modelClass: model, idx };
+  if (group === 'StaticLoad' || group === 'DynLoad') {
+    return { kind: 'load', idx, modelClass: model };
+  }
+  if (group === 'StaticShunt') return { kind: 'shunt', idx, modelClass: model };
+  return {
+    kind: 'controller',
+    subKind: subKindForControllerClass(model, group),
+    modelClass: model,
+    idx,
+  };
 }

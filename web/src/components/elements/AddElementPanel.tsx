@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useAddElement, useCurrentTopology, useTopologySchema } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
@@ -6,10 +6,21 @@ import { useCaseStore } from '@/store/case';
 import { ProblemDetailsError } from '@/api/client';
 import type { ParamValue } from '@/api/types';
 import { cn } from '@/lib/cn';
+import { useMeasurementsNote } from '@/lib/measurementsNote';
+import { isUndrawnGroup, UNDRAWN_TEXT } from '@/lib/topology';
+import { selectAdded } from '@/components/sld/selectAdded';
+import { groupOfKind } from '@/lib/modelGroups';
 import { ElementForm } from './ElementForm';
 import { CancelConfirmDialog } from './CancelConfirmDialog';
 import { elementDefaults } from './elementHelp';
-import { ELEMENT_KINDS, groupElementKinds } from './elementKinds';
+import {
+  allElementKinds,
+  ELEMENT_KINDS,
+  elementKindOf,
+  groupElementKinds,
+  type ElementKind,
+} from './elementKinds';
+import { KindSearch } from './KindSearch';
 
 /**
  * AddElementPanel — compact slide-over from the right edge of the dock
@@ -30,15 +41,11 @@ import { ELEMENT_KINDS, groupElementKinds } from './elementKinds';
  *           under a line that names what was added and says the panel stays
  *           open. The form is back before the re-fetch is, and holds no
  *           generator chosen from the case as it was (`ElementForm`)
- *     422 → inline error, panel stays open
- *     409 → close + caller surfaces reset banner
+ *     a refusal → inline error, panel stays open
  *
  * Opened from a bus of the diagram ("Add element here"), the panel says which
  * bus and every form with a bus field opens on it (`addPanelBus`).
  */
-
-/** The Kind picker's groups: the same list, in the same order, as the Components palette. */
-const KIND_SECTIONS = groupElementKinds(ELEMENT_KINDS);
 
 /**
  * A caller may name a family, not a model: "Battery" is what the Add a battery
@@ -60,7 +67,7 @@ function pickerKindFor(kind: string | null): string | null {
   return kind === null ? null : (DEFAULT_KIND_OF_FAMILY[kind] ?? kind);
 }
 
-/** "PV generator 6 on bus 4": what an add made, for the line that confirms it. */
+/** "Generator 6 on bus 4": what an add made, for the line that confirms it. */
 function describeAdded(label: string, params: Readonly<Record<string, ParamValue>>): string {
   const text = (value: ParamValue | undefined) =>
     value === undefined || value === '' ? null : String(value);
@@ -69,11 +76,21 @@ function describeAdded(label: string, params: Readonly<Record<string, ParamValue
   return `${label}${idx === null ? '' : ` ${idx}`}${bus === null ? '' : ` on bus ${bus}`}`;
 }
 
+/** The entry of the Group list for the kinds listed first. */
+const COMMON = '';
+
+/** Whether the picker lists the requested kind without being asked for every model. */
+function isCommonKind(requested: string): boolean {
+  const kind = pickerKindFor(requested);
+  return ELEMENT_KINDS.some((k) => k.value === kind);
+}
+
 export interface AddElementPanelProps {
   className?: string;
 }
 
 export function AddElementPanel({ className }: AddElementPanelProps) {
+  const measurementsNote = useMeasurementsNote();
   const open = useCaseStore((s) => s.addPanelOpen);
   const requestedKind = useCaseStore((s) => s.addPanelKind);
   const dirty = useCaseStore((s) => s.addPanelDirty);
@@ -100,6 +117,17 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
 
+  // The picker lists the common kinds. Once every model is asked for, or the
+  // panel was opened on one of the others (a row of the palette), a group is
+  // chosen and it lists the kinds of that: all of them in one list are some
+  // 150. A search lists what it finds by itself (`KindSearch`).
+  const [showAll, setShowAll] = useState(false);
+  const [chosenGroup, setChosenGroup] = useState<string | null>(null);
+  const everyKind = useMemo(() => allElementKinds(schema.data), [schema.data]);
+  const everyGroup = useMemo(() => groupElementKinds(everyKind, true), [everyKind]);
+  const common = requestedKind === null || isCommonKind(requestedKind);
+  const allShown = showAll || !common;
+
   // The confirmation is about this visit to the panel: the next time it opens,
   // the element it names was added a while ago.
   if (!open && lastAdded !== null) setLastAdded(null);
@@ -117,17 +145,31 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
     setServerError(null);
   };
 
-  const kindEntry = ELEMENT_KINDS.find((k) => k.value === kind);
-  const submitModel = kindEntry?.submitModel ?? kind ?? '';
+  const kindEntry = kind === null ? undefined : elementKindOf(kind);
+  // With no group chosen, the one of a kind the common list does not have.
+  const group =
+    chosenGroup ??
+    (common
+      ? COMMON
+      : (everyGroup.find((s) => s.kinds.some((k) => k.value === kind))?.group ?? COMMON));
+  const kindsOf = (name: string): readonly ElementKind[] =>
+    name === COMMON ? ELEMENT_KINDS : (everyGroup.find((s) => s.group === name)?.kinds ?? []);
+  const listed = kindsOf(allShown ? group : COMMON);
+  const sections =
+    allShown && group !== COMMON ? [{ group, kinds: listed }] : groupElementKinds(listed);
+  // The kind of the form below, when the list as it is narrowed leaves it out.
+  const kept = kindEntry !== undefined && !listed.some((k) => k.value === kind) ? kindEntry : null;
+  const submitModel = kindEntry?.submitModel ?? '';
+  const undrawn = isUndrawnGroup(schema.data?.kinds?.[submitModel]?.group);
   const formModel = submitModel; // ElementForm renders fields from this model's schema.
-  // What the kind itself sets (a transformer's tap), then what the model opens
+  // What the kind itself sets (a transformer's tap and its flag), then what the model opens
   // with for this case (a battery's rating is the system base).
   const defaultParams = kindEntry?.defaultParams ?? elementDefaults(submitModel, { baseMva });
 
   const handleSubmit = (params: Record<string, ParamValue>) => {
     if (!sessionId || !submitModel) return;
     setServerError(null);
-    // Merge in default params (e.g., Transformer (2W) auto-sets tap=1.05).
+    // What the kind sets goes with the values of the form (a transformer is marked as one).
     // The user can override by editing the field on the form.
     const finalParams = defaultParams ? { ...defaultParams, ...params } : params;
     addMutation.mutate(
@@ -142,18 +184,14 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
           setDirty(false);
           setLastAdded(describeAdded(kindEntry?.label ?? submitModel, finalParams));
           setAddedCount((c) => c + 1);
+          // Properties shows it once the panel is closed, as after a draft is added.
+          selectAdded(submitModel, groupOfKind(submitModel, schema.data), finalParams);
           // The submit button is at the foot of a long form and the line that
           // confirms the add at its head: bring the head back into view.
           if (panelRef.current) panelRef.current.scrollTop = 0;
         },
         onError: (err) => {
           if (err instanceof ProblemDetailsError) {
-            // 409 means the session was committed mid-flight — close
-            // the panel so the inspector's reset banner takes over.
-            if (err.status === 409) {
-              closeAddPanel();
-              return;
-            }
             setServerError(err.detail ?? err.title ?? 'Add rejected');
           } else {
             setServerError(err.message ?? 'Add failed');
@@ -202,8 +240,56 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
             ✕
           </Button>
         </header>
+        {measurementsNote !== null ? (
+          <p data-testid="add-element-measurements-note" className="text-warning text-xs">
+            {measurementsNote}
+          </p>
+        ) : null}
 
         <div className="flex flex-col gap-1">
+          {allShown && everyKind.length > ELEMENT_KINDS.length ? (
+            <div className="mb-1 flex flex-col gap-1">
+              <label
+                htmlFor="add-element-group"
+                className="text-muted-foreground text-xs font-medium"
+              >
+                Group
+              </label>
+              <select
+                id="add-element-group"
+                data-testid="add-element-group"
+                value={group}
+                onChange={(e) => {
+                  setChosenGroup(e.target.value);
+                  // A kind of another group goes with its group, and so does its form.
+                  if (kind !== null && !kindsOf(e.target.value).some((k) => k.value === kind)) {
+                    setShowAll(true);
+                    setKind(null);
+                    setServerError(null);
+                  }
+                }}
+                className="bg-background border-border h-8 rounded border px-2 text-sm"
+              >
+                <option value={COMMON}>Common kinds ({ELEMENT_KINDS.length})</option>
+                {everyGroup.map((section) => (
+                  <option key={section.group} value={section.group}>
+                    {section.group} ({section.kinds.length})
+                  </option>
+                ))}
+              </select>
+              <KindSearch
+                kinds={everyKind}
+                onPick={(found) => {
+                  setKind(found.value);
+                  setServerError(null);
+                  // The Kind list goes to the group of what was found.
+                  setChosenGroup(
+                    ELEMENT_KINDS.some((k) => k.value === found.value) ? COMMON : found.group,
+                  );
+                }}
+              />
+            </div>
+          ) : null}
           <label htmlFor="add-element-kind" className="text-muted-foreground text-xs font-medium">
             Kind
           </label>
@@ -221,8 +307,9 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
             <option value="" disabled>
               Pick a kind…
             </option>
-            {KIND_SECTIONS.map(({ group, kinds }) => (
-              <optgroup key={group} label={group}>
+            {kept === null ? null : <option value={kept.value}>{kept.label}</option>}
+            {sections.map(({ group: name, kinds }) => (
+              <optgroup key={name} label={name}>
                 {kinds.map((k) => (
                   <option key={k.value} value={k.value}>
                     {k.label}
@@ -231,6 +318,33 @@ export function AddElementPanel({ className }: AddElementPanelProps) {
               </optgroup>
             ))}
           </select>
+          {common && everyKind.length > ELEMENT_KINDS.length ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAll((shown) => !shown);
+                setChosenGroup(null);
+              }}
+              aria-expanded={showAll}
+              data-testid="add-element-all-kinds"
+              className={cn(
+                'text-muted-foreground hover:text-foreground self-start text-[11px] underline underline-offset-2',
+                'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+              )}
+            >
+              {showAll
+                ? 'List only the common kinds'
+                : `List all ${everyKind.length} kinds, by group`}
+            </button>
+          ) : null}
+          {undrawn ? (
+            <p
+              data-testid="add-element-undrawn"
+              className="text-muted-foreground text-[11px] leading-snug"
+            >
+              {UNDRAWN_TEXT}
+            </p>
+          ) : null}
         </div>
 
         {seedBus !== null && seedBusName !== null ? (

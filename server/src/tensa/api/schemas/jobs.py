@@ -37,7 +37,7 @@ class JobRecordSchema(BaseModel):
         description=(
             "Discriminator for the routine kind (``pflow``, ``tds-stream``, "
             "``eig``, ``cpf``, ``cpf-qv``, ``se``, ``sweep``, ``snapshot-*``, "
-            "``bundle-*``, ``element-*``, ``clone-*``, etc.). The full enum "
+            "``bundle-*``, ``element-*``, etc.). The full enum "
             "lives in ``tensa.core.jobs.JobKind``."
         ),
     )
@@ -73,7 +73,7 @@ class JobRecordSchema(BaseModel):
         ...,
         description=(
             "True if the job exposes a cooperative-abort path (TDS streaming, "
-            "sweep, clone reload-replay). Synchronous routines like PF/EIG/CPF/"
+            "a sweep). Synchronous routines like PF/EIG/CPF/"
             "SE are not cancellable; the UI must NOT render a cancel button "
             "for ``can_cancel: false`` records."
         ),
@@ -82,7 +82,7 @@ class JobRecordSchema(BaseModel):
         None,
         description=(
             "Fractional progress in ``[0.0, 1.0]`` when the job emits "
-            "per-step progress (sweep iterations, clone reload-replay "
+            "per-step progress (sweep iterations "
             "phases). ``None`` means indeterminate."
         ),
     )
@@ -100,8 +100,7 @@ class JobRecordSchema(BaseModel):
         None,
         description=(
             "Opaque reference to the job's result, populated on ``done``. "
-            "For TDS this is the ``run_id``; for sweep, the ``sweep_id``; "
-            "for clone edits, the new param value reference."
+            "For TDS this is the ``run_id``; for sweep, the ``sweep_id``."
         ),
     )
     problem: ProblemDetails | None = Field(

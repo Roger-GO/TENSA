@@ -1,15 +1,16 @@
 /**
  * Topology lookup helpers shared by the inspector surfaces.
  *
- * `bucketFor` + `findTopologyEntry` were byte-identical across
- * `ElementFormFields`, `ElementInspector`, and (inline) `RightInspector`;
- * consolidating them here keeps the controller-disambiguation rule in one
+ * `bucketFor` + `findTopologyEntry` are shared by `ElementFormFields` and
+ * `RightInspector`, which keeps the controller-disambiguation rule in one
  * place. ANDES idx is model-local, so two controllers can share an idx —
  * controller selections therefore match on `(modelClass, idx)`, while static
  * elements match on `idx` alone within their bucket (review(phase5)).
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
-import type { SelectedElement } from '@/store/case';
+import { subKindForControllerClass } from '@/lib/controllers';
+import { groupOf, isMachine } from '@/lib/modelGroups';
+import type { SelectedElement, StaticElementKind } from '@/store/case';
 
 /** The topology bucket backing a given selected-element kind, or null. */
 export function bucketFor(
@@ -30,10 +31,75 @@ export function bucketFor(
     case 'shunt':
       return topology.shunts ?? [];
     case 'controller':
-      return topology.controllers ?? [];
+      return [...(topology.controllers ?? []), ...(topology.others ?? [])];
     default:
       return null;
   }
+}
+
+/**
+ * What selects an element the server names by its model and idx (what depends
+ * on an element that is to be deleted). The list of the topology that holds it
+ * says what it is; for one the topology does not hold, its group does, and
+ * `null` is one of neither.
+ */
+export function selectionOf(
+  entry: Pick<TopologyEntry, 'kind' | 'idx' | 'group'>,
+  topology: TopologySummary | null,
+): SelectedElement | null {
+  const idx = String(entry.idx);
+  const isIt = (other: TopologyEntry): boolean =>
+    other.kind === entry.kind && String(other.idx) === idx;
+  const held = topology === null ? undefined : entriesOf(topology).find(isIt);
+  if (topology !== null && held !== undefined) {
+    const kind = STATIC_BUCKETS.find((one) => bucketFor(topology, one)?.includes(held) === true);
+    if (kind !== undefined) return { kind, idx, modelClass: entry.kind };
+    return {
+      kind: 'controller',
+      subKind: subKindForControllerClass(held.kind, held.group),
+      modelClass: held.kind,
+      idx,
+    };
+  }
+  const kind = STATIC_KIND_OF_GROUP[groupOf(entry) ?? ''];
+  return kind === undefined ? null : { kind, idx, modelClass: entry.kind };
+}
+
+/** The kinds of element with a list of their own in a topology. */
+const STATIC_BUCKETS: readonly StaticElementKind[] = [
+  'bus',
+  'line',
+  'transformer',
+  'generator',
+  'load',
+  'shunt',
+];
+
+const STATIC_KIND_OF_GROUP: Readonly<Record<string, StaticElementKind>> = {
+  ACNode: 'bus',
+  ACLine: 'line',
+  StaticGen: 'generator',
+  SynGen: 'generator',
+  StaticLoad: 'load',
+  DynLoad: 'load',
+  StaticShunt: 'shunt',
+};
+
+/**
+ * The selection as the topology lists it. A transformer is a branch the case marks as one,
+ * so an edit of its tap, or an undo, can move it from one list to the other with its idx kept,
+ * and a branch that was just added is listed by the server's rule and not by the page's.
+ */
+export function settledSelection(
+  selected: SelectedElement | null,
+  topology: TopologySummary | null,
+): SelectedElement | null {
+  if (selected === null || topology === null) return selected;
+  if (selected.kind !== 'line' && selected.kind !== 'transformer') return selected;
+  const other = selected.kind === 'line' ? 'transformer' : 'line';
+  const isIt = (entry: TopologyEntry): boolean => String(entry.idx) === selected.idx;
+  if (bucketFor(topology, selected.kind)?.some(isIt) === true) return selected;
+  return bucketFor(topology, other)?.some(isIt) === true ? { ...selected, kind: other } : selected;
 }
 
 /** Resolve the selected element to its `TopologyEntry`, or null if absent. */
@@ -44,7 +110,8 @@ export function findTopologyEntry(
   const bucket = bucketFor(topology, selected.kind);
   if (!bucket) return null;
   if (selected.kind === 'controller') {
-    // Disambiguate by (modelClass, idx): a numeric idx can be shared across
+    // The devices the diagram does not draw (a motor, a DC node) are selected
+    // the same way. Disambiguate by (modelClass, idx): a numeric idx can be shared across
     // controller models, so matching on idx alone could alias to the wrong
     // device (e.g. an exciter vs a governor both at idx 1).
     return (
@@ -77,7 +144,7 @@ export function loadBusIdx(load: TopologyEntry, loads: readonly TopologyEntry[])
 }
 
 /** Every element a topology lists, whatever its bucket. */
-function entriesOf(topology: TopologySummary): TopologyEntry[] {
+export function entriesOf(topology: TopologySummary): TopologyEntry[] {
   return [
     ...topology.buses,
     ...topology.lines,
@@ -86,7 +153,47 @@ function entriesOf(topology: TopologySummary): TopologyEntry[] {
     ...topology.loads,
     ...(topology.shunts ?? []),
     ...(topology.controllers ?? []),
+    ...(topology.others ?? []),
   ];
+}
+
+/** The devices of one model, in the order the case lists them. */
+export function devicesOfModel(topology: TopologySummary | null, model: string): TopologyEntry[] {
+  return topology === null ? [] : entriesOf(topology).filter((entry) => entry.kind === model);
+}
+
+/** The groups of the devices the diagram has no symbol for (`others` of a topology). */
+const UNDRAWN_GROUPS: ReadonlySet<string> = new Set([
+  'ACShort',
+  'Calculation',
+  'Collection',
+  'DCLink',
+  'DCTopology',
+  'FreqMeasurement',
+  'Interface',
+  'Motor',
+  'PLL',
+  'StaticACDC',
+]);
+
+export function isUndrawnGroup(group: string | null | undefined): boolean {
+  return group !== null && group !== undefined && UNDRAWN_GROUPS.has(group);
+}
+
+/** Where a device the diagram does not draw is found. */
+export const UNDRAWN_TEXT =
+  'The diagram does not draw it: it is in the Other models table of the System bar.';
+
+/**
+ * The devices a param that `refers_to` a group or a model can name:
+ * every exciter for `Exciter`, every DC node for `Node`.
+ */
+export function devicesReferredTo(
+  topology: TopologySummary | null,
+  target: string,
+): TopologyEntry[] {
+  if (topology === null) return [];
+  return entriesOf(topology).filter((entry) => entry.kind === target || groupOf(entry) === target);
 }
 
 /**
@@ -104,9 +211,6 @@ export function elementsGone(
     .map((entry) => ({ model: entry.kind, idx: entry.idx }));
 }
 
-/** ANDES SynGen (rotor) model classes: the dynamic half of a machine. */
-export const DYNAMIC_GENERATOR_KINDS: ReadonlySet<string> = new Set(['GENROU', 'GENCLS']);
-
 /**
  * Key of a generator's row in the PF result's `generator_outputs`. The power
  * flow solves the static generators (PV, Slack) only, so a dynamic machine
@@ -115,7 +219,7 @@ export const DYNAMIC_GENERATOR_KINDS: ReadonlySet<string> = new Set(['GENROU', '
  * machine that names none.
  */
 export function generatorRowKey(entry: TopologyEntry): string {
-  if (DYNAMIC_GENERATOR_KINDS.has(entry.kind)) {
+  if (isMachine(entry)) {
     const gen = entry.params?.gen;
     if (gen !== undefined && typeof gen !== 'boolean') return String(gen);
   }

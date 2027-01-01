@@ -4,7 +4,7 @@
  * history, ``store/pflowHistory.ts``) carries the names its idx stood for.
  */
 import type { TopologyEntry, TopologySummary } from '@/api/types';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { isMachine } from '@/lib/modelGroups';
 
 /** The name each idx of a result stood for when it was solved. */
 export interface ElementNames {
@@ -30,7 +30,7 @@ export function elementNamesOf(topology: TopologySummary | null | undefined): El
   return {
     buses: namesOf(topology.buses),
     lines: { ...namesOf(topology.lines), ...namesOf(topology.transformers) },
-    generators: namesOf(topology.generators.filter((g) => !DYNAMIC_GENERATOR_KINDS.has(g.kind))),
+    generators: namesOf(topology.generators.filter((g) => !isMachine(g))),
     loads: namesOf(topology.loads),
   };
 }

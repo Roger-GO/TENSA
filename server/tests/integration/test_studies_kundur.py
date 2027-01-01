@@ -108,7 +108,12 @@ def test_kundur_tds_study_on_both_engines(client: TestClient) -> None:
             assert row["swing_ref"] > 5e-3, row
             assert row["max_diff"] <= 2e-5, row
         if row["quantity"] == "voltage":
-            assert row["max_diff_t"] == pytest.approx(1.0, abs=1e-6), row
+            # The step something is switched in is left out, where each engine has the value of
+            # another side of it. What remains is largest just after the fault comes and goes: this
+            # run gives 7.3e-4 pu at most, RMS 4.9e-5, on swings of 0.14 to 0.95 pu.
+            assert row["swing_ref"] > 0.1, row
+            assert row["max_diff"] <= 1.5e-3, row
+            assert row["rms_diff"] <= 1e-4, row
 
 
 def test_kundur_pflow_study(client: TestClient) -> None:

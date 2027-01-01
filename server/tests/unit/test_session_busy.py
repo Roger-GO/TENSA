@@ -244,6 +244,76 @@ def test_invoke_second_concurrent_call_raises_session_busy() -> None:
     asyncio.run(_run())
 
 
+@pytest.mark.parametrize("read", ["topology", "case_document"])
+def test_a_request_waits_for_the_read_before_it(read: str) -> None:
+    """The page reads the case after every change; what is asked meanwhile is not refused."""
+
+    async def _run() -> None:
+        mgr = SessionManager()
+        entered, release = threading.Event(), threading.Event()
+        sess = _make_session("s1", data=_BlockingData(entered, release))
+        mgr._sessions["s1"] = sess
+        first = asyncio.create_task(mgr.invoke("s1", read))
+        await asyncio.get_running_loop().run_in_executor(None, entered.wait, 5.0)
+        second = asyncio.create_task(mgr.invoke("s1", "load_case"))
+        await asyncio.sleep(0.3)
+        assert not second.done()
+        release.set()
+        assert await first == await second == {"ok": True}
+        assert sess.answering is None
+
+    asyncio.run(_run())
+
+
+def test_a_read_that_does_not_end_is_not_waited_for_without_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tensa.core.session import registry
+
+    monkeypatch.setattr(registry, "READ_WAIT_SECONDS", 0.2)
+
+    async def _run() -> None:
+        mgr = SessionManager()
+        entered, release = threading.Event(), threading.Event()
+        mgr._sessions["s1"] = _make_session("s1", data=_BlockingData(entered, release))
+        first = asyncio.create_task(mgr.invoke("s1", "topology"))
+        await asyncio.get_running_loop().run_in_executor(None, entered.wait, 5.0)
+        with pytest.raises(SessionBusyError):
+            await mgr.invoke("s1", "load_case")
+        release.set()
+        await first
+
+    asyncio.run(_run())
+
+
+def test_a_stream_that_starts_during_a_read_leaves_the_server_free() -> None:
+    from tensa.core.session.registry import _held
+
+    async def _run() -> None:
+        sess = _make_session("s1")
+        taken, release = threading.Event(), threading.Event()
+
+        def read() -> None:
+            with sess.lock:
+                taken.set()
+                release.wait(5.0)
+
+        reading = asyncio.get_running_loop().run_in_executor(None, read)
+        while not taken.is_set():
+            await asyncio.sleep(0.01)
+
+        async def start() -> None:
+            async with _held(sess):
+                pass
+
+        starting = asyncio.create_task(start())
+        await asyncio.sleep(0.1)  # which returns only while the loop is free
+        assert not starting.done()
+        release.set()
+        await asyncio.wait_for(starting, 5.0)
+        await reading
+
+    asyncio.run(_run())
+
+
 def test_invoke_busy_error_reports_inflight_job_from_registry() -> None:
     """Proves invoke wires the live session registry through
     ``_current_inflight_job``: with a running job pre-registered, the 409's

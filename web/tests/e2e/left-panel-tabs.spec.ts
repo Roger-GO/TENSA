@@ -11,9 +11,9 @@
  *   Project
  *
  *   open IEEE 14 -> Components -> click GENROU -> the Add element form is on
- *   GENROU -> drag PQ load onto the diagram -> a draft of it stands there, with
+ *   GENROU -> drag Load onto the diagram -> a draft of it stands there, with
  *   its form in the Inspector and no Add element form -> run a power flow -> the
- *   palette says the run has locked the system, and its rows are disabled
+ *   palette takes a component as before it
  *
  *   no case open -> the hint of the case card opens the Components tab, which
  *   takes the keyboard focus and says a click starts a blank system -> click
@@ -35,6 +35,7 @@
  */
 import { test, expect, reloadWithCase, type Page } from './fixtures';
 import { openCase } from './sldDrawing';
+import { openAnalysis } from './workbench';
 
 /** Key under which the UI remembers that the first-run coach was dismissed. */
 const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
@@ -42,8 +43,8 @@ const CASE_FILE = 'ieee14_full.xlsx';
 /** A case whose file sets a disturbance, so the Disturbances section has a line to show. */
 const CASE_WITH_EVENT = 'kundur_full.xlsx';
 
-/** How many kinds the palette lists: `ELEMENT_KINDS` in `elementKinds.ts`. */
-const KINDS = 17;
+/** How many kinds the palette opens with: `ELEMENT_KINDS` in `elementKinds.ts`. */
+const KINDS = 19;
 
 // A laptop-width window: the sidebar is at its usual fifth of it, 256 px.
 test.use({ viewport: { width: 1280, height: 720 } });
@@ -98,9 +99,10 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   await expect(page.getByTestId(`saved-cases-row-${CASE_FILE}`)).toBeHidden();
   await expect(paletteRows(page)).toHaveCount(KINDS);
   await expect(page.getByRole('region', { name: 'Generators' }).getByRole('button')).toHaveText([
-    /PV generator/,
-    /Slack generator/,
+    /Generator/,
+    /Grid or reference generator/,
     /GENROU/,
+    /GENSAL/,
     /GENCLS/,
   ]);
   await expect(page.getByRole('button', { name: 'Add Bus' })).toContainText(
@@ -115,8 +117,13 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   // ---- Search ----------------------------------------------------------------
   const search = page.getByRole('textbox', { name: 'Search components' });
   await search.pressSequentially('exciter');
-  await expect(paletteRows(page)).toHaveCount(4);
-  await expect(page.getByTestId('component-library-count')).toHaveText(`4 of ${KINDS} components`);
+  // The search looks through every model the server lists, not the common ones alone.
+  await expect(page.getByRole('button', { name: 'Add IEEET1' })).toBeVisible();
+  const found = await paletteRows(page).count();
+  expect(found).toBeGreaterThan(4);
+  await expect(page.getByTestId('component-library-count')).toHaveText(
+    new RegExp(`^${found} of \\d+ components$`),
+  );
   await expect(page.getByRole('button', { name: 'Add SEXS exciter (simple)' })).toBeVisible();
 
   await search.fill('');
@@ -130,7 +137,8 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   await expect(search).toBeFocused();
 
   // ---- The keyboard: the rows are one stop for Tab, the arrows walk them -----
-  await page.keyboard.press('Tab');
+  // Past the two buttons that choose between the common components and all of them.
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Add Bus' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('button', { name: 'Add Line' })).toBeFocused();
@@ -155,7 +163,7 @@ test('the sidebar opens on Project, the palette is searched, and the tab is reme
   await expect(page.getByTestId(`saved-cases-row-${CASE_FILE}`)).toBeVisible();
 });
 
-test('a row of the palette opens the form on its model by a click and places a draft by a drag, until a run locks the system', async ({
+test('a row of the palette opens the form on its model by a click and places a draft by a drag, after a run too', async ({
   page,
 }) => {
   await dismissCoach(page);
@@ -179,25 +187,25 @@ test('a row of the palette opens the form on its model by a click and places a d
   // ---- A drag onto the diagram ----------------------------------------------
   // Dropped in the upper left of the diagram, clear of the form's own place.
   await page
-    .getByRole('button', { name: 'Add PQ load' })
+    .getByRole('button', { name: 'Add Load' })
     .dragTo(page.getByTestId('sld-canvas-surface'), { targetPosition: { x: 120, y: 160 } });
   // It is on the diagram at once, as a draft, and its form is the Inspector's.
   await expect(page.getByTestId('draft-node-draft-1')).toBeVisible();
-  await expect(page.getByTestId('draft-inspector-header')).toContainText('PQ load');
+  await expect(page.getByTestId('draft-inspector-header')).toContainText('Load');
   await expect(panel).toBeHidden();
   await page.getByRole('button', { name: 'Delete draft' }).click();
   await expect(page.getByTestId('draft-node-draft-1')).toHaveCount(0);
 
-  // ---- A run locks the system, and the palette says so ----------------------
+  // ---- After a run the palette is as before it --------------------------------
+  await openAnalysis(page, 'pflow');
   await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('component-library-hint')).toContainText(
-    'A run has fixed the system.',
-    { timeout: 60_000 },
-  );
+  await expect(
+    page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
+  ).toBeVisible({ timeout: 60_000 });
   const bus = page.getByRole('button', { name: 'Add Bus' });
-  await expect(bus).toHaveAttribute('aria-disabled', 'true');
-  await bus.click({ force: true });
-  await expect(panel).toBeHidden();
+  await expect(bus).not.toHaveAttribute('aria-disabled', 'true');
+  await bus.click();
+  await expect(page.getByTestId('add-element-kind')).toHaveValue('Bus');
 });
 
 test('with no case open, the case card leads to the palette, and a row starts a blank system', async ({
@@ -232,20 +240,23 @@ test('with no case open, the case card leads to the palette, and a row starts a 
 test('a reload opens the case again, on whichever tab the sidebar is, with the edits made to it', async ({
   page,
 }) => {
+  // Six loads of the page, each with a session and a case of its own.
+  test.setTimeout(300_000);
   await dismissCoach(page);
   // The page asks before it is left while an edit is unsaved; the test lets it go.
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/');
   await openCase(page, CASE_WITH_EVENT);
   const sidebar = page.getByRole('complementary', { name: 'Case navigation' });
-  const disturbances = page.getByTestId('left-sidebar-section-disturbances');
+  const disturbances = page.getByTestId('scheduled-disturbances');
   const toast = (text: string | RegExp) =>
     page.locator('[data-sonner-toast]').filter({ hasText: text });
-  await expect(disturbances).toContainText('Toggle Line Line_8');
+  await openAnalysis(page, 'tds');
+  await expect(disturbances).toContainText('Trip of line Line_8');
 
   // An edit that no file holds: the limit of a bus, changed in its table.
   await page.getByTestId('bottom-drawer-tab-buses').click();
-  const limit = page.getByTestId('buses-grid-cell-1-vmax');
+  const limit = page.getByTestId('buses-grid-cell-1-v_max_pu');
   await limit.dblclick();
   const editor = page.getByTestId('buses-grid-editor');
   await expect(editor).toBeFocused();
@@ -254,7 +265,7 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
   await expect(limit).toHaveText('1.07');
   await expect(limit).not.toHaveAttribute('data-pending', 'true');
   // The edit is confirmed with where it is kept: through a reload, not in the file.
-  await expect(toast('Changed vmax of Bus 1')).toContainText(
+  await expect(toast('Changed upper voltage limit of Bus 1')).toContainText(
     `A reload of the page keeps it, but it is not in ${CASE_WITH_EVENT} until you save the system`,
   );
 
@@ -278,7 +289,8 @@ test('a reload opens the case again, on whichever tab the sidebar is, with the e
 
   await projectTab(page).click();
   await expect(sidebar).toContainText(/Loaded case\s*kundur_full\.xlsx/);
-  await expect(disturbances).toContainText('Toggle Line Line_8');
+  await openAnalysis(page, 'tds');
+  await expect(disturbances).toContainText('Trip of line Line_8');
   await expect(page.getByTestId(`saved-cases-recent-${CASE_WITH_EVENT}`)).toBeVisible();
 
   // ---- A second reload opens it again, with the same edit --------------------

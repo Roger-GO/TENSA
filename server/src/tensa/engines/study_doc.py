@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -11,9 +12,11 @@ from tensa.engines.ops import ENGINE_NAMES, ENGINE_OPS
 from tensa.engines.series_names import QUANTITY_BY_NAME
 
 __all__ = [
+    "DISTURBANCE_KINDS",
     "ROUTINE_OPS",
     "SUPPORTED_ROUTINES",
     "Disturbance",
+    "DisturbanceKind",
     "RecordSpec",
     "StudyDocError",
     "StudyDocument",
@@ -46,6 +49,51 @@ class StudyDocError(ValueError):
     """A study document cannot be read or run."""
 
 
+@dataclass(frozen=True)
+class DisturbanceKind:
+    """What a disturbance of one kind does, what it acts on and the fields it takes."""
+
+    text: str
+    #: The kinds of element it acts on; empty for any.
+    elements: tuple[Literal["bus", "line", "transformer", "generator", "load", "shunt"], ...]
+    required: tuple[str, ...]
+    optional: tuple[str, ...] = ()
+    examples: tuple[str, ...] = ()
+
+
+DISTURBANCE_KINDS: dict[str, DisturbanceKind] = {
+    "bus_fault": DisturbanceKind(
+        "A three-phase fault at a bus from t_on to t_clear, through r_pu + j x_pu.",
+        ("bus",), ("bus", "t_on", "t_clear", "r_pu", "x_pu"), examples=("bus:4",),
+    ),
+    "branch_trip": DisturbanceKind(
+        "A line or transformer opens at t.",
+        ("line", "transformer"), ("target", "t"), examples=("branch:4-5-1",),
+    ),
+    "branch_close": DisturbanceKind(
+        "A line or transformer closes at t.",
+        ("line", "transformer"), ("target", "t"), examples=("branch:4-5-1",),
+    ),
+    "gen_trip": DisturbanceKind(
+        "A generating unit is lost at t.",
+        ("generator",), ("target", "t"), examples=("gen:1-1",),
+    ),
+    "load_step": DisturbanceKind(
+        "From t on a load draws p_mw and q_mvar, in place of what it drew before.",
+        ("load",), ("target", "t", "p_mw", "q_mvar"), examples=("load:4-1",),
+    ),
+    "setpoint": DisturbanceKind(
+        "A reference of a generating unit (signal) changes at t, by value and method.",
+        ("generator",), ("target", "t", "signal", "value"), ("method",), examples=("gen:1-1",),
+    ),
+    "set": DisturbanceKind(
+        "A parameter of an element (param) changes at t, by value and method. What can be "
+        "changed during a run differs by engine, and an engine that cannot says what it can.",
+        (), ("target", "t", "param", "value"), ("method",), examples=("branch:4-5-1", "gen:1-1"),
+    ),
+}
+
+
 class Disturbance(BaseModel):
     """One disturbance of a study (section 6.4)."""
 
@@ -61,57 +109,49 @@ class Disturbance(BaseModel):
     t_clear: float | None = Field(default=None, ge=0.0, description="When a fault is cleared, in seconds.")
     r_pu: float | None = Field(default=None, ge=0.0, description="Fault resistance, per unit.")
     x_pu: float | None = Field(default=None, ge=0.0, description="Fault reactance, per unit.")
-    p_mw: float | None = Field(default=None, description="Active power of a load step, in MW.")
-    q_mvar: float | None = Field(default=None, description="Reactive power of a load step, in MVAr.")
+    p_mw: float | None = Field(default=None, description="The active power a load draws from t on, in MW.")
+    q_mvar: float | None = Field(default=None, description="The reactive power a load draws from t on, in MVAr.")
     signal: Literal["p_ref", "v_ref", "q_ref", "omega_ref"] | None = Field(
         default=None, description="The reference a setpoint changes."
     )
     param: str | None = Field(default=None, max_length=100, description="The parameter a ``set`` changes.")
-    value: float | None = Field(default=None, description="The value a setpoint or a ``set`` takes.")
+    value: float | None = Field(default=None, description="The value a setpoint or a ``set`` takes. "
+        "``p_ref`` and ``q_ref`` are per unit of the system base, ``v_ref`` of the bus voltage. An "
+        "engine's own reference may hold a steady error, so a step (``method`` ``+``) is what two "
+        "engines can be compared on.")
+    method: Literal["=", "+", "-", "*", "/"] | None = Field(
+        default=None, description="How a ``set`` or a ``setpoint`` applies its value; left out, the value replaces the old one."
+    )
 
     @model_validator(mode="after")
     def _check_fields(self) -> Disturbance:
+        kind = DISTURBANCE_KINDS[self.kind]
+        place = "bus" if self.kind == "bus_fault" else "target"
+        given = {
+            name for name in type(self).model_fields
+            if name != "kind" and getattr(self, name) is not None
+        }
+        absent = [name for name in kind.required if name not in given]
+        if place in absent:
+            example = " or ".join(kind.examples)
+            raise StudyDocError(f"disturbance {self.kind} needs a {place} key, as in {example}")
+        if absent:
+            raise StudyDocError(f"disturbance {self.kind} needs {', '.join(absent)}")
+        if not is_key(str(getattr(self, place))):
+            example = " or ".join(kind.examples)
+            raise StudyDocError(
+                f"disturbance {self.kind} needs a {place} key, as in {example}, "
+                f"got {getattr(self, place)!r}"
+            )
+        for name in type(self).model_fields:
+            if name in given and name not in (*kind.required, *kind.optional):
+                raise StudyDocError(f"disturbance {self.kind} takes no field '{name}'")
         if self.kind == "bus_fault":
-            if self.bus is None or not is_key(self.bus):
-                raise StudyDocError("a bus_fault needs a bus key")
-            if self.target is not None:
-                raise StudyDocError("disturbance bus_fault takes no field 'target'")
-            for name in ("t_on", "t_clear", "r_pu", "x_pu"):
-                if getattr(self, name) is None:
-                    raise StudyDocError(f"a bus_fault needs {name}")
             assert self.t_on is not None and self.t_clear is not None
             if self.t_clear <= self.t_on:
                 raise StudyDocError(
                     "a bus_fault clears after it starts: t_clear must be greater than t_on"
                 )
-            for name in ("t", "p_mw", "q_mvar", "signal", "param", "value"):
-                if getattr(self, name) is not None:
-                    raise StudyDocError(f"disturbance bus_fault takes no field '{name}'")
-            return self
-        if self.target is None or not is_key(self.target):
-            raise StudyDocError(f"disturbance {self.kind} needs a target key")
-        if self.bus is not None:
-            raise StudyDocError(f"disturbance {self.kind} takes no field 'bus'")
-        required: tuple[str, ...]
-        allowed: tuple[str, ...]
-        if self.kind in ("branch_trip", "branch_close", "gen_trip"):
-            required = ("t",)
-            allowed = ("t",)
-        elif self.kind == "load_step":
-            required = ("t", "p_mw", "q_mvar")
-            allowed = required
-        elif self.kind == "setpoint":
-            required = ("t", "signal", "value")
-            allowed = required
-        else:  # set
-            required = ("t", "param", "value")
-            allowed = required
-        for name in required:
-            if getattr(self, name) is None:
-                raise StudyDocError(f"disturbance {self.kind} needs {name}")
-        for name in ("t_on", "t_clear", "r_pu", "x_pu", "p_mw", "q_mvar", "signal", "param", "value"):
-            if name not in allowed and getattr(self, name) is not None:
-                raise StudyDocError(f"disturbance {self.kind} takes no field '{name}'")
         return self
 
 
@@ -151,7 +191,11 @@ class StudyDocument(BaseModel):
         default_factory=dict, description="The neutral options of section 6.2."
     )
     load_model: Literal["impedance", "power", "as-case"] | None = Field(
-        default=None, description="How loads behave in ``tds`` and ``eig``."
+        default=None,
+        description=(
+            "How loads behave in ``tds`` and ``eig``. Null, or ``as-case``: by the shares the case "
+            "gives each, and as a constant impedance where it gives none."
+        ),
     )
     disturbances: list[Disturbance] = Field(
         default_factory=list, description="What happens in a ``tds`` study."

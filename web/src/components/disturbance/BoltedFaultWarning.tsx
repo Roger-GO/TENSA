@@ -1,43 +1,24 @@
 import { cn } from '@/lib/cn';
 
 /**
- * BoltedFaultWarning — surfaced under the ``xf`` field in ``FaultSpecForm``
- * when ``xf < 0.01`` (essentially a "bolted fault"). ANDES's fixed-step
- * Trapezoidal integrator empirically diverges on near-bolted faults under
- * stiffer scenarios (gen-bus faults on IEEE 39 / kundur_full / inverter
- * cases — see ``docs/spikes/2026-05-09-xf-default-empirical.md``).
- *
- * The component is purely advisory — it does NOT block submit. The user is
- * still allowed to commit a bolted fault (a knowledgeable researcher may
- * deliberately pick a low ``xf`` to study a specific contingency, or to
- * compare against published bolted-fault references). Once adaptive TDS
- * lands (planned: Unit 16), the divergence regime shrinks substantially and
- * this banner can be relaxed.
- *
- * Threshold rationale: 0.01 is the smallest value that converges across
- * IEEE 14, IEEE 39, and kundur_full under the gen-bus + tc-tf=0.2 s stress
- * scenario. Anything below this reliably diverges on at least one of the
- * three classical cases. Inverter-rich systems need ``xf >= 0.1`` even
- * above the threshold — that case is also covered by this warning's copy.
+ * What is said under the reactance of a fault that is close to a bolted one. Every
+ * engine takes such a fault, zero included, and most runs with one go through. A fixed step
+ * can still fail to converge on one, mostly beside a generator or an inverter, so the form
+ * says what to change if that happens. It never blocks the fault: a published case is often
+ * a bolted one.
  */
 
 export interface BoltedFaultWarningProps {
-  /** Current xf value from the FaultSpec form. May be NaN if the user has
-   * cleared the field; we treat NaN as "no warning" (the field is invalid
-   * and the form's own field-level error already covers it). */
-  xf: number;
+  /** Per unit; `NaN` while the field holds no number, which the field itself says. */
+  reactance: number;
   className?: string;
 }
 
 /** Warning threshold. Values strictly below this get the advisory. */
-export const BOLTED_FAULT_XF_THRESHOLD = 0.01;
+export const BOLTED_FAULT_THRESHOLD = 0.01;
 
-export function BoltedFaultWarning({ xf, className }: BoltedFaultWarningProps) {
-  // NaN guard: if xf is not a finite number the FaultSpecForm itself shows a
-  // field-level "Enter a finite number" error; no need to also show this
-  // banner. (NaN < 0.01 is false in JS so this is mostly defensive.)
-  if (!Number.isFinite(xf)) return null;
-  if (xf >= BOLTED_FAULT_XF_THRESHOLD) return null;
+export function BoltedFaultWarning({ reactance, className }: BoltedFaultWarningProps) {
+  if (!Number.isFinite(reactance) || reactance >= BOLTED_FAULT_THRESHOLD) return null;
 
   return (
     <div
@@ -49,10 +30,10 @@ export function BoltedFaultWarning({ xf, className }: BoltedFaultWarningProps) {
         className,
       )}
     >
-      <span className="font-medium">Bolted fault — numerical instability risk</span>
+      <span className="font-medium">Close to a bolted fault</span>
       <span>
-        Bolted faults often diverge with fixed-step integration. If you hit numerical instability,
-        either set xf &ge; 0.01 or enable adaptive TDS (planned: Unit 16).
+        The run takes it, but a fixed step may fail to converge on it. If the run stops early, use a
+        smaller step or set the reactance to 0.01 or more.
       </span>
     </div>
   );

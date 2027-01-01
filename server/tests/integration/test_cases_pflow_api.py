@@ -369,7 +369,7 @@ async def test_pflow_that_does_not_converge_says_so_with_its_settings_and_no_sum
         {"max_iterations": 0},
         {"max_iterations": 100000},
         {"flat_start": "sometimes"},
-        {"method": "newton"},
+        {"method": "newtonian"},
         {"n_factorize": 0},
         {"solver": "NR"},  # a setting this request does not have
     ],
@@ -462,10 +462,9 @@ async def test_topology_includes_params(
     assert body["buses"], "expected non-empty buses"
     bus0 = body["buses"][0]
     assert "params" in bus0
-    # IEEE 14 buses always have Vn, vmax, vmin
     assert "Vn" in bus0["params"]
-    assert "vmax" in bus0["params"]
-    assert "vmin" in bus0["params"]
+    # This file gives its buses no voltage limits, and none are made up for them.
+    assert "vmax" not in bus0["params"] and "vmin" not in bus0["params"]
     assert isinstance(bus0["params"]["Vn"], (int, float))
 
     # Generators are PV/Slack pre-setup (GENROU/GENCLS show up after addfile
@@ -516,8 +515,8 @@ async def test_topology_names_the_buses_the_case_gives_no_rated_voltage(
     app_workspace: tuple[httpx.AsyncClient, Path],
 ) -> None:
     """``buses_without_vn`` is empty for a case that rates its buses, and lists
-    every bus of one that does not (MATPOWER's ``case14.m`` has a baseKV of 0, so
-    ANDES holds its 110 kV fill-in), on a load and on a plain read."""
+    every bus of one that does not (MATPOWER's ``case14.m`` has a baseKV of 0), on
+    a load and on a plain read."""
     client, ws = app_workspace
     shutil.copy2(_bundled_ieee14_dir().parent / "matpower" / "case14.m", ws)
 
@@ -532,8 +531,8 @@ async def test_topology_names_the_buses_the_case_gives_no_rated_voltage(
     assert loaded.json()["buses_without_vn"] == list(range(1, 15))
     read = await client.get(f"/api/sessions/{unrated}/topology")
     assert read.json()["buses_without_vn"] == list(range(1, 15))
-    # The fill-in is still what the bus's params say, and is no base.
-    assert {b["params"]["Vn"] for b in read.json()["buses"]} == {110}
+    # No usual value is taken for one: the bus says none.
+    assert not any("Vn" in b["params"] for b in read.json()["buses"])
 
 
 @pytest.mark.integration
@@ -567,6 +566,7 @@ async def test_topology_lists_the_events_the_case_file_defines(
         "src": None,
         "method": None,
         "amount": None,
+        "disturbance": {"kind": "branch_trip", "target": "branch:8-9-2", "t": 2.0},
     }
     assert loaded.json()["events"] == [trip]
     added = await client.post(
@@ -673,6 +673,20 @@ async def test_operating_point_after_pflow_matches_pflow(
 
 
 @pytest.mark.integration
+async def test_operating_point_before_any_run_says_there_is_none(
+    app_workspace: tuple[httpx.AsyncClient, Path],
+) -> None:
+    """Before setup the buses have no values: that is an answer, not a server error."""
+    client, _ws = app_workspace
+    sid = await _create_session(client)
+    await client.post(f"/api/sessions/{sid}/case", json={"primary_path": "ieee14.raw"})
+    resp = await client.get(f"/api/sessions/{sid}/operating-point")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["converged"] is False
+    assert resp.json()["bus_voltages"] == {}
+
+
+@pytest.mark.integration
 async def test_operating_point_before_load_returns_409(
     app_workspace: tuple[httpx.AsyncClient, Path],
 ) -> None:
@@ -684,3 +698,16 @@ async def test_operating_point_before_load_returns_409(
         f"/api/sessions/{sid}/operating-point",
     )
     assert resp.status_code == 409, resp.text
+
+
+@pytest.mark.integration
+async def test_a_file_that_is_no_case_is_refused_by_its_name_alone(
+    app_workspace: tuple[httpx.AsyncClient, Path],
+) -> None:
+    client, workspace = app_workspace
+    (workspace / "junk.raw").write_text("this is not a PSS/E case\n1, 2, 3\n", encoding="utf-8")
+    sid = await _create_session(client)
+    resp = await client.post(f"/api/sessions/{sid}/case", json={"primary_path": "junk.raw"})
+    assert resp.status_code == 422, resp.text
+    detail = resp.json()["detail"]
+    assert "'junk.raw'" in detail and str(workspace) not in detail and workspace.name not in detail

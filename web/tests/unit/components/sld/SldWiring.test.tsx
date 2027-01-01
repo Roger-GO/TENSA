@@ -187,7 +187,7 @@ describe('the ring at the bar end of a connector', () => {
   });
 
   it('says why it does nothing while its device cannot be moved', () => {
-    const reason = 'A run has locked the system.';
+    const reason = 'Wait for the power flow to finish.';
     draw({ grip: { ...GRIP, blocked: reason } });
     const ring = screen.getByTestId('sld-wire-grip');
     expect(ring).toHaveAttribute('aria-disabled', 'true');
@@ -341,8 +341,8 @@ describe('a device that is moved to another bus', () => {
   });
 
   it('asks a draft that is on no bus which bus to connect it to', () => {
-    draw({ mode: { kind: 'move', nodeId: 'draft-1', name: 'draft PQ load 3', bus: null } });
-    expect(bus('2')).toHaveAccessibleName('Connect draft PQ load 3 to bus 2 (BUS2)');
+    draw({ mode: { kind: 'move', nodeId: 'draft-1', name: 'draft Load 3', bus: null } });
+    expect(bus('2')).toHaveAccessibleName('Connect draft Load 3 to bus 2 (BUS2)');
     fireEvent.keyDown(bus('2'), { key: 'Enter' });
     expect(onMove).toHaveBeenCalledExactlyOnceWith('draft-1', '2');
   });

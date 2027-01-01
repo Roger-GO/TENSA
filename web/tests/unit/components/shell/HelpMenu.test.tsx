@@ -40,6 +40,7 @@ const ANDES_ENTRY = {
   name: 'andes',
   available: true,
   unavailable_reason: null,
+  slow_start: false,
   versions: { andes: '2.0.0' },
   formats: { read: [], write: [] },
   routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
@@ -51,6 +52,7 @@ const SIENNA_VERSIONED = {
   name: 'sienna',
   available: true,
   unavailable_reason: null,
+  slow_start: false,
   versions: {
     julia: '1.11.3',
     PowerSystems: '5.12.5',
@@ -137,10 +139,9 @@ describe('<HelpMenu />', () => {
     expect(new Set(HELP_LINKS.map((l) => l.id)).size).toBe(HELP_LINKS.length);
   });
 
-  it('says which TENSA and ANDES versions the server runs, as the API reports them', async () => {
+  it('says which TENSA version the server runs, as the API reports them', async () => {
     await openMenu();
     await waitFor(() => expect(screen.getByTestId('help-about-tensa')).toHaveTextContent('0.5.0'));
-    expect(screen.getByTestId('help-about-andes')).toHaveTextContent('2.0.0');
     expect(requestedPaths()).toEqual(['/api/version']);
     expect(screen.getByRole('group', { name: 'About TENSA' })).toBeInTheDocument();
   });
@@ -149,7 +150,6 @@ describe('<HelpMenu />', () => {
     fetchSpy.mockImplementation(() => new Promise<Response>(() => {}));
     await openMenu();
     expect(screen.getByTestId('help-about-tensa')).toHaveTextContent('…');
-    expect(screen.getByTestId('help-about-andes')).toHaveTextContent('…');
   });
 
   it('says "unavailable" when the server cannot report its versions', async () => {
@@ -160,7 +160,6 @@ describe('<HelpMenu />', () => {
     await waitFor(() =>
       expect(screen.getByTestId('help-about-tensa')).toHaveTextContent('unavailable'),
     );
-    expect(screen.getByTestId('help-about-andes')).toHaveTextContent('unavailable');
   });
 
   it('asks the server once, however often the menu is opened', async () => {
@@ -176,20 +175,17 @@ describe('<HelpMenu />', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('shows one row per engine with a non-empty versions map, ANDES excepted', async () => {
-    // The ANDES row above already shows the ANDES version, so the ANDES
-    // engine gets no row of its own. The expected line is written out by
-    // hand: julia first, then the packages alphabetically.
+  it('shows one row per engine with its versions, the version alone for an engine of one package', async () => {
+    // julia first, then the packages alphabetically.
     useSessionStore.setState({ engines: engineList(ANDES_ENTRY, SIENNA_VERSIONED) });
     await openMenu();
     const about = screen.getByTestId('help-about');
-    expect(within(about).getByText('Sienna packages')).toBeInTheDocument();
+    expect(within(about).getByText('Sienna')).toBeInTheDocument();
     expect(screen.getByTestId('help-about-engine-sienna')).toHaveTextContent(
       'julia 1.11.3, PowerFlows 0.16.4, PowerNetworkMatrices 0.15.2, ' +
         'PowerSimulationsDynamics 0.18.1, PowerSystems 5.12.5',
     );
-    expect(screen.queryByTestId('help-about-engine-andes')).toBeNull();
-    expect(about).not.toHaveTextContent('ANDES packages');
+    expect(screen.getByTestId('help-about-engine-andes')).toHaveTextContent(/^\d+\.\d+\.\d+$/);
   });
 
   it('shows no engine row for an engine with an empty versions map', async () => {
@@ -198,18 +194,15 @@ describe('<HelpMenu />', () => {
     });
     await openMenu();
     expect(screen.queryByTestId('help-about-engine-sienna')).toBeNull();
-    expect(screen.queryByTestId('help-about-engine-andes')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('help-about-tensa')).toHaveTextContent('0.5.0'));
-    expect(screen.getByTestId('help-about-andes')).toHaveTextContent('2.0.0');
   });
 
-  it('shows no engine rows while the list is not loaded, and the TENSA and ANDES rows as today', async () => {
+  it('shows no engine rows while the list is not loaded and the TENSA row as always', async () => {
     useSessionStore.setState({ engines: null });
     await openMenu();
     expect(screen.queryByTestId('help-about-engine-sienna')).toBeNull();
     expect(screen.queryByTestId('help-about-engine-andes')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('help-about-tensa')).toHaveTextContent('0.5.0'));
-    expect(screen.getByTestId('help-about-andes')).toHaveTextContent('2.0.0');
   });
 
   it('has an entry of its own for moving a line by hand and for connecting, which open that part of the list', async () => {

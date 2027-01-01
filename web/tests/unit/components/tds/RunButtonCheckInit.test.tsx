@@ -1,9 +1,8 @@
 /**
  * "Check initialisation" end to end through the real `useTdsInit` and the real
- * query client, against a faked substrate: what the request sends, and that a
- * successful check fixes the system for the rest of the app as a run does
- * (the topology reads `committed`, so every place that says a run has fixed the
- * system says it), while a refused one changes nothing.
+ * query client, against a faked substrate: what the request sends, that the case
+ * can be changed after it and the check asked for again, and that the next run
+ * takes back what a check left, while a refused one leaves nothing.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
@@ -26,7 +25,6 @@ import { RunButton } from '@/components/tds/RunButton';
 import { makeQueryClient, queryKeys, useTdsInit } from '@/api/queries';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { TopologySummary } from '@/api/types';
-import { runLockNotice } from '@/lib/runLock';
 import { useAddComponent } from '@/lib/useAddComponent';
 import { useSyncTopologyMirror } from '@/lib/useSyncTopologyMirror';
 import { useCaseStore } from '@/store/case';
@@ -81,11 +79,11 @@ function urlOf(input: unknown): string {
   return typeof input === 'string' ? input : ((input as Request).url ?? String(input));
 }
 
-/** A place that says a run has fixed the system: the Components palette's reason. */
-function LockProbe() {
+/** Whether the case can be changed: what the Components palette asks. */
+function EditProbe() {
   useSyncTopologyMirror();
   const { blockedReason } = useAddComponent();
-  return <p data-testid="lock-probe">{blockedReason ?? 'open'}</p>;
+  return <p data-testid="edit-probe">{blockedReason ?? 'open'}</p>;
 }
 
 /** Open the run actions menu beside the Run button and give its Check initialisation entry. */
@@ -103,7 +101,7 @@ function renderApp() {
   render(
     <>
       <RunButton />
-      <LockProbe />
+      <EditProbe />
     </>,
     { wrapper: Wrapper },
   );
@@ -130,11 +128,16 @@ describe('Check initialisation against the substrate', () => {
     fetchSpy.mockRestore();
     useSessionStore.setState({ sessionId: null });
     useCaseStore.setState({ selection: null, topology: null });
-    useDisturbanceStore.setState({ disturbances: [], dirty: false, committed: false });
+    useDisturbanceStore.setState({
+      disturbances: [],
+      dirty: false,
+      committed: false,
+      held: false,
+    });
     useRunsStore.setState({ runs: {}, activeRunId: null });
   });
 
-  it('a passed check sends no body options, and the app then shows the run lock', async () => {
+  it('a passed check sends no body options, and leaves the case open to changes', async () => {
     fetchSpy.mockImplementation((input) => {
       const url = urlOf(input);
       if (url.endsWith('/tds/init')) {
@@ -144,14 +147,10 @@ describe('Check initialisation against the substrate', () => {
       if (url.endsWith('/topology')) {
         return Promise.resolve(json(topology(committed ? 'committed' : 'pre-setup')));
       }
-      if (url.endsWith('/reload')) {
-        committed = false;
-        return Promise.resolve(json(topology('pre-setup')));
-      }
       return Promise.resolve(json({}));
     });
     renderApp();
-    expect(screen.getByTestId('lock-probe')).toHaveTextContent('open');
+    expect(screen.getByTestId('edit-probe')).toHaveTextContent('open');
 
     await userEvent.click(screen.getByTestId('run-mode-tds'));
     await userEvent.click(await openCheck());
@@ -165,20 +164,15 @@ describe('Check initialisation against the substrate', () => {
     expect(await screen.findByTestId('tds-init-verdict')).toHaveTextContent(
       'Every dynamic model starts at a steady state.',
     );
-    // The topology is read again, as after a power flow, and the lock is said
-    // where a run would have it said.
+    // The topology is read again, as after a power flow, and nothing is held for it.
     await waitFor(() => expect(useCaseStore.getState().topology?.state).toBe('committed'));
-    await waitFor(() =>
-      expect(screen.getByTestId('lock-probe')).toHaveTextContent(runLockNotice(false)),
+    expect(screen.getByTestId('edit-probe')).toHaveTextContent('open');
+    expect(screen.getByTestId('tds-init-session-note')).toHaveTextContent(
+      'The next run initialises afresh and starts at 0 s.',
     );
-    expect(screen.getByTestId('tds-init-session-note')).toHaveTextContent(runLockNotice(false));
 
-    // Reset run from the dialog reads the case again: the lock goes, and the
-    // check is offered again.
-    await userEvent.click(screen.getByTestId('tds-init-reset-run'));
-    await waitFor(() => expect(screen.getByTestId('lock-probe')).toHaveTextContent('open'));
-    const check = await openCheck();
-    await waitFor(() => expect(check).not.toHaveAttribute('aria-disabled'));
+    await userEvent.click(screen.getByTestId('tds-init-close'));
+    expect(await openCheck()).not.toHaveAttribute('aria-disabled');
   });
 
   it('a refused check (422) shows the server detail and leaves the system as it was', async () => {
@@ -209,7 +203,7 @@ describe('Check initialisation against the substrate', () => {
     );
     expect(screen.queryByTestId('tds-init-session-note')).not.toBeInTheDocument();
     expect(fetchSpy.mock.calls.some(([input]) => urlOf(input).endsWith('/topology'))).toBe(false);
-    expect(screen.getByTestId('lock-probe')).toHaveTextContent('open');
+    expect(screen.getByTestId('edit-probe')).toHaveTextContent('open');
   });
 });
 

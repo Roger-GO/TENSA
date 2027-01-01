@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from tensa.core.messages import NOTICE_LOGGER
+from tensa.core.pflow_options import fixed_q
 
 log = logging.getLogger(NOTICE_LOGGER)
 
@@ -63,6 +64,7 @@ def _in_service(model: Any, i: int) -> bool:
 def q_limit_hits(ss: Any) -> list[QLimitHit]:
     """The in-service PV and Slack generators the last power flow held at a limit."""
     hits: list[QLimitHit] = []
+    fixed = fixed_q(ss)
     for model_name in ("PV", "Slack"):
         model = getattr(ss, model_name, None)
         limiter = getattr(model, "qlim", None)
@@ -71,7 +73,7 @@ def q_limit_hits(ss: Any) -> list[QLimitHit]:
         if model is None or zl is None or zu is None or idx is None:
             continue
         for i, device in enumerate(idx):
-            if not _in_service(model, i):
+            if not _in_service(model, i) or (model_name, device) in fixed:
                 continue
             if float(zu[i]) > _SET:
                 hits.append(QLimitHit(model_name, device, "qmax"))

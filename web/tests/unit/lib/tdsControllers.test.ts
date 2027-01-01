@@ -12,7 +12,6 @@ import {
   entryFromDraft,
   formatNumber,
   recordedVariables,
-  runDaeVars,
   summariseResults,
   targetKey,
   targetLabel,
@@ -21,6 +20,7 @@ import {
   type TdsControllerEntry,
   type TdsControllerSpec,
 } from '@/lib/tdsControllers';
+import { runDaeVars } from '@/lib/runDaeVars';
 
 function target(extra: Partial<TdsControllerTarget> = {}): TdsControllerTarget {
   return {
@@ -43,6 +43,7 @@ function target(extra: Partial<TdsControllerTarget> = {}): TdsControllerTarget {
 
 function catalogue(extra: Partial<TdsControllerCatalogue> = {}): TdsControllerCatalogue {
   return {
+    engine: 'andes',
     types: ['droop', 'ffr'],
     coi_available: true,
     freq_hz: 60,

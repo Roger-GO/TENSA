@@ -16,7 +16,8 @@ export const TOAST_Z_INDEX = 55;
 export const TOP_BAR_MENU_Z_INDEX = 60;
 
 /**
- * How far below the top of the window the first toast starts, in px: the top
- * bar (`h-11`, 44 px) and a gap, so a toast never lies over the bar's buttons.
+ * How far below the top of the window the first toast starts, in px: under the top
+ * bar (`h-11`, 44 px), the row of the tools over the diagram (Tidy diagram, Arrange) and a
+ * gap, so a toast never lies over a button that is pressed again after it came.
  */
-export const TOAST_TOP_OFFSET_PX = 52;
+export const TOAST_TOP_OFFSET_PX = 96;

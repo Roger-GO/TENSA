@@ -15,6 +15,7 @@
  * was run.
  */
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 
@@ -48,7 +49,7 @@ async function openCase(page: Page, caseFile: string): Promise<void> {
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled({ timeout: 90_000 });
 }
 
-/** Run CPF from the form and wait for the reply to its request. */
+/** Run continuation power flow from the form and wait for the reply to its request. */
 async function runCpf(page: Page): Promise<Record<string, unknown>> {
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -84,8 +85,7 @@ test('CPF: limits change the nose, and the result says which generator it is due
     page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
   ).toHaveCount(1, { timeout: 90_000 });
 
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-cpf').click();
+  await openAnalysis(page, 'cpf');
 
   // ---- without limits: the load grows more than threefold --------------------
   await runCpf(page);
@@ -98,30 +98,9 @@ test('CPF: limits change the nose, and the result says which generator it is due
   await expect(page.getByTestId('cpf-generators')).toContainText('5 generators');
   await expect(page.getByTestId('cpf-generators-chip-Slack-1')).toBeVisible();
 
-  // ---- with limits: the form says the power flow has to be solved with them --
+  // ---- with limits, from the power flow the curve starts from on --------------
   await page.getByTestId('cpf-config-enforce-q-limits').check();
-  const note = page.getByTestId('cpf-config-q-limits-pflow-note');
-  // The generators go by the names the table under the curve gives them.
-  await expect(note).toContainText(
-    'The last power flow left generators PV 2 (bus 2), PV 4 (bus 6) past a Q limit.',
-  );
-  // One press runs the power flow with the limits and then the curve.
-  const both = page.getByTestId('cpf-config-q-limits-run-pflow');
-  await expect(both).toHaveText('Run CPF (runs the power flow with Q limits first)');
-  const [curve] = await Promise.all([
-    page.waitForResponse(
-      (reply) =>
-        reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/cpf'),
-      { timeout: 120_000 },
-    ),
-    both.click(),
-  ]);
-  await expect(
-    page.locator('[data-sonner-toast]').filter({ hasText: 'Q limits enforced' }),
-  ).toHaveCount(1, { timeout: 90_000 });
-  await expect(note).toHaveCount(0);
-  expect(curve.status()).toBe(200);
-  const enforced = (await curve.json()) as Record<string, unknown>;
+  const enforced = await runCpf(page);
   expect(enforced.q_limits_enforced).toBe(true);
   // Half again the base load: where the slack, the last generator with any
   // reactive power to give, runs out of it too.

@@ -1,7 +1,6 @@
 /**
  * What the notice of a converged power flow says under its headline: where
- * the result was kept, and that the run has fixed the system. A first-time
- * user learned of the lock only when the next edit was refused.
+ * the result was kept, and nothing where it was not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
@@ -41,28 +40,24 @@ afterEach(() => {
 });
 
 describe('usePflowRunAction', () => {
-  it('says under which name the result was kept, and that the run has fixed the system', () => {
+  it('says under which name the result was kept', () => {
     const success = vi.spyOn(toast, 'success');
     // The hook that ran the power flow has recorded it by the time it answers.
     usePflowHistoryStore.getState().record(SOLVED, { caseName: 'ieee14', names: {} as never });
     runAndAnswer(SOLVED);
     expect(success).toHaveBeenCalledExactlyOnceWith('PF converged in 3 iterations.', {
-      description:
-        'Kept as PF #1 under Analysis > Compare. The run has fixed the system: elements cannot be added or changed until Reset run, which keeps this result.',
+      description: 'Kept as PF #1 in the Power flow results.',
       duration: 8000,
     });
   });
 
-  it('says that the run has fixed the system where the result was not kept', () => {
+  it('says only that it converged where the result was not kept', () => {
     const success = vi.spyOn(toast, 'success');
     runAndAnswer(SOLVED);
-    expect(success).toHaveBeenCalledWith(
-      'PF converged in 3 iterations.',
-      expect.objectContaining({
-        description:
-          'The run has fixed the system: elements cannot be added or changed until Reset run, which keeps this result.',
-      }),
-    );
+    expect(success).toHaveBeenCalledExactlyOnceWith('PF converged in 3 iterations.', {
+      description: undefined,
+      duration: 8000,
+    });
   });
 
   it('says nothing for a power flow that did not converge, which has a panel of its own', () => {

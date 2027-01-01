@@ -58,11 +58,12 @@ import {
   type ClipboardEvent,
   type CSSProperties,
   type KeyboardEvent,
-  type ReactNode,
 } from 'react';
 import { List, type RowComponentProps } from 'react-window';
 import { clamp } from '@/lib/clamp';
 import { cn } from '@/lib/cn';
+import { useKept } from '@/lib/useKept';
+import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { toast } from '@/lib/toast';
 import { isEditableTarget, useHotkeys } from '@/lib/useHotkeys';
@@ -91,7 +92,13 @@ import {
 const VIRTUALIZE_THRESHOLD = 50;
 const NO_PENDING: ReadonlySet<string> = new Set();
 const ROW_HEIGHT = 28;
-const VIRTUAL_VIEWPORT_HEIGHT = 480;
+/** How high a windowed table is taken to be until it has been measured. */
+const FIRST_VIEWPORT_HEIGHT = 480;
+/** The most a windowed table takes in a container that sets it no height. */
+const MOST_VIEWPORT_HEIGHT = 'max(480px, 90vh)';
+
+/** A table in the order its rows came in. */
+const UNSORTED: SortState = { column: null, direction: 'none' };
 
 export type SortDirection = 'asc' | 'desc' | 'none';
 
@@ -131,10 +138,27 @@ export interface ColumnConfig<Row = unknown> {
    * columns than a narrow panel holds, so no heading is cut.
    */
   minWidth?: number;
+  /**
+   * Text that does not fit goes on in the next line, and the row grows with it. A table long
+   * enough to be windowed has rows of one height, and cuts it as any other.
+   */
+  wrap?: boolean;
   /** Defaults to ``true``; pass ``false`` to lock the column out of sort. */
   sortable?: boolean;
+  /** Hover text for a cell, for a value that is short for more. */
+  cellTitle?: (row: Row) => string | undefined;
+  /** Whether the value of this row is to be seen at a glance: a limit passed, load left dark. */
+  alarm?: (row: Row) => boolean;
+  /** Hover text of a cell the case gives no value for, where the usual words say too little. */
+  notGivenTitle?: string;
   /** How the cell reads, in place of three decimals for a number: a parameter that is small. */
   format?: (value: string | number | null) => string;
+  /**
+   * What the thing a cell names is called, for a column of keys. It reads before the
+   * value, is filtered by, and is a column of its own, under this heading and before the
+   * value's, in what is copied and exported.
+   */
+  name?: { label: string; of: (row: Row) => string };
   /** Set on a column whose cells can be changed (see ``DataGridProps.editing``). */
   edit?: ColumnEdit<Row>;
 }
@@ -178,8 +202,6 @@ export interface GridEditing<Row = unknown> {
   lockedReason: string | null;
   /** What to say above the table, when the grid has no ``hint`` of its own. */
   hint?: string;
-  /** Goes at the bar's right: the way to unlock a locked table, or the switch that decides how it is written. */
-  barExtra?: ReactNode;
 }
 
 export interface DataGridProps<Row = unknown> {
@@ -210,10 +232,34 @@ export interface DataGridProps<Row = unknown> {
   copyable?: boolean;
   /** Makes the cells of columns with an ``edit`` changeable; implies the cell cursor. */
   editing?: GridEditing<Row>;
+  /**
+   * Whether the case leaves the value of a cell out. Such a cell reads ``not given``
+   * whatever its column's accessor has, which is what an engine takes in its place and is
+   * said on hover; it sorts, copies and exports as empty, and is typed into from empty.
+   */
+  notGiven?: CellNotGiven<Row>;
+}
+
+/** Whether the case leaves the value of a cell out (`DataGridProps.notGiven`). */
+type CellNotGiven<Row> = (row: Row, column: ColumnConfig<Row>) => boolean;
+
+/** The headings a column has in a file or a copy: its name's before its own. */
+function headingsOf<Row>(col: ColumnConfig<Row>): string[] {
+  return col.name ? [col.name.label, col.label] : [col.label];
+}
+
+/** What a cell puts under those headings. */
+function carried<Row, T>(col: ColumnConfig<Row>, row: Row, value: T): (T | string)[] {
+  return col.name ? [col.name.of(row), value] : [value];
 }
 
 /** A cell as it reads: the column's own format when it has one. */
-function displayOf<Row>(col: ColumnConfig<Row>, raw: string | number | null): string {
+function displayOf<Row>(
+  col: ColumnConfig<Row>,
+  raw: string | number | null,
+  isNotGiven: boolean,
+): string {
+  if (isNotGiven) return NOT_GIVEN;
   return col.format ? col.format(raw) : formatCellValue(raw, col.numeric === true);
 }
 
@@ -285,6 +331,9 @@ interface RowShared<Row> {
   focusedRowIndex: number;
   testId?: string;
   cells: CellView<Row> | null;
+  notGiven?: CellNotGiven<Row>;
+  /** Whether a row may be higher than one line. */
+  rowsGrow: boolean;
 }
 
 interface VirtualRowData<Row> {
@@ -309,8 +358,17 @@ interface GridRowProps<Row> {
 
 /** One row, drawn the same whether the list is virtualized or not. */
 function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
-  const { columns, rowIdAccessor, onRowClick, selectedRowId, focusedRowIndex, testId, cells } =
-    shared;
+  const {
+    columns,
+    rowIdAccessor,
+    onRowClick,
+    selectedRowId,
+    focusedRowIndex,
+    testId,
+    cells,
+    notGiven,
+    rowsGrow,
+  } = shared;
   const id = rowIdAccessor(row);
   const isSelected = selectedRowId === id;
   const isFocused = focusedRowIndex === index;
@@ -343,7 +401,9 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
       )}
     >
       {columns.map((col, c) => {
-        const display = displayOf(col, col.accessor(row));
+        const isNotGiven = notGiven?.(row, col) === true;
+        const name = col.name?.of(row) ?? '';
+        const display = displayOf(col, col.accessor(row), isNotGiven);
         const isEditing = cells?.editor?.rowId === id && cells.editor.colKey === col.key;
         const editable = cells !== null && cells.canEdit(row, col);
         const isCursor =
@@ -363,15 +423,24 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
             data-active-cell={isCursor ? 'true' : undefined}
             data-in-range={inRange ? 'true' : undefined}
             data-pending={isPending ? 'true' : undefined}
+            data-alarm={col.alarm?.(row) ? 'true' : undefined}
+            title={
+              isNotGiven
+                ? (col.notGivenTitle ?? notGivenTitle(col.accessor(row)))
+                : (col.cellTitle?.(row) ?? (name === '' ? undefined : `${name} (${display})`))
+            }
             style={columnStyle(col)}
             onClick={cells ? (e) => cells.onCellClick(index, c, e.shiftKey) : undefined}
             onDoubleClick={editable ? () => cells?.onCellDoubleClick(index, c) : undefined}
             className={cn(
-              'truncate px-2 py-1',
+              'px-2 py-1',
+              col.wrap === true && rowsGrow ? 'break-words' : 'truncate',
               col.numeric
                 ? 'text-foreground text-right font-mono tabular-nums'
                 : 'text-foreground font-mono',
               !col.width && !col.minWidth ? 'flex-1' : '',
+              isNotGiven ? 'text-muted-foreground' : '',
+              col.alarm?.(row) ? 'text-danger font-semibold' : '',
               editable ? 'cursor-text' : '',
               inRange ? 'bg-primary/10' : '',
               isCursor ? 'shadow-[inset_0_0_0_2px_var(--color-primary)]' : '',
@@ -390,8 +459,13 @@ function GridRow<Row>({ row, index, style, shared }: GridRowProps<Row>) {
                 data-testid={testId ? `${testId}-editor` : undefined}
                 className="h-5 w-full px-1 py-0 text-right font-mono text-xs"
               />
-            ) : (
+            ) : name === '' ? (
               display
+            ) : (
+              <>
+                <span className="font-sans">{name}</span>{' '}
+                <span className="text-muted-foreground">{display}</span>
+              </>
             )}
           </div>
         );
@@ -421,9 +495,10 @@ export function DataGrid<Row>({
   filterable = false,
   copyable = false,
   editing,
+  notGiven,
 }: DataGridProps<Row>) {
-  const [sort, setSort] = useState<SortState>({ column: null, direction: 'none' });
-  const [query, setQuery] = useState('');
+  const [sort, setSort] = useKept(`${testId ?? ''}:sort`, UNSORTED);
+  const [query, setQuery] = useKept(`${testId ?? ''}:filter`, '');
   // Keyboard-nav cursor. Separate from `selectedRowId` so the user can
   // scan rows without committing a selection; Enter writes the
   // selection. Tracked by index (rather than rowId) so a re-sort moves
@@ -450,6 +525,13 @@ export function DataGrid<Row>({
     setEditorState(next);
   }, []);
 
+  /** What a cell holds of the case: nothing where the case does not give it. */
+  const valueOf = useCallback(
+    (row: Row, col: ColumnConfig<Row>) =>
+      notGiven?.(row, col) === true ? null : col.accessor(row),
+    [notGiven],
+  );
+
   const terms = useMemo(() => filterTerms(query), [query]);
 
   const filteredRows = useMemo(() => {
@@ -457,23 +539,29 @@ export function DataGrid<Row>({
     return rows.filter((row) =>
       rowMatches(
         columns.flatMap((col) => {
-          const raw = col.accessor(row);
-          return [cellText(raw), displayOf(col, raw)];
+          const raw = valueOf(row, col);
+          return [
+            ...carried(col, row, cellText(raw)),
+            displayOf(col, raw, notGiven?.(row, col) === true),
+          ];
         }),
         terms,
       ),
     );
-  }, [rows, columns, terms]);
+  }, [rows, columns, terms, valueOf, notGiven]);
 
   const sortedRows = useMemo(() => {
     if (sort.column === null || sort.direction === 'none') return filteredRows;
     const col = columns.find((c) => c.key === sort.column);
     if (!col) return filteredRows;
     const direction = sort.direction;
-    return [...filteredRows].sort((a, b) =>
-      compareValues(col.accessor(a), col.accessor(b), direction),
-    );
-  }, [filteredRows, columns, sort]);
+    // A column with names is sorted as it reads: by the name, and by the key within one.
+    const by = (row: Row) => {
+      const value = valueOf(row, col);
+      return col.name && value !== null ? `${col.name.of(row)} ${value}`.trim() : value;
+    };
+    return [...filteredRows].sort((a, b) => compareValues(by(a), by(b), direction));
+  }, [filteredRows, columns, sort, valueOf]);
 
   // CSV export: the rows in the order shown, the column labels as headers.
   const caseName = useExportCaseName();
@@ -482,10 +570,10 @@ export function DataGrid<Row>({
       sortedRows.length === 0
         ? null
         : recordsToCsv({
-            columns: columns.map((c) => c.label),
-            rows: sortedRows.map((row) => columns.map((c) => c.accessor(row))),
+            columns: columns.flatMap(headingsOf),
+            rows: sortedRows.map((row) => columns.flatMap((c) => carried(c, row, valueOf(row, c)))),
           }),
-    [sortedRows, columns],
+    [sortedRows, columns, valueOf],
   );
 
   // Clamp the cursor to the current row range. Without this, a row
@@ -503,9 +591,10 @@ export function DataGrid<Row>({
     setFocusedColIndex((prev) => clamp(prev, 0, Math.max(columns.length - 1, 0)));
   }
 
-  const onHeaderClick = useCallback((columnKey: string) => {
-    setSort((prev) => nextSortState(prev, columnKey));
-  }, []);
+  const onHeaderClick = useCallback(
+    (columnKey: string) => setSort(nextSortState(sort, columnKey)),
+    [setSort, sort],
+  );
 
   /** The block of cells selected, or `null` before the cursor has been put anywhere. */
   const currentRange = useCallback((): CellRange | null => {
@@ -650,7 +739,7 @@ export function DataGrid<Row>({
     const row = sortedRows[rowIndex];
     const col = columns[colIndex];
     if (row === undefined || col === undefined || !editing || !editing.canEdit(row, col)) return;
-    const original = cellText(col.accessor(row));
+    const original = cellText(valueOf(row, col));
     setFocusedRowIndex(rowIndex);
     setFocusedColIndex(colIndex);
     setAnchor(null);
@@ -760,7 +849,9 @@ export function DataGrid<Row>({
       const row = sortedRows[r];
       if (row === undefined) continue;
       matrix.push(
-        columns.slice(range.col0, range.col1 + 1).map((col) => cellText(col.accessor(row))),
+        columns
+          .slice(range.col0, range.col1 + 1)
+          .flatMap((col) => carried(col, row, cellText(valueOf(row, col)))),
       );
     }
     e.clipboardData.setData('text/plain', toTsv(matrix));
@@ -828,8 +919,10 @@ export function DataGrid<Row>({
   /** The table as the clipboard takes it: the rows on screen with their headings. */
   const copyTable = async () => {
     const text = toTsv([
-      columns.map((col) => col.label),
-      ...sortedRows.map((row) => columns.map((col) => cellText(col.accessor(row)))),
+      columns.flatMap(headingsOf),
+      ...sortedRows.map((row) =>
+        columns.flatMap((col) => carried(col, row, cellText(valueOf(row, col)))),
+      ),
     ]);
     try {
       await navigator.clipboard.writeText(text);
@@ -856,7 +949,9 @@ export function DataGrid<Row>({
       }
     : null;
 
+  const useVirtualization = sortedRows.length > VIRTUALIZE_THRESHOLD;
   const shared: RowShared<Row> = {
+    rowsGrow: !useVirtualization,
     columns,
     rowIdAccessor,
     onRowClick,
@@ -864,6 +959,7 @@ export function DataGrid<Row>({
     focusedRowIndex,
     testId,
     cells,
+    notGiven,
   };
 
   // What to do with the cells means nothing in a table with no rows.
@@ -935,7 +1031,6 @@ export function DataGrid<Row>({
           ) : (
             <span className="flex-1" />
           )}
-          {editing?.barExtra}
           {copyable || editing !== undefined ? (
             <Button
               type="button"
@@ -1007,14 +1102,22 @@ export function DataGrid<Row>({
       className={cn(
         'flex min-h-0 flex-1 flex-col',
         // A table as wide as its columns scrolls as one in the container, the
-        // heading row sticking at the top, so its two scrollbars are not two.
-        columnsWidth !== undefined ? 'overflow-auto' : 'overflow-hidden',
+        // heading row sticking at the top, so its two scrollbars are not two. A
+        // windowed one scrolls its rows itself, in the height that is left for them.
+        columnsWidth === undefined
+          ? 'overflow-hidden'
+          : useVirtualization
+            ? 'overflow-x-auto overflow-y-hidden'
+            : 'overflow-auto',
         'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
         className,
       )}
     >
       <div
-        className={cn('flex flex-col', columnsWidth !== undefined ? 'flex-auto' : 'min-h-0 flex-1')}
+        className={cn(
+          'flex flex-col',
+          columnsWidth !== undefined && !useVirtualization ? 'flex-auto' : 'min-h-0 flex-1',
+        )}
         style={columnsWidth !== undefined ? { minWidth: columnsWidth } : undefined}
       >
         <Header columns={columns} sort={sort} onHeaderClick={onHeaderClick} testId={testId} />
@@ -1036,17 +1139,26 @@ export function DataGrid<Row>({
     );
   }
 
-  const useVirtualization = sortedRows.length > VIRTUALIZE_THRESHOLD;
-
   return withExportBar(
     frame(
       useVirtualization ? (
-        <div data-testid={testId ? `${testId}-virtual` : undefined} className="min-h-0 flex-1">
+        <div
+          data-testid={testId ? `${testId}-virtual` : undefined}
+          className="flex min-h-0 flex-auto flex-col"
+        >
           {/* The list takes the role a list has by default: its rows are a
               table's, as in the table that is not windowed. */}
           <List<VirtualRowData<Row>>
             role="rowgroup"
-            style={{ height: Math.min(VIRTUAL_VIEWPORT_HEIGHT, sortedRows.length * ROW_HEIGHT) }}
+            className="min-h-0"
+            // As high as its rows, and shrunk to the room there is. Written as a sum and not
+            // as a number, which the list would take for its height without measuring it.
+            style={{
+              height: `calc(${sortedRows.length * ROW_HEIGHT}px)`,
+              maxHeight: MOST_VIEWPORT_HEIGHT,
+              flex: '0 1 auto',
+            }}
+            defaultHeight={FIRST_VIEWPORT_HEIGHT}
             rowCount={sortedRows.length}
             rowHeight={ROW_HEIGHT}
             rowProps={{ rows: sortedRows, shared }}
@@ -1064,7 +1176,7 @@ export function DataGrid<Row>({
               key={rowIdAccessor(row)}
               row={row}
               index={index}
-              style={{ height: ROW_HEIGHT }}
+              style={{ minHeight: ROW_HEIGHT }}
               shared={shared}
             />
           ))}

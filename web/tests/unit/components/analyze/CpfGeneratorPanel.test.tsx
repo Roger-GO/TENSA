@@ -41,6 +41,7 @@ function held(over: Partial<CpfLimitEvent>): CpfLimitEvent {
 
 // Four steps to a nose that is where the slack runs out of reactive power.
 const ENFORCED: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 0.2, 0.4, 0.5],
   voltages_per_bus: { '1': [1, 0.98, 0.95, 0.9] },
   bus_idxes: ['1'],

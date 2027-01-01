@@ -14,6 +14,8 @@
  * the dialog with ANDES's plain-text reports, is a Workspace command and is
  * listed here as well, under the HTML report: a report is something to take
  * out of the app, and this is the menu a first-time user opens to find one.
+ * Export the case (`lib/exportWording.ts`) is a Workspace command too, and comes first here:
+ * the case itself is the first thing someone opens an Export menu for.
  *
  * Note on naming: there's an existing `<ExportMenu />` at
  * `components/export/ExportMenu.tsx` which is the per-panel
@@ -25,6 +27,7 @@ import { useMenuCommands } from '@/lib/commands';
 import { FIGURE_LOOK } from '@/lib/figureWording';
 
 const TESTID_BY_ID: Record<string, string> = {
+  'workspace.export-case': 'topbar-menu-export-case',
   'export.bundle': 'topbar-menu-export-bundle',
   'export.snapshot': 'topbar-menu-export-snapshot',
   'export.html-report': 'topbar-menu-export-html-report',
@@ -34,7 +37,11 @@ const TESTID_BY_ID: Record<string, string> = {
 };
 
 /** The items a rule is drawn above: each starts a group of its own. */
-const SEPARATED: ReadonlySet<string> = new Set(['export.snapshot', 'export.html-report']);
+const SEPARATED: ReadonlySet<string> = new Set([
+  'export.bundle',
+  'export.snapshot',
+  'export.html-report',
+]);
 
 export function ExportMenu() {
   // The menu's own list: a command that cannot run yet but says why (the HTML
@@ -43,6 +50,8 @@ export function ExportMenu() {
   const exportCommands = commands.filter((c) => c.group === 'export');
   const reports = commands.find((c) => c.id === 'workspace.report');
   if (reports !== undefined) exportCommands.push(reports);
+  const exportCase = commands.find((c) => c.id === 'workspace.export-case');
+  if (exportCase !== undefined) exportCommands.unshift(exportCase);
 
   return (
     <TopBarMenu label="Export" testId="topbar-menu-export" alignEnd>

@@ -1,7 +1,7 @@
 /**
  * Connecting on the diagram by a drag.
  *
- *   open a copy of IEEE 14 -> Components -> drag PQ load onto the bar of bus
+ *   open a copy of IEEE 14 -> Components -> drag Load onto the bar of bus
  *   10 -> a draft stands by that bus, on a dashed connector from the middle
  *   of a face to a tap, with bus 10 in its form and nothing sent to the
  *   server -> drag Shunt onto free ground, then drag that draft onto the bar
@@ -27,7 +27,7 @@
  *   reload the page and reopen the case -> the load is on bus 13 where it
  *   stood, the drafts are where they stood, on their buses and between
  *   them, and every line of the system and of a draft runs as it ran -> run
- *   a power flow -> the ring is off and says that a run has locked the system
+ *   a power flow -> the load is moved to bus 12 as before the run
  *
  *   and on copies of Kundur and WSCC 9: drafts dropped on buses, a line and
  *   a transformer drawn, a load moved to another bus and another dragged
@@ -44,9 +44,10 @@
  * Everything is done in a copy saved under a name of this run's own, so the
  * example cases the other specs open keep their automatic layout.
  */
-import { SYMBOL_CLEAR } from '../../src/components/sld/connections';
+import { SYMBOL_CLEAR, TAP_SPACING } from '../../src/components/sld/connections';
 import { test, expect, type Page, reloadWithCase } from './fixtures';
 import {
+  closeNotices,
   drawing,
   dropInDiagram,
   onAFaceMiddle,
@@ -108,6 +109,7 @@ async function dragTo(
   to: { x: number; y: number },
   over?: () => Promise<void>,
 ): Promise<void> {
+  await closeNotices(page);
   const end = await onPage(page, to.x, to.y);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -225,8 +227,8 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
     'A device dropped on the bar or the name of a bus is connected to that bus.',
   );
   const bar10 = onBar(first, '10');
-  await dropOnDiagram(page, 'Add PQ load', bar10.x, bar10.y);
-  await expect(toast(page, 'Draft PQ load PQ_12 connected to bus 10')).toBeVisible();
+  await dropOnDiagram(page, 'Add Load', bar10.x, bar10.y);
+  await expect(toast(page, 'Draft Load PQ_12 connected to bus 10')).toBeVisible();
   await expect(node(page, 'draft-1')).toBeVisible();
   await expect(draftField(page, 'bus')).toHaveValue('10');
   let now = await expectClean(page);
@@ -241,19 +243,19 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   const name = (await page.getByTestId('bus-label-14').boundingBox())!;
   const surface = (await page.getByTestId('sld-canvas-surface').boundingBox())!;
   await page
-    .getByRole('button', { name: 'Add PQ load', exact: true })
+    .getByRole('button', { name: 'Add Load', exact: true })
     .dragTo(page.getByTestId('sld-canvas-surface'), {
       targetPosition: {
         x: name.x + name.width / 2 - surface.x,
         y: name.y + name.height - 1 - surface.y,
       },
     });
-  await expect(toast(page, 'Draft PQ load PQ_13 connected to bus 14')).toBeVisible();
+  await expect(toast(page, 'Draft Load PQ_13 connected to bus 14')).toBeVisible();
   await expectClean(page);
   // It was for this check alone: the rest goes on with one draft, as before.
   await node(page, 'draft-2').click();
   await page.keyboard.press('Delete');
-  await expect(toast(page, 'Draft deleted: PQ load PQ_13')).toBeVisible();
+  await expect(toast(page, 'Draft deleted: Load PQ_13')).toBeVisible();
   await expect(node(page, 'draft-2')).toHaveCount(0);
   await expectClean(page);
 
@@ -299,8 +301,8 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   await expect(toast(page, 'Draft line drawn from bus 12 to bus 14')).toBeVisible();
   await expect(bar).toHaveCount(0);
   await expect(drawLine).toHaveAttribute('aria-pressed', 'false');
-  await expect(draftField(page, 'bus1')).toHaveValue('12');
-  await expect(draftField(page, 'bus2')).toHaveValue('14');
+  await expect(draftField(page, 'from_bus')).toHaveValue('12');
+  await expect(draftField(page, 'to_bus')).toHaveValue('14');
   now = await expectClean(page);
   const line = now.edges['draft-line-draft-3']!;
   expect(line.dashed).toBe(true);
@@ -328,6 +330,7 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   expect(sent).toEqual([]);
 
   // ---- A load of the system moved to another bus by the end of its connector --
+  // To bus 10: the row under bus 13 is full with the draft of the shunt in it.
   await node(page, 'load-PQ_9').click();
   const ring = page.getByTestId('sld-wire-grip');
   await expect(ring).toBeVisible();
@@ -336,25 +339,25 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   await expect(page.getByTestId('sld-canvas-hint')).toContainText(
     'Load PQ_9 is selected. To move it to another bus, drag the ring',
   );
-  await dragTo(page, await ringAt(page), onBar(now, '13'), async () => {
+  await dragTo(page, await ringAt(page), onBar(now, '10'), async () => {
     await expect(
       page.getByRole('toolbar', { name: 'Move load PQ_9 to another bus' }),
     ).toBeVisible();
-    await expect(page.getByTestId('sld-wire-target')).toHaveAttribute('data-bus', '13');
+    await expect(page.getByTestId('sld-wire-target')).toHaveAttribute('data-bus', '10');
   });
-  await expect(toast(page, 'Load PQ_9 moved to bus 13')).toContainText('It was on bus 12.');
-  expect(sent).toEqual(['PUT /PQ/PQ_9 {"params":{"bus":13}}']);
+  await expect(toast(page, 'Load PQ_9 moved to bus 10')).toContainText('It was on bus 12.');
+  expect(sent).toEqual(['PUT /PQ/PQ_9 {"params":{"bus":10}}']);
   now = await expectClean(page);
   connector = now.edges['stub-load-PQ_9']!;
-  expect(connector.label).toMatch(/connection to bus 13$/);
+  expect(connector.label).toMatch(/connection to bus 10$/);
   expect(onAFaceMiddle(connector.points[0]!, now.nodes['load-PQ_9']!)).toBe(true);
-  expect(onATap(connector.points.at(-1)!, now.nodes['13']!)).toBe(true);
+  expect(onATap(connector.points.at(-1)!, now.nodes['10']!)).toBe(true);
   // It stands by its new bus, on a connector that drops square onto the bar.
   expect(connector.points).toHaveLength(2);
   expect(Math.abs(connector.points[0]![0] - connector.points[1]![0])).toBeLessThan(1);
   expect(Math.abs(connector.points[0]![1] - connector.points[1]![1])).toBeLessThan(80);
   await page.getByRole('tab', { name: 'Loads' }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'PQ_9' })).toContainText('13');
+  await expect(page.getByRole('row').filter({ hasText: 'PQ_9' })).toContainText('10');
 
   // Undo takes the edit back, and the load is by bus 12 again.
   await undo(page, 'change bus of PQ PQ_9');
@@ -366,7 +369,10 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
 
   // ---- A generating unit: the generator and its machine go together ----------
   sent.length = 0;
+  // The view went along with the drag to the edge of the pane.
+  await page.locator('.react-flow__controls-fitview').click();
   const beforeUnit = await settled(page);
+  await closeNotices(page);
   await node(page, 'generator-2').click({ position: { x: 6, y: 6 } });
   await expect(ring).toHaveAccessibleName(/^Move generator 2 to another bus/);
   // A click on the ring asks for the bus, which is then clicked.
@@ -388,7 +394,8 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   // for a moment where it stood, on a connector across the diagram to bus 5,
   // and what goes round that connector is not kept. The one that ran along the
   // edge of the place the generator comes to stand in, nearer than a line may
-  // run to a symbol, goes aside.
+  // run to a symbol, goes aside, and so does the tap of one in the place where
+  // the connector of the generator drops square onto the bar.
   const placed = now.nodes['generator-2']!;
   const along = (points: readonly [number, number][]): boolean =>
     points.slice(1).some(([x2, y2], i) => {
@@ -403,9 +410,14 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
         across < SYMBOL_CLEAR
       );
     });
+  const tap = now.edges['stub-generator-2']!.points.at(-1)!;
+  const inItsPlace = (points: readonly [number, number][]): boolean =>
+    [points[0]!, points.at(-1)!].some(
+      ([x, y]) => Math.abs(y - tap[1]) < 8 && Math.abs(x - tap[0]) < TAP_SPACING,
+    );
   const [was, is] = [routesOfSystem(beforeUnit), routesOfSystem(now)];
   for (const [id, points] of Object.entries(was)) {
-    if (!along(points)) expect(is[id], id).toEqual(points);
+    if (!along(points) && !inItsPlace(points)) expect(is[id], id).toEqual(points);
   }
   expect(Object.keys(is).sort()).toEqual(Object.keys(was).sort());
   // One symbol still: the machine did not come apart from its generator.
@@ -421,10 +433,10 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   // ---- A draft is moved by its ring as well, and nothing is sent -------------
   sent.length = 0;
   await node(page, 'draft-1').click();
-  await expect(ring).toHaveAccessibleName(/^Move draft PQ load PQ_12 to another bus/);
+  await expect(ring).toHaveAccessibleName(/^Move draft Load PQ_12 to another bus/);
   now = await settled(page);
   await dragTo(page, await ringAt(page), onBar(now, '11'));
-  await expect(toast(page, 'Draft PQ load PQ_12 connected to bus 11')).toBeVisible();
+  await expect(toast(page, 'Draft Load PQ_12 connected to bus 11')).toBeVisible();
   await expect(draftField(page, 'bus')).toHaveValue('11');
   now = await expectClean(page);
   expect(now.edges['stub-draft-1']?.label).toMatch(/connection to bus 11$/);
@@ -463,24 +475,16 @@ test('a component is connected by a drop on a bus, a line drawn from bus to bus,
   expect(onATap(again.points.at(-1)!, now.nodes['14']!)).toBe(true);
   expect(now.edges['draft-line-draft-4']).toBeDefined();
 
-  // ---- Once a run has locked the system the ring is off, and says why --------
+  // ---- A run changes nothing of that: the load is moved after it ---------------
   await runPowerFlow(page);
   await expectClean(page);
   await node(page, 'load-PQ_9').click();
-  await expect(ring).toHaveAttribute('aria-disabled', 'true');
-  await expect(ring).toHaveAccessibleName(/not now\. A run has fixed the system\./);
-  await expect(page.getByTestId('sld-canvas-hint')).toContainText(
-    'It cannot be moved to another bus now, which is why the ring on its bar is greyed out.',
-  );
-  sent.length = 0;
+  await expect(ring).not.toHaveAttribute('aria-disabled', 'true');
   now = await settled(page);
   await dragTo(page, await ringAt(page), onBar(now, '12'));
-  // The notice says why, and has the way out on it.
-  const refused = toast(page, 'Not moved to another bus');
-  await expect(refused).toContainText('A run has fixed the system. Reset run lets you edit again');
-  await expect(refused.getByRole('button', { name: 'Reset run' })).toBeVisible();
-  expect(sent).toEqual([]);
-  expect((await drawing(page)).edges['stub-load-PQ_9']?.label).toMatch(/connection to bus 13$/);
+  await expect(toast(page, 'Load PQ_9 moved to bus 12')).toBeVisible();
+  now = await expectClean(page);
+  expect(now.edges['stub-load-PQ_9']?.label).toMatch(/connection to bus 12$/);
 });
 
 /** What is placed, drawn and moved on a copy of an example case before it is saved. */
@@ -536,7 +540,7 @@ for (const plan of ARRANGEMENTS) {
     // Drafts on two buses, and a line and a transformer drawn as drafts.
     await page.getByRole('tab', { name: 'Components' }).click();
     for (const [label, bus] of [
-      ['Add PQ load', plan.drops[0]],
+      ['Add Load', plan.drops[0]],
       ['Add Shunt', plan.drops[1]],
     ] as const) {
       const bar = onBar(now, bus);

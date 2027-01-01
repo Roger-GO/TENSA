@@ -15,6 +15,7 @@ import {
   type GeneratingUnit,
   type UnitMemberInfo,
 } from '@/lib/generatingUnits';
+import { groupOf } from '@/lib/modelGroups';
 import { generatorRowKey } from '@/lib/topology';
 import { entryBaseKv, unratedBusIdx } from '@/lib/units';
 import { busVoltageLimits } from './voltage';
@@ -598,7 +599,9 @@ export const DEVICE_COLUMN_GAP = 8;
  * The box a device node is drawn in, worked out from the label under its
  * glyph (9 px monospace, a 24 px glyph, the node's padding and border). It
  * is what places a device over its column before React Flow has measured
- * it, and the size hint the node carries until then.
+ * it, the size hint the node carries until then, and the width the node is
+ * then drawn at: a font that is narrower on one computer than on another
+ * leaves the port of the device over the tap it was placed for.
  */
 export function deviceBoxSize(label: string): { width: number; height: number } {
   return { width: Math.round(Math.max(24, 5.4 * label.length) + 14), height: 41 };
@@ -1505,7 +1508,12 @@ export function buildGraph(
     // The row of the PF result this node prints, or null when another
     // node prints it (see `assignUnitRows`).
     const unit = unitOfRoot.get(entry);
-    const pflowIdx = unit ? (unitRows.get(unit) ?? null) : String(entry.idx);
+    // The power flow has no row for a motor that stands for a load.
+    const pflowIdx = unit
+      ? (unitRows.get(unit) ?? null)
+      : groupOf(entry) === 'Motor'
+        ? null
+        : String(entry.idx);
     // A unit of more than one model says so on its symbol. Its chain is
     // drawn out when the layout says so for a unit on this bus.
     const members = device.members !== undefined && device.members.length > 1 ? device.members : [];
@@ -1530,10 +1538,15 @@ export function buildGraph(
         idx: String(entry.idx),
         name: entry.name,
         kind: entry.kind,
+        group: groupOf(entry),
         parentBus: parentIdx,
         pflowIdx,
         ...(members.length > 0
-          ? { unit: { members, expanded }, symbolKind: machine?.kind ?? entry.kind }
+          ? {
+              unit: { members, expanded },
+              symbolKind: machine?.kind ?? entry.kind,
+              symbolGroup: machine?.group ?? groupOf(entry),
+            }
           : {}),
       },
     } satisfies Node);
@@ -1853,7 +1866,7 @@ function appendControllerNodes(
     // share a numeric idx. A bare `controller-<idx>` id would collide,
     // dropping one badge from the SLD and aliasing inspector lookups.
     const nodeId = `controller-${entry.kind}-${idx}`;
-    const subKind = subKindForControllerClass(entry.kind);
+    const subKind = subKindForControllerClass(entry.kind, entry.group);
     const parent = parentId !== null ? nodeById.get(parentId) : undefined;
     // A controller the layout places takes no slot in its parent's dock
     // stack, so the docked ones beside it close up.
@@ -1894,6 +1907,7 @@ function appendControllerNodes(
         idx,
         name: entry.name,
         kind: entry.kind,
+        group: groupOf(entry),
         subKind,
         orphan: !parent,
         connectorDx,

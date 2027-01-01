@@ -20,6 +20,9 @@ Logging.global_logger(Logging.ConsoleLogger(stderr, Logging.Warn))
 const JULIA_DIR = joinpath(@__DIR__, "..", "..", "src", "tensa", "engines", "sienna", "julia")
 include(joinpath(JULIA_DIR, "TensaSienna.jl"))
 include(joinpath(JULIA_DIR, "TensaSiennaDyn.jl"))
+include(joinpath(@__DIR__, "cases.jl"))
+# What the bridge says when it loads the module (tensa/engines/left_without.py).
+TensaSiennaDyn.keep_power_down_to(0.7)
 
 const TS = Main.TensaSienna
 const TSD = Main.TensaSiennaDyn
@@ -39,7 +42,6 @@ const KUNDUR_MODES = [(0.0684, 0.6295), (0.6540, 0.0458), (1.1077, 0.0921), (1.1
 const OMEGA_B = 2 * pi * 60.0
 
 load_fixture(name) = JSON3.read(read(joinpath(FIXTURES, name * ".json"), String))
-json_arg(x) = x === nothing ? nothing : JSON3.write(x)
 J(x) = JSON3.write(x)
 
 function fixture_files(fx)
@@ -57,17 +59,9 @@ function fixture_present(fx)
     return true
 end
 
-# A case loaded the way the engine loads it: the fixture's setpoints and
-# corrections applied.
 function load_fixture_case(fx; scratch = mktempdir(), dyr = :fixture)
     raw, fdyr = fixture_files(fx)
-    return TS.load_case(
-        raw,
-        dyr === :fixture ? fdyr : dyr;
-        scratch = scratch,
-        v_setpoints = json_arg(get(fx, :v_setpoints, nothing)),
-        corrections = json_arg(get(fx, :corrections, nothing)),
-    )
+    return open_case(raw, dyr === :fixture ? fdyr : dyr; scratch = scratch)
 end
 
 const KUNDUR = load_fixture("kundur")
@@ -144,11 +138,29 @@ branch_entry(br; t = 1.0) = Dict(
 const TRIP_78 = Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => 0.5)
 const FAULT_7 = Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 1.05, "r_pu" => 0.0, "x_pu" => 1e-4)
 
+# PSID's own network matrix of a copy of `sys` with some branches out, and with
+# each the shunt the adapter holds half of its charging in.
+function network_without(sys, names)
+    other = deepcopy(sys)
+    for name in names
+        br = PSY.get_component(PSY.ACBranch, other, name)
+        for c in PSY.get_components(PSY.FixedAdmittance, other)
+            startswith(PSY.get_name(c), "charging-") && TS._charged_branch(other, c) === br && PSY.set_available!(c, false)
+        end
+        PSY.set_available!(br, false)
+    end
+    return first(PSID._get_ybus(other))
+end
+
 # The rows of a run's answer as a matrix of Float64, one row per time.
 rows_of(ans) = [Float64.(r) for r in ans[:rows]]
 
+# PowerNetworkMatrices holds the admittance matrix PSID takes in single precision, so the point a
+# run rests at is this far from the power flow it starts from, however tightly that was solved.
+const OF_SINGLE_PRECISION = 3e-6
+
 # Every row of a flat run sits at the power flow's operating point.
-function check_flat(ans, pf; tol = 1e-6)
+function check_flat(ans, pf; tol = OF_SINGLE_PRECISION)
     cols = ans[:columns]
     worst_w = 0.0
     worst_v = 0.0
@@ -201,7 +213,7 @@ end
             @test plan[:ok] == true
             @test plan[:ready] == true
             @test plan[:reason] === nothing
-            @test String(plan[:load_model]) == "impedance"
+            @test String(plan[:load_model]) == "as-case"
             @test isempty(plan[:static_generators])
             @test length(plan[:machines]) == 4
             @test [(Int(m[:bus]), String(m[:id])) for m in plan[:machines]] == [(1, "1"), (2, "1"), (3, "1"), (4, "1")]
@@ -230,7 +242,7 @@ end
             @test [String(c[:unit]) for c in cols[[1, n_buses + 1, 2 * n_buses + 1, 2 * n_buses + 5]]] == ["pu", "rad", "pu", "rad"]
             @test plan[:loads][:converted] == length(pf[:loads])
             @test isempty(plan[:loads][:left])
-            @test JSON3.read(TSD.dyn_plan_json(s; load_model = "as-case"))[:loads][:converted] == 0
+            @test JSON3.read(TSD.dyn_plan_json(s; load_model = "as-case"))[:loads][:converted] == length(pf[:loads])
         end
 
         @testset "eigenvalues" begin
@@ -312,7 +324,9 @@ end
             @test zi[:ok] == zp[:ok] == za[:ok] == true
             @test zi[:loads][:converted] == length(pf[:loads])
             @test zp[:loads][:converted] == length(pf[:loads])
-            @test za[:loads][:converted] == 0
+            # The case gives these loads no shares, so each is a constant impedance.
+            @test za[:loads][:converted] == length(pf[:loads])
+            @test za[:eigenvalues] == zi[:eigenvalues]
             # The constant-power spectrum differs from the impedance one.
             ce(a) = [complex(e[1], e[2]) for e in a[:eigenvalues]]
             moved = maximum(minimum(abs.(ce(zp) .- e)) for e in ce(zi))
@@ -333,10 +347,10 @@ end
             @test ans[:initialized] == true
             @test ans[:n_states] == 2 * length(pf[:buses]) + 32
             @test length(ans[:states]) == 32
-            @test all(st -> abs(Float64(st[:value]) - 1.0) <= 1e-9, [st for st in ans[:states] if String(st[:state]) == "ω"])
+            @test all(st -> abs(Float64(st[:value]) - 1.0) <= 1e-7, [st for st in ans[:states] if String(st[:state]) == "ω"])
             for b in ans[:buses]
                 want = only(x for x in pf[:buses] if Int(x[:number]) == Int(b[:bus]))
-                @test abs(Float64(b[:v_pu]) - Float64(want[:v_pu])) <= 1e-6
+                @test abs(Float64(b[:v_pu]) - Float64(want[:v_pu])) <= OF_SINGLE_PRECISION
             end
             early = JSON3.read(TSD.tds_init_json(load_fixture_case(KUNDUR)))
             @test early[:ok] == false
@@ -465,7 +479,8 @@ end
             # A fault alone: on at t_on, back to the base at t_clear.
             checked, err = TSD._check_disturbances(J([FAULT_7]), 5.0, sys)
             @test err === nothing
-            perts = TSD._perturbations(checked, sys)
+            perts, err = TSD._perturbations(checked, sys)
+            @test err === nothing
             @test [p.time for p in perts] == [1.0, 1.05]
             on, off = perts[1].ybus_rectangular, perts[2].ybus_rectangular
             @test off == live
@@ -478,30 +493,305 @@ end
             @test count(!iszero, d) == 2 || count(!iszero, d) == 4
             @test all(iszero, d[setdiff(1:(2n), [i, i + n]), :])
 
-            # After a trip: both matrices leave the tripped branch out, as
-            # PSID's BranchTrip leaves its own matrix, which is the network
-            # without that branch.
+            # After a trip: every later matrix leaves the tripped branch out,
+            # and is the network without that branch.
+            without = network_without(sys, [PSY.get_name(TS._find_branch(sys, 7, 8, "1"))])
             checked, err = TSD._check_disturbances(J([FAULT_7, TRIP_78]), 5.0, sys)
-            perts = TSD._perturbations(checked, sys)
+            perts, err = TSD._perturbations(checked, sys)
             @test [p.time for p in perts] == [0.5, 1.0, 1.05]
-            @test perts[1] isa PSID.BranchTrip
-            br = TS._find_branch(sys, 7, 8, "1")
-            tripped = copy(live)
-            PSID.ybus_update!(tripped, br, lookup, -1.0)
-            @test perts[3].ybus_rectangular == tripped
-            @test perts[2].ybus_rectangular - tripped == d
-            other = deepcopy(sys)
-            PSY.set_available!(TS._find_branch(other, 7, 8, "1"), false)
-            without = PSID.transform_ybus_to_rectangular(
-                SparseMatrixCSC{ComplexF32, Int}(PNM.Ybus(other; include_constant_impedance_loads = false)[:, :]))
-            @test maximum(abs.(Matrix(perts[3].ybus_rectangular - without))) <= 1e-3
+            @test all(p -> p isa TSD.NetworkState, perts)
+            @test perts[1].ybus_rectangular == without
+            @test perts[3].ybus_rectangular == without
+            @test perts[2].ybus_rectangular - without == d
             @test maximum(abs.(Matrix(live - without))) > 1.0
-            # A trip at the instant of the clearing is applied after it.
-            later = Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => 1.05)
+            # A trip at the instant of the clearing is in the one matrix of
+            # that instant.
+            later = Dict(TRIP_78..., "t" => 1.05)
             checked, err = TSD._check_disturbances(J([later, FAULT_7]), 5.0, sys)
-            perts = TSD._perturbations(checked, sys)
-            @test [typeof(p) for p in perts] == [PSID.NetworkSwitch, PSID.NetworkSwitch, PSID.BranchTrip]
-            @test perts[2].ybus_rectangular == live
+            perts, err = TSD._perturbations(checked, sys)
+            @test [p.time for p in perts] == [1.0, 1.05]
+            @test perts[2].ybus_rectangular == without
+            # The System the matrices were made from is as it was.
+            @test first(PSID._get_ybus(sys)) == live
+        end
+
+        @testset "switchings of a network over time" begin
+            s, _ = solved_kundur()
+            sys, _ = TSD._prepared_copy(s, "impedance")
+            live = first(PSID._get_ybus(sys))
+            name_78 = PSY.get_name(TS._find_branch(sys, 7, 8, "1"))
+            matrices(d) = begin
+                checked, err = TSD._check_disturbances(J(d), 5.0, sys)
+                @test err === nothing
+                perts, err = TSD._perturbations(checked, sys)
+                @test err === nothing
+                Dict(p.time => p.ybus_rectangular for p in perts)
+            end
+            close_78 = Dict(TRIP_78..., "kind" => "branch_close", "t" => 1.5)
+            # Tripped and closed again, the network is bit for bit what it was.
+            m = matrices([TRIP_78, close_78])
+            @test m[0.5] == network_without(sys, [name_78])
+            @test m[1.5] == live
+            # Two branches out, then one back.
+            parallel = [PSY.get_name(b) for b in PSY.get_components(PSY.ACBranch, sys) if
+                        minmax(TS._arc_numbers(b)...) == (8, 9)]
+            @test length(parallel) >= 2
+            other = branch_entry(PSY.get_component(PSY.ACBranch, sys, parallel[1]); t = 1.0)
+            m = matrices([close_78, other, TRIP_78])
+            @test m[1.0] == network_without(sys, [name_78, parallel[1]])
+            @test m[1.5] == network_without(sys, [parallel[1]])
+            # Faults at one time on two buses, and two on one bus in parallel.
+            fault(bus, on, clear, x) = Dict("kind" => "bus_fault", "bus" => bus, "t_on" => on, "t_clear" => clear, "x_pu" => x)
+            lookup = last(PSID._get_ybus(sys))
+            i, k, n = lookup[7], lookup[8], length(lookup)
+            m = matrices([fault(7, 1.0, 2.0, 0.1), fault(8, 1.5, 3.0, 0.2), fault(7, 1.2, 1.8, 0.4)])
+            shunt(t, j) = (m[t] - live)[j, j + n]
+            @test shunt(1.0, i) ≈ -10.0 && shunt(1.2, i) ≈ -12.5 && shunt(1.8, i) ≈ -10.0
+            @test shunt(1.5, k) ≈ -5.0 && shunt(2.0, k) ≈ -5.0 && shunt(1.0, k) == 0.0
+            @test m[2.0][i, i + n] == live[i, i + n]
+            @test m[3.0] == live
+            # An impedance that changes: the network of a case with it.
+            m = matrices([Dict(TRIP_78..., "kind" => "branch_change", "x_pu" => 2.0, "method" => "*")])
+            changed = deepcopy(sys)
+            br = TS._find_branch(changed, 7, 8, "1")
+            PSY.with_units_base(changed, PSY.UnitSystem.SYSTEM_BASE) do
+                PSY.set_x!(br, 2 * PSY.get_x(br))
+            end
+            @test m[0.5] == first(PSID._get_ybus(changed))
+            @test m[0.5] != live
+            # A branch out of service when the run starts can be closed.
+            sleeping = deepcopy(sys)
+            PSY.set_available!(TS._find_branch(sleeping, 7, 8, "1"), false)
+            checked, err = TSD._check_disturbances(J([close_78]), 5.0, sleeping)
+            @test err === nothing
+            perts, err = TSD._perturbations(checked, sleeping)
+            @test only(perts).ybus_rectangular == live
+            @test !PSY.get_available(TS._find_branch(sleeping, 7, 8, "1"))
+
+            # In a run: a branch that is closed again brings the voltages back
+            # to where they were, which one that stays out does not.
+            settle(d) = JSON3.read(TSD.tds_run_json(s; tf = 20.0, disturbances = J(d)))
+            back, out = settle([TRIP_78, Dict(close_78..., "t" => 0.6)]), settle([TRIP_78])
+            @test back[:status] == "completed" && out[:status] == "completed"
+            v(ans, k) = col_value(ans[:columns], ans[:rows][k], "voltage"; bus = 8)
+            println("bus 8 after a trip that is closed again: $(v(back, 1)) to $(v(back, length(back[:rows]))); left out: $(v(out, length(out[:rows])))")
+            @test abs(v(back, length(back[:rows])) - v(back, 1)) < 0.2 * abs(v(out, length(out[:rows])) - v(out, 1))
+        end
+
+        @testset "the trip of a transformer with a tap ratio" begin
+            # On every transformer of the IEEE 39-bus case that can go without
+            # splitting the network, with the charging the adapter holds as a
+            # shunt: the matrix is that of the network without it.
+            fx = load_fixture("ieee39")
+            if fixture_present(fx)
+                s = load_fixture_case(fx; dyr = nothing)
+                @test JSON3.read(TS.pflow_json(s))[:converged] == true
+                sys = deepcopy(s.sys)
+                base = network_parts(sys)
+                tried = 0
+                for br in PSY.get_components(PSY.ACBranch, sys)
+                    br isa PSY.TapTransformer && abs(PSY.get_tap(br) - 1.0) > 1e-3 || continue
+                    network_parts(sys, (PSY.get_name(br),)) > base && continue
+                    checked, err = TSD._check_disturbances(J([branch_entry(br)]), 5.0, sys)
+                    @test err === nothing
+                    perts, err = TSD._perturbations(checked, sys)
+                    @test only(perts).ybus_rectangular == network_without(sys, [PSY.get_name(br)])
+                    tried += 1
+                end
+                println("transformers with a tap ratio tripped: $(tried)")
+                @test tried > 0
+            end
+        end
+
+        @testset "load steps" begin
+            s, pf = solved_kundur()
+            load = first(l for l in JSON3.read(TS.topology_json(s))[:loads] if Int(l[:bus]) == 7)
+            p0, q0 = Float64(load[:p_mw]), Float64(load[:q_mvar])
+            step(t, p, q) = Dict("kind" => "load_step", "bus" => 7, "id" => String(load[:id]), "t" => t, "p_mw" => p, "q_mvar" => q)
+            drift(ans) = maximum(maximum(abs.(r .- rows_of(ans)[1])) for r in rows_of(ans))
+            for model in ("impedance", "power", "as-case")
+                run(d; tf = 2.0) = JSON3.read(TSD.tds_run_json(s; tf = tf, load_model = model, disturbances = J(d)))
+                quiet = run([])
+                # A step to what the load draws already moves nothing.
+                same = run([step(1.0, p0, q0)])
+                @test same[:status] == "completed"
+                @test drift(same) <= max(1e-6, 2 * drift(quiet))
+                # A real one does, and only once it is made.
+                up = run([step(1.0, 1.1 * p0, q0)])
+                @test up[:status] == "completed"
+                @test drift(up) > 1e-4
+                before = findlast(<(1.0), Float64.(up[:t]))
+                @test maximum(abs.(rows_of(up)[before] .- rows_of(up)[1])) <= 1e-6
+                println("load step, $(model): drift with none $(drift(quiet)), to the present power $(drift(same)), 10% up $(drift(up))")
+
+                # What the load draws at the starting voltage, off the ZIP load
+                # PSID integrates, after each of three steps.
+                sys, _ = TSD._prepared_copy(s, model)
+                checked, err = TSD._check_disturbances(J([step(1.0, 1200.0, 50.0), step(3.0, 0.0, 0.0), step(2.0, 500.0, -80.0)]), 5.0, sys)
+                @test err === nothing
+                perts, err = TSD._perturbations(checked, sys)
+                sim = PSID.Simulation(PSID.ResidualModel, sys, mktempdir(), (0.0, 5.0), perts;
+                                      console_level = Logging.AboveMaxLevel, file_level = Logging.Error)
+                @test TSD._resolve_load_steps!(perts, sys, model) === nothing
+                inputs = PSID.get_simulation_inputs(sim)
+                bus = PSY.get_name(only(b for b in PSY.get_components(PSY.ACBus, sys) if PSY.get_number(b) == 7))
+                w = only(x for x in PSID.get_static_loads(inputs) if PSY.get_name(x) == bus)
+                drawn() = 100.0 .* (PSID.get_P_power(w) + PSID.get_P_current(w) + PSID.get_P_impedance(w),
+                                    PSID.get_Q_power(w) + PSID.get_Q_current(w) + PSID.get_Q_impedance(w))
+                @test PSY.get_base_power(sys) == 100.0
+                # A constant impedance is in the network, and so are these loads as the case has
+                # them: it gives them no shares.
+                held = model == "power" ? (0.0, 0.0) : (p0, q0)
+                @test [p.time for p in perts] == [1.0, 2.0, 3.0]
+                for (pert, wanted) in zip(perts, ((1200.0, 50.0), (500.0, -80.0), (0.0, 0.0)))
+                    pert.apply(inputs)
+                    @test all(isapprox.(drawn() .+ held, wanted; atol = 1e-6))
+                end
+            end
+        end
+
+        @testset "setpoints" begin
+            s, pf = solved_kundur()
+            run(d; tf = 2.0) = JSON3.read(TSD.tds_run_json(s; tf = tf, disturbances = J(d)))
+            drift(ans) = maximum(maximum(abs.(r .- rows_of(ans)[1])) for r in rows_of(ans))
+            gens = JSON3.read(TS.topology_json(s))[:generators]
+            sys = s.sys
+            moved = Dict{String, Int}()
+            for (g, d) in TSD._machines(sys)
+                bus, id = TSD._bus_number(g), TSD._gen_id(g)
+                step(signal, value) = Dict("kind" => "setpoint", "bus" => bus, "id" => id, "t" => 1.0,
+                                           "signal" => signal, "value" => value, "method" => "+")
+                # A reference no model reads is refused and named; one that is
+                # read, changed by nothing, moves nothing, and changed by more
+                # does.
+                for (signal, more) in (("p_ref", -0.3), ("v_ref", 0.01), ("omega_ref", 0.001))
+                    ans = run([step(signal, 0.0)])
+                    if ans[:ok] == false
+                        @test ans[:stage] == "disturbances"
+                        @test occursin(signal, String(ans[:error])) || occursin("no exciter", String(ans[:error]))
+                        continue
+                    end
+                    @test drift(ans) <= 1e-6
+                    @test drift(run([step(signal, more)])) > 1e-5
+                    moved[signal] = get(moved, signal, 0) + 1
+                end
+            end
+            println("setpoints that moved a machine of Kundur: $(moved)")
+            @test get(moved, "p_ref", 0) > 0
+
+            g, d = first((g, d) for (g, d) in TSD._machines(sys) if !(PSY.get_prime_mover(d) isa PSY.TGFixed))
+            refused(d, words...) = begin
+                ans = run(d)
+                @test ans[:ok] == false && ans[:stage] == "disturbances"
+                for w in words
+                    @test occursin(w, String(ans[:error]))
+                end
+            end
+            base = Dict("kind" => "setpoint", "bus" => TSD._bus_number(g), "id" => TSD._gen_id(g), "t" => 1.0)
+            refused([Dict(base..., "signal" => "warp", "value" => 1.0)], "warp", "p_ref")
+            refused([Dict(base..., "signal" => "angle_ref", "value" => 1.0)], "infinite bus")
+            refused([Dict(base..., "signal" => "q_ref", "value" => 1.0)], "q_ref")
+            refused([Dict(base..., "bus" => 7, "signal" => "p_ref", "value" => 1.0)], "bus 7")
+        end
+
+        @testset "the power a governor is asked for" begin
+            # Beside an infinite bus the speed comes back to 1, where a droop
+            # gives nothing back, so the machine must end with exactly the
+            # power that was asked for, whatever its governor's reference is.
+            folder = joinpath(pkgdir(PSID), "test", "benchmarks", "psse")
+            tried = String[]
+            # The hydro governor's transient droop takes minutes to give way.
+            for (model, tf) in (("TGOV1", 120.0), ("GAST", 120.0), ("HYGOV", 400.0))
+                files = joinpath.(folder, model, ["ThreeBusMulti.raw", "ThreeBus_$(model).dyr"])
+                all(isfile, files) || continue
+                s = open_case(files...)
+                @test JSON3.read(TS.pflow_json(s))[:converged] == true
+                (g, d) = first((g, d) for (g, d) in TSD._machines(s.sys) if d isa PSY.DynamicGenerator && !(PSY.get_prime_mover(d) isa PSY.TGFixed))
+                base = PSY.get_base_power(s.sys)
+                ask = Dict("kind" => "setpoint", "bus" => TSD._bus_number(g), "id" => TSD._gen_id(g), "t" => 1.0,
+                           "signal" => "p_ref", "value" => -0.05, "method" => "+")
+                ans = JSON3.read(TSD.tds_run_json(s; tf = tf, disturbances = J([ask])))
+                @test ans[:status] == "completed"
+                p = only(Float64.(x[:y]) for x in ans[:post][:series] if String(x[:quantity]) == "p" &&
+                         Int(x[:bus]) == TSD._bus_number(g) && String(x[:id]) == TSD._gen_id(g))
+                println("$(model) ($(nameof(typeof(PSY.get_prime_mover(d))))): asked for $(-0.05 * base) MW, gives $(p[end] - p[1])")
+                @test isapprox(p[end] - p[1], -0.05 * base; atol = 0.001 * base)
+                push!(tried, model)
+            end
+            @test length(tried) >= 2
+        end
+
+        @testset "setpoints of an exciter, an infinite bus and an inverter" begin
+            # PSID's own benchmark of the SEXS exciter: three buses, one of
+            # them an infinite bus.
+            folder = joinpath(pkgdir(PSID), "test", "benchmarks", "psse", "SEXS")
+            files = joinpath.(folder, ["ThreeBusMulti.raw", "ThreeBus_SEXS.dyr"])
+            if !all(isfile, files)
+                println("SKIP the three-bus benchmark: it is not in the installed PSID")
+            else
+                s = open_case(files...)
+                pf = JSON3.read(TS.pflow_json(s))
+                @test pf[:converged] == true
+                drift(ans) = maximum(maximum(abs.(r .- rows_of(ans)[1])) for r in rows_of(ans))
+                run(d; kw...) = JSON3.read(TSD.tds_run_json(s; tf = 20.0, disturbances = J(d), kw...))
+                gens = TSD._generators(s.sys)
+                at(g, signal, value, method = "+") = Dict("kind" => "setpoint", "bus" => TSD._bus_number(g), "id" => TSD._gen_id(g),
+                                                          "t" => 1.0, "signal" => signal, "value" => value, "method" => method)
+                volts(g) = only(b for b in pf[:buses] if Int(b[:number]) == TSD._bus_number(g))
+                last_v(ans, g) = col_value(ans[:columns], ans[:rows][end], "voltage"; bus = TSD._bus_number(g))
+                quiet = drift(run([]))
+
+                # The exciter: moved by nothing, and by most of what is asked
+                # for, since a SEXS has a finite gain.
+                m = first(g for (g, d) in gens if d isa PSY.DynamicGenerator && PSY.get_avr(d) isa PSY.SEXS)
+                v = Float64(volts(m)[:v_pu])
+                @test drift(run([at(m, "v_ref", 0.0)])) <= max(1e-6, 2 * quiet)
+                up = run([at(m, "v_ref", 0.01)])
+                @test up[:status] == "completed"
+                println("v_ref 0.01 up: the voltage of the machine goes up by $(last_v(up, m) - v)")
+                @test 0.003 < last_v(up, m) - v < 0.0101
+                # The note says from what to what. The reference holds the
+                # steady error of the exciter, so it stands above the voltage,
+                # and set to the value it holds nothing moves.
+                told = only(String(n[:text]) for n in up[:notes] if occursin("v_ref", String(n[:text])))
+                held = parse(Float64, match(r"from ([-0-9.e]+) to", told).captures[1])
+                @test held > v
+                # The note gives it to six digits, so what is left is that
+                # rounding, 5e-6 against the 0.01 of the step above.
+                @test drift(run([at(m, "v_ref", held, "=")])) <= 1e-2 * drift(up)
+                # A second step counts from the first.
+                again = run([at(m, "v_ref", 0.01), Dict(at(m, "v_ref", -0.01)..., "t" => 2.0)])
+                @test abs(last_v(again, m) - v) < 0.1 * (last_v(up, m) - v)
+
+                # The infinite bus: its voltage and its angle.
+                inf = first(g for (g, d) in gens if d === nothing)
+                w, a = Float64(volts(inf)[:v_pu]), rad2deg(Float64(volts(inf)[:angle_rad]))
+                @test drift(run([at(inf, "v_ref", 1.0, "*"), at(inf, "angle_ref", 0.0)])) <= max(1e-6, 2 * quiet)
+                down = run([at(inf, "v_ref", -0.02)])
+                turned = run([at(inf, "angle_ref", 5.0)])
+                angle = rad2deg(col_value(turned[:columns], turned[:rows][end], "angle"; bus = TSD._bus_number(inf)))
+                println("infinite bus: 0.02 down moves it $(last_v(down, inf) - w), 5 degrees on moves it $(angle - a)")
+                @test isapprox(last_v(down, inf) - w, -0.02; atol = 1e-4)
+                @test isapprox(angle - a, 5.0; atol = 1e-3)
+                refusal = run([at(inf, "p_ref", 0.1)])
+                @test refusal[:ok] == false && occursin("infinite bus", String(refusal[:error]))
+
+                # A grid-following inverter in the machine's place, whose powers
+                # are asked for in per unit of the system base.
+                PSY.remove_component!(s.sys, PSY.get_dynamic_injector(m))
+                ext = J(Dict("inverters" => [Dict("bus" => TSD._bus_number(m), "id" => TSD._gen_id(m), "parameter_set" => "gfl-omib")]))
+                still = run([at(m, "p_ref", 0.0), at(m, "q_ref", 0.0)]; ext = ext)
+                @test still[:status] == "completed"
+                @test drift(still) <= max(1e-6, 2 * drift(run([]; ext = ext)))
+                change(ans, what) = only(Float64(x[:y][end]) - Float64(x[:y][1]) for x in ans[:post][:series] if
+                                         String(x[:quantity]) == what && Int(x[:bus]) == TSD._bus_number(m))
+                moved = run([at(m, "p_ref", -0.1), at(m, "q_ref", 0.05)]; ext = ext)
+                @test moved[:status] == "completed"
+                base = PSY.get_base_power(s.sys)
+                println("inverter asked for 0.1 pu less and 0.05 pu more: $(change(moved, "p")) MW and $(change(moved, "q")) MVAr on $(base) MVA")
+                @test isapprox(change(moved, "p"), -0.1 * base; atol = 0.002 * base)
+                @test isapprox(change(moved, "q"), 0.05 * base; atol = 0.002 * base)
+            end
         end
 
         @testset "a bus fault" begin
@@ -671,7 +961,7 @@ end
             refused([Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => 3.0)], "entry 1", "outside")
             refused([Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => 0.0)], "outside")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 0.5, "x_pu" => 0.01)], "entry 1", "t_clear")
-            refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 2.0, "x_pu" => 0.01)], "t_clear", "outside")
+            refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 0.9, "x_pu" => 0.01)], "t_clear", "not after")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 1.1, "r_pu" => 0.0, "x_pu" => 0.0)], "entry 1", "impedance")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 1.1)], "impedance")
             refused([Dict("kind" => "bus_fault", "bus" => 99, "t_on" => 1.0, "t_clear" => 1.1, "x_pu" => 0.01)], "bus 99")
@@ -682,7 +972,10 @@ end
             refused([Dict("kind" => "branch_trip", "from" => 7, "to" => 8, "ckt" => "1", "t" => true)], "t must be a number")
             refused([Dict("kind" => "bus_fault", "bus" => 7, "t_on" => 1.0, "t_clear" => 1.1, "x_pu" => "big")], "numbers")
             refused([TRIP_78, TRIP_78], "entry 2", "twice")
-            refused([FAULT_7, Dict("kind" => "bus_fault", "bus" => 8, "t_on" => 1.02, "t_clear" => 1.2, "x_pu" => 0.01)], "entry 2", "overlap")
+            refused([Dict(TRIP_78..., "kind" => "branch_close")], "entry 1", "already in service")
+            refused([Dict(TRIP_78..., "kind" => "branch_change")], "r_pu or x_pu")
+            refused([Dict("kind" => "load_step", "bus" => 1, "id" => "1", "t" => 1.0, "p_mw" => 1.0)], "no load")
+            refused([Dict("kind" => "load_step", "bus" => 7, "id" => "1", "t" => 1.0)], "p_mw or q_mvar")
             refused("not json", "JSON"; stage = "arguments")
             refused("{}", "list"; stage = "arguments")
             refused("[1]", "entry 1"; stage = "arguments")
@@ -731,6 +1024,27 @@ end
             g = PSY.get_component(PSY.StaticInjection, s.sys, "generator-4-1")
             PSY.remove_component!(s.sys, PSY.get_dynamic_injector(g))
             @test JSON3.read(TS.pflow_json(s))[:converged] == true
+            # Its models were left out on request, and it gives the power of the power flow.
+            left_out = copy(s.unsupported)
+            @test any(row -> string(row["bus"]) == "4", left_out)
+            @test JSON3.read(TSD.dyn_plan_json(s))[:ready] == true
+            ans = JSON3.read(TSD.eig_json(s))
+            @test ans[:ok] == true
+            @test [(Int(x[:bus]), String(x[:id])) for x in ans[:without_models]] == [(4, "1")]
+            # A short beside it takes its voltage to nothing, where constant power has no solution.
+            near = Dict("kind" => "bus_fault", "bus" => 4, "t_on" => 0.5, "t_clear" => 0.55, "x_pu" => 1e-4)
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([near])))
+            @test ran[:ok] == true && ran[:status] == "completed"
+            off = Dict("kind" => "gen_trip", "bus" => 4, "id" => "1", "t" => 0.5)
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([off])))
+            @test ran[:ok] == true && ran[:status] == "completed"
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([off, off])))
+            @test ran[:ok] == false && occursin("tripped twice", String(ran[:error]))
+            moved = Dict("kind" => "setpoint", "bus" => 4, "id" => "1", "t" => 0.5, "signal" => "p_ref", "value" => 1.0)
+            ran = JSON3.read(TSD.tds_run_json(s; tf = 1.0, disturbances = J([moved])))
+            @test ran[:ok] == false && occursin("runs without a dynamic model", String(ran[:error]))
+            # Nothing was left out: the case has no model for it.
+            empty!(s.unsupported)
             plan = JSON3.read(TSD.dyn_plan_json(s))
             @test plan[:ready] == false
             @test occursin("bus 4 id 1", String(plan[:reason]))
@@ -801,7 +1115,8 @@ end
                 include($(repr(joinpath(JULIA_DIR, "TensaSienna.jl"))))
                 include($(repr(joinpath(JULIA_DIR, "TensaSiennaDyn.jl"))))
                 fx = JSON3.read(read($(repr(joinpath(FIXTURES, "kundur.json"))), String))
-                s = TensaSienna.load_case(joinpath($(repr(CASES_DIR)), String(fx[:raw])), joinpath($(repr(CASES_DIR)), String(fx[:dyr])); scratch = mktempdir())
+                include($(repr(joinpath(@__DIR__, "cases.jl"))))
+                s = open_case(joinpath($(repr(CASES_DIR)), String(fx[:raw])), joinpath($(repr(CASES_DIR)), String(fx[:dyr])))
                 TensaSienna.pflow_json(s)
                 a = JSON3.read(TensaSiennaDyn.eig_json(s))[:ok]
                 b = JSON3.read(TensaSiennaDyn.tds_run_json(s; tf = 3.0, load_model = "power", disturbances = JSON3.write([Dict("kind" => "gen_trip", "bus" => 2, "id" => "1", "t" => 1.0)])))[:status]
@@ -881,7 +1196,7 @@ end
         )
             r, d = joinpath(CASES_DIR, raw), joinpath(CASES_DIR, dyr)
             (isfile(r) && isfile(d)) || (println("SKIP $(name): $(raw) or $(dyr) is not in $(CASES_DIR)"); continue)
-            push!(cases, (name, () -> TS.load_case(r, d; scratch = mktempdir())))
+            push!(cases, (name, () -> open_case(r, d)))
         end
         for (name, load) in cases
             s = load()
@@ -897,6 +1212,8 @@ end
                 @test length(ans[:states]) == ans[:n_states]
                 println("$(name): ok, $(ans[:n_states]) states, $(ans[:stable] ? "stable" : "unstable")")
             else
+                # What stops an analysis is said before PSID builds anything.
+                @test ans[:stage] == "not_ready"
                 @test !isempty(String(ans[:error]))
                 println("$(name): $(ans[:stage]) refused: $(ans[:error])")
             end

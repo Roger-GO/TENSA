@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
@@ -22,12 +22,20 @@ vi.mock('@/store/editJournal', async () => {
   return { ...actual, journalBeforeReload: () => kept.journal };
 });
 
+import { andesClient, TIMEOUTS } from '@/api/client';
 import { makeQueryClient } from '@/api/queries';
+import { replayEditsInto } from '@/api/restoreEdits';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
-import { parseSessionId } from '@/api/types';
+import { parseSessionId, parseWorkspacePath } from '@/api/types';
+import { blankFault } from '@/lib/disturbances';
 import { toast } from '@/lib/toast';
 import { __resetCascadeForTests, wireStoreCascade } from '@/store';
 import { useCaseStore } from '@/store/case';
+import {
+  __rereadDisturbancesForTests,
+  DISTURBANCES_STORAGE_KEY,
+  useDisturbanceStore,
+} from '@/store/disturbance';
 import {
   JOURNAL_STORAGE_KEY,
   hasUnsavedEdits,
@@ -107,18 +115,11 @@ describe('useReopenAfterReload', () => {
   let warning: MockInstance<typeof toast.warning>;
   let error: MockInstance<typeof toast.error>;
 
-  /** The page as it starts after a reload that interrupted `mark`, on a session of `engine`. */
-  function reloaded(
-    mark: OpenCaseMark | null,
-    session: string | null = 's-new',
-    engine: string | null = null,
-  ): void {
+  /** The page as it starts after a reload that interrupted `mark`. */
+  function reloaded(mark: OpenCaseMark | null, session: string | null = 's-new'): void {
     window.sessionStorage.setItem(OPEN_CASE_STORAGE_KEY, JSON.stringify(mark));
     useReloadedCaseStore.setState({ closed: mark });
-    useSessionStore.setState({
-      sessionId: session === null ? null : parseSessionId(session),
-      engine,
-    });
+    useSessionStore.setState({ sessionId: session === null ? null : parseSessionId(session) });
     const client = makeQueryClient();
     function Wrapper({ children }: { children: ReactNode }) {
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -190,6 +191,29 @@ describe('useReopenAfterReload', () => {
     expect(useReloadedCaseStore.getState().closed).toBeNull();
   });
 
+  it('puts the scheduled disturbances back once the case is open, and keeps them for the next reload', async () => {
+    const fault = blankFault('bus:7');
+    useDisturbanceStore.getState().addDisturbance(fault);
+    const kept = window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY);
+    // The page starts over: an empty store, and what the tab kept.
+    useDisturbanceStore.getState().clearDisturbances();
+    window.sessionStorage.setItem(DISTURBANCES_STORAGE_KEY, kept!);
+    __rereadDisturbancesForTests();
+
+    reloaded(ON_FILE);
+    await waitFor(() => expect(useCaseStore.getState().selection).not.toBeNull());
+
+    const { disturbances, committed } = useDisturbanceStore.getState();
+    expect(disturbances.map((d) => d.spec)).toEqual([fault]);
+    expect(committed).toBe(false);
+    expect(window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY)).toBe(kept);
+
+    // They are of that case: another one opened after it has none.
+    useCaseStore.getState().setCase({ primaryPath: parseWorkspacePath('b.xlsx'), addfiles: [] });
+    expect(useDisturbanceStore.getState().disturbances).toEqual([]);
+    expect(window.sessionStorage.getItem(DISTURBANCES_STORAGE_KEY)).toBeNull();
+  });
+
   it('replays the edits the tab kept onto the case, in order, and says so', async () => {
     kept.journal = journal(BUILD, { savedRevision: 1 });
     reloaded({ primaryPath: 'ieee14.raw', addfiles: [] });
@@ -214,6 +238,34 @@ describe('useReopenAfterReload', () => {
     expect(hasUnsavedEdits()).toBe(true);
   });
 
+  it('reads again what was read of the case while its edits were on their way', async () => {
+    const client = new QueryClient();
+    // What each analysis still needs is asked for as the case opens, before every edit is back.
+    const session = parseSessionId('s-new');
+    client.setQueryData(['analyses', session, 'ieee14.raw 2'], { analyses: [] });
+    client.setQueryData(['analyses', parseSessionId('s-other'), 'ieee14.raw 2'], { analyses: [] });
+    await replayEditsInto(session, client, BUILD);
+    const stale = (id: string) =>
+      client.getQueryState(['analyses', parseSessionId(id), 'ieee14.raw 2'])?.isInvalidated;
+    expect(stale('s-new')).toBe(true);
+    expect(stale('s-other')).toBe(false);
+  });
+
+  it('replays what it can of the edits an earlier version kept, and says what is left out', async () => {
+    kept.journal = journal(BUILD, { incomplete: true });
+    reloaded({ primaryPath: 'ieee14.raw', addfiles: [] });
+    await waitFor(() => expect(warning).toHaveBeenCalled());
+    expect(sent()).toHaveLength(4);
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      'Some edits could not be restored',
+      expect.objectContaining({
+        description: expect.stringContaining('Change them again in the Inspector.'),
+      }),
+    );
+    expect(useEditJournalStore.getState().entries).toEqual(BUILD);
+    expect(useEditJournalStore.getState()).not.toHaveProperty('incomplete');
+  });
+
   it('builds a system that was built from scratch again, element by element', async () => {
     kept.journal = journal(BUILD);
     reloaded(FROM_SCRATCH);
@@ -232,6 +284,46 @@ describe('useReopenAfterReload', () => {
     expect(success).toHaveBeenCalledWith('Edits restored', {
       description: 'The page was reloaded. 3 changes replayed onto a new blank system.',
     });
+  });
+
+  it('starts a system built from scratch again on the frequency and the base it had', async () => {
+    kept.journal = journal(BUILD);
+    reloaded({ primaryPath: null, addfiles: [], blank: true, freqHz: 50, baseMva: 250 });
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(bodies['POST /api/sessions/s-new/blank']).toEqual({ freq_hz: 50, base_mva: 250 });
+    // And the next reload finds them again.
+    expect(useCaseStore.getState().selection).toMatchObject({ freqHz: 50, baseMva: 250 });
+    expect(readOpenCaseMark()).toMatchObject({ freqHz: 50, baseMva: 250 });
+  });
+
+  it('waits for the engine of the new session as long as a case load does', async () => {
+    const post = vi.spyOn(andesClient, 'post');
+    kept.journal = journal(BUILD);
+    reloaded(FROM_SCRATCH);
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    const blank = post.mock.calls.find(([path]) => path.endsWith('/blank'));
+    expect(blank?.[1]?.timeoutMs).toBe(TIMEOUTS.caseLoad);
+  });
+
+  it('leaves it to the case the user picked while the page waited for its session', async () => {
+    reloaded(ON_FILE, null);
+    // What a pick of another case sets until there is a session (`lib/openCase.ts`).
+    act(() => useCaseStore.getState().setLoadingPath('kundur.xlsx'));
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s-new')));
+    await settled();
+    expect(sent()).toEqual([]);
+    expect(useCaseStore.getState().loadingPath).toBe('kundur.xlsx');
+    expect(useReloadedCaseStore.getState().closed).toBeNull();
+  });
+
+  it('does not say a case is loading when the server gave the page no session', () => {
+    reloaded(ON_FILE, null);
+    expect(useCaseStore.getState().loadingPath).toBe('ieee14.raw');
+    act(() => useSessionStore.getState().setStartFailed('No room.'));
+    expect(useCaseStore.getState().loadingPath).toBeNull();
+    // A session asked for again brings it back.
+    act(() => useSessionStore.getState().setStartFailed(null));
+    expect(useCaseStore.getState().loadingPath).toBe('ieee14.raw');
   });
 
   it('waits for the session, and says meanwhile which case is on its way back', async () => {
@@ -469,88 +561,5 @@ describe('useReopenAfterReload', () => {
     await Promise.resolve();
     expect(calls).toEqual([]);
     expect(useCaseStore.getState().loadingPath).toBeNull();
-  });
-
-  describe('the engine of the session the case was open in', () => {
-    it('reopens a case whose engine is the session’s, as today', async () => {
-      reloaded({ ...ON_FILE, engine: 'sienna' }, 's-new', 'sienna');
-      await waitFor(() =>
-        expect(useCaseStore.getState().selection).toEqual({
-          primaryPath: 'ieee14.raw',
-          addfiles: ['ieee14.dyr'],
-        }),
-      );
-      expect(sent()).toEqual(['POST /api/sessions/s-new/case']);
-      expect(bodies['POST /api/sessions/s-new/case']).toEqual({
-        primary_path: 'ieee14.raw',
-        addfiles: ['ieee14.dyr'],
-      });
-      expect(success).not.toHaveBeenCalled();
-      expect(warning).not.toHaveBeenCalled();
-      expect(error).not.toHaveBeenCalled();
-      expect(useReloadedCaseStore.getState().closed).toBeNull();
-    });
-
-    it('does not reopen a case whose engine is not the session’s, and drops what the tab kept for it', async () => {
-      kept.journal = journal(BUILD);
-      window.sessionStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(kept.journal));
-      reloaded({ ...ON_FILE, engine: 'sienna' }, 's-new', 'andes');
-      await waitFor(() => expect(error).toHaveBeenCalled());
-      expect(sent()).toEqual([]);
-      expect(error).toHaveBeenCalledWith(
-        'ieee14.raw was not reopened',
-        expect.objectContaining({
-          description: expect.stringMatching(
-            /^The page was reloaded\. It was open under Sienna, and this session is ANDES\./,
-          ),
-        }),
-      );
-      expect(readOpenCaseMark()).toBeNull();
-      expect(readKeptJournal()).toBeNull();
-      expect(useReloadedCaseStore.getState().closed).toBeNull();
-      expect(useCaseStore.getState().loadingPath).toBeNull();
-    });
-
-    it('does not rebuild a system built from scratch under another engine', async () => {
-      reloaded({ ...FROM_SCRATCH, engine: 'sienna' }, 's-new', 'andes');
-      await waitFor(() => expect(error).toHaveBeenCalled());
-      expect(sent()).toEqual([]);
-      expect(error).toHaveBeenCalledWith(
-        'The system you were building was not reopened',
-        expect.objectContaining({
-          description: expect.stringMatching(
-            /^The page was reloaded\. It was open under Sienna, and this session is ANDES\./,
-          ),
-        }),
-      );
-      expect(readOpenCaseMark()).toBeNull();
-      expect(useCaseStore.getState().selection).toBeNull();
-    });
-
-    it('a mark without an engine under a default-engine session reopens exactly as today', async () => {
-      reloaded(ON_FILE, 's-new', null);
-      await waitFor(() => expect(useCaseStore.getState().selection).not.toBeNull());
-      expect(sent()).toEqual(['POST /api/sessions/s-new/case']);
-      expect(bodies['POST /api/sessions/s-new/case']).toEqual({
-        primary_path: 'ieee14.raw',
-        addfiles: ['ieee14.dyr'],
-      });
-      expect(error).not.toHaveBeenCalled();
-    });
-
-    it('a mark without an engine under a session of another engine is not reopened', async () => {
-      reloaded(ON_FILE, 's-new', 'sienna');
-      await waitFor(() => expect(error).toHaveBeenCalled());
-      expect(sent()).toEqual([]);
-      expect(error).toHaveBeenCalledWith(
-        'ieee14.raw was not reopened',
-        expect.objectContaining({
-          description: expect.stringMatching(
-            /^The page was reloaded\. It was open under ANDES, and this session is Sienna\./,
-          ),
-        }),
-      );
-      expect(readOpenCaseMark()).toBeNull();
-    });
   });
 });

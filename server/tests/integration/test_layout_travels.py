@@ -232,15 +232,16 @@ async def test_a_save_over_another_case_does_not_leave_it_that_case_layout(
 
 
 async def test_a_save_over_the_open_case_keeps_its_layout(client: httpx.AsyncClient) -> None:
-    sid = await _open(client)
-    placed = _placement()
-    await _put_layout(client, "ieee14.raw", placed)
-    resp = await client.post(
-        f"/api/sessions/{sid}/save",
-        json={"filename": "ieee14.raw", "format": "raw", "overwrite": True},
-    )
+    first = await _open(client)
+    body = {"filename": "ieee14.xlsx", "format": "xlsx", "overwrite": True}
+    resp = await client.post(f"/api/sessions/{first}/save", json=body)
     assert resp.status_code == 201, resp.text
-    assert await _get_layout(client, "ieee14.raw") == placed
+    sid = await _open(client, "ieee14.xlsx")
+    placed = _placement()
+    await _put_layout(client, "ieee14.xlsx", placed)
+    resp = await client.post(f"/api/sessions/{sid}/save", json=body)
+    assert resp.status_code == 201, resp.text
+    assert await _get_layout(client, "ieee14.xlsx") == placed
 
 
 # ---- snapshots --------------------------------------------------------------

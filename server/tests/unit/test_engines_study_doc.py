@@ -129,7 +129,7 @@ def test_record_wildcard() -> None:
 def test_ext_names_an_engine() -> None:
     with pytest.raises(ValidationError, match="is not an engine this server knows"):
         StudyDocument.model_validate(
-            {"tensa_study": 1, "routine": "pflow", "ext": {"pandapower": {}}}
+            {"tensa_study": 1, "routine": "pflow", "ext": {"not-an-engine": {}}}
         )
 
 
@@ -138,7 +138,7 @@ def test_engines_refusing() -> None:
     dispatch = StudyDocument.model_validate({"tensa_study": 1, "routine": "dispatch"})
     pflow = StudyDocument.model_validate({"tensa_study": 1, "routine": "pflow"})
     assert engines_refusing(matrices) == ["andes"]
-    assert engines_refusing(dispatch) == ["andes"]
+    assert engines_refusing(dispatch) == ["andes", "pandapower", "veragrid"]
     assert engines_refusing(pflow) == []
 
 

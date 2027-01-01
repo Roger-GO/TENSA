@@ -1,10 +1,12 @@
 /** Reads of the loaded case's topology, and the parameter names an ``Alter`` may take. */
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { andesClient, TIMEOUTS } from '@/api/client';
+import { andesClient, ProblemDetailsError, TIMEOUTS } from '@/api/client';
+import { isBusyRefusal } from '@/api/replayJournal';
 import type { AlterableParamsResponse, SessionId, TopologySummary } from '@/api/types';
 import { useSessionStore } from '@/store/session';
 import { queryKeys } from './keys';
+import { BUSY_READ } from './busyRead';
 import { useCaseReady } from './caseReady';
 
 /**
@@ -28,6 +30,11 @@ export function useTopology(sessionId: SessionId | null): UseQueryResult<Topolog
         { timeoutMs: TIMEOUTS.topology },
       );
     },
+    // The read after a change can meet the one after the run before it, which still holds
+    // the session: it is asked for again, or the page would go on with the old values.
+    retry: (failures, error) =>
+      isBusyRefusal(error) || (!(error instanceof ProblemDetailsError) && failures < 1),
+    retryDelay: BUSY_READ.retryDelay,
   });
 }
 
@@ -61,9 +68,8 @@ export function useTopologyRefetching(): boolean {
 
 /**
  * Returns a function that marks a session's topology stale so it is read
- * again. For a routine that commits `setup()` on the substrate but returns no
- * topology (a streamed TDS run), which would otherwise leave the cached
- * `state`, and the case-store mirror of it, saying `pre-setup`.
+ * again. For a routine that changes its `state` but returns no topology (a
+ * streamed TDS run).
  */
 export function useRefreshTopology(): (sessionId: SessionId) => void {
   const queryClient = useQueryClient();

@@ -23,6 +23,7 @@
 import { useCallback } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
+import { DialogSurface } from '@/components/ui/dialog';
 import { cn } from '@/lib/cn';
 import {
   COMMAND_GROUP_ORDER,
@@ -197,7 +198,7 @@ export function ShortcutCheatsheet() {
             'data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0',
           )}
         />
-        <DialogPrimitive.Content
+        <DialogSurface
           data-testid="shortcut-cheatsheet"
           aria-label="Keyboard shortcuts"
           className={cn(
@@ -297,12 +298,12 @@ export function ShortcutCheatsheet() {
               <GestureRows gestures={CONNECT_GESTURES} />
               <p className="text-muted-foreground px-2 text-xs leading-snug">
                 A line that is drawn, and a component dropped on a bus, are drafts until they are
-                added to the system in the Inspector. Moving a device of the system to another bus
-                is an edit, which Undo takes back.
+                added to the system in the Properties tab. Moving a device of the system to another
+                bus is an edit, which Undo takes back.
               </p>
             </section>
           </div>
-        </DialogPrimitive.Content>
+        </DialogSurface>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );

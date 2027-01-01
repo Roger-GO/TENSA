@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { CaseNav } from '@/components/case/CaseNav';
-import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
-import { useCaseStore } from '@/store/case';
 import {
   DEFAULT_LAYOUT,
   LEFT_SIDEBAR_TABS,
@@ -74,7 +72,7 @@ const TAB_LABELS: Record<LeftSidebarTab, string> = {
 
 /** What a tab holds, for the tooltip of its name. */
 const TAB_TITLES: Record<LeftSidebarTab, string> = {
-  project: 'The open case, its disturbances, the saved cases and the snapshots',
+  project: 'The open case, the saved cases and the snapshots',
   components: 'What a system is built from: search the list, then click or drag to add',
 };
 
@@ -83,7 +81,6 @@ const PANEL_FOCUS =
   'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none focus-visible:ring-inset';
 
 export function LeftSidebar({ className }: LeftSidebarProps) {
-  const caseLoaded = useCaseStore((s) => s.selection !== null);
   const storedTab = useLayoutStore((s) => s.leftSidebarTab);
   const setTab = useLayoutStore((s) => s.setLeftSidebarTab);
   // What the browser kept is not checked when it is read back, and a tab
@@ -166,11 +163,6 @@ export function LeftSidebar({ className }: LeftSidebarProps) {
         <Section heading="Case" testId="left-sidebar-section-case">
           <CaseNav />
         </Section>
-        {caseLoaded ? (
-          <Section heading="Disturbances" testId="left-sidebar-section-disturbances">
-            <ScheduledDisturbances />
-          </Section>
-        ) : null}
         <Section heading="Saved cases" testId="left-sidebar-section-saved-cases">
           <SavedCasesList />
         </Section>

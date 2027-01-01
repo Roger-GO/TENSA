@@ -13,9 +13,14 @@
 import type { PflowResult, TopologyEntry, TopologySummary } from '@/api/types';
 import { assessLoading, loadingStatusText, LOADING_LIMIT_PCT } from '@/components/sld/loading';
 import { assessQLimit, qLimitText } from '@/components/sld/qLimit';
-import { assessVoltage, busVoltageLimits, voltageStatusText } from '@/components/sld/voltage';
+import {
+  assessVoltage,
+  busVoltageLimits,
+  voltageStatusText,
+  type VoltageSide,
+} from '@/components/sld/voltage';
 import type { StaticElementKind } from '@/store/case';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { isMachine } from '@/lib/modelGroups';
 import { isFiniteNumber } from '@/lib/finite';
 
 export type ViolationKind = 'bus-voltage' | 'line-loading' | 'generator-q';
@@ -42,6 +47,8 @@ export interface Violation {
   value: number;
   /** The limit the value is past or near. */
   limit: number;
+  /** For a voltage, which of the two limits of the bus that is. */
+  side?: VoltageSide;
   unit: ViolationUnit;
   /** How far the value is past its limit, in `unit` (negative: short of it). Orders findings of one kind. */
   excess: number;
@@ -105,6 +112,7 @@ export function collectViolations(
       finding,
       value: v,
       limit,
+      side: status.side ?? undefined,
       unit: 'pu',
       excess: status.side === 'low' ? limit - v : v - limit,
     });
@@ -145,7 +153,7 @@ export function collectViolations(
 
   const statics = new Map<string, TopologyEntry>();
   for (const entry of topology.generators) {
-    if (!DYNAMIC_GENERATOR_KINDS.has(entry.kind)) statics.set(String(entry.idx), entry);
+    if (!isMachine(entry)) statics.set(String(entry.idx), entry);
   }
   for (const [key, out] of Object.entries(pflow.generator_outputs ?? {})) {
     // A DC power flow computes no reactive power: there is no limit to check.

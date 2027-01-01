@@ -13,8 +13,8 @@ from tensa.core.wrapper import ParamValue
 class AddElementRequest(BaseModel):
     """Request body for ``POST /sessions/{id}/elements``.
 
-    Adds a single topology element (Bus, Line, generator, load, shunt) to a
-    pre-setup System. The wrapper validates the model name + param keys
+    Adds a single topology element (Bus, Line, generator, load, shunt) to the
+    case. The wrapper validates the model name + param keys
     against an internal whitelist BEFORE invoking ANDES; unknown keys
     surface as 422 ``ProblemDetails`` listing both the rejected and the
     allowed sets.
@@ -25,7 +25,9 @@ class AddElementRequest(BaseModel):
     model: str = Field(
         ...,
         description=(
-            "ANDES model class name. It must be one of the buildable models "
+            "The kind of element: ``Bus``, ``Line``, ``Transformer``, ``Load``, "
+            "``Generator``, ``Grid`` (the reference generator) or ``Shunt``, or "
+            "an ANDES model class name. It must be one of the buildable models "
             "listed by ``GET /api/topology/schema`` (buses, lines, "
             "generators, loads, shunts, exciters, governors, the ``ESD1`` "
             "battery, and other controllers). Unknown models are rejected "
@@ -36,7 +38,10 @@ class AddElementRequest(BaseModel):
     params: dict[str, ParamValue] = Field(
         ...,
         description=(
-            "Flat dict of model parameters. Keys are validated against the "
+            "Flat dict of model parameters. An element of the network takes "
+            "the fields of the case (``p_mw``, ``vn_kv``, ``length_km``: "
+            "``fields`` of the schema) as well as the names of its model "
+            "(``p0``, ``Vn``). Keys are validated against the "
             "per-model whitelist; values pass through to ``ss.add()``. "
             "A reference to another device (``bus``, ``gen``, ``syn``) may be "
             "sent as text or as a number: it is matched to the idx the case "
@@ -53,8 +58,8 @@ class EditElementRequest(BaseModel):
     """Request body for ``PUT /sessions/{id}/elements/{model}/{idx}``.
 
     Updates one or more parameters on an existing element. The same
-    pre-setup gate + whitelist as ``AddElementRequest`` apply. ``idx`` and
-    ``name`` cannot be edited (they would desync ANDES's internal indexes);
+    whitelist as for ``AddElementRequest`` applies. ``idx`` and
+    ``name`` cannot be edited (what names the element would be left with the old one);
     create a new element if you need to reassign topology references.
     """
 
@@ -63,7 +68,8 @@ class EditElementRequest(BaseModel):
     params: dict[str, ParamValue] = Field(
         ...,
         description=(
-            "Subset of model parameters to overwrite. Each key must be in "
+            "Subset of model parameters to overwrite. An element of the network "
+            "takes the fields of the case (``p_mw``) as an add does. Each key must be in "
             "the per-model whitelist; ``idx`` / ``name`` are explicitly "
             "rejected (create a new element instead)."
         ),
@@ -83,7 +89,7 @@ class ElementCreated(BaseModel):
         ...,
         description=(
             "The element that was just added, with its assigned idx + the "
-            "parameters as ANDES read them back."
+            "parameters the case has of it."
         ),
     )
     job_id: str | None = Field(
@@ -107,22 +113,118 @@ class TopologyParamMeta(BaseModel):
             "``gen_idx`` a dropdown of existing static generators; "
             "``syn_idx`` a dropdown of existing synchronous machines "
             "(GENROU/GENCLS) for an exciter/governor's machine link; "
-            "``bool`` is a checkbox."
+            "``bool`` is a checkbox. A ``string`` with a ``refers_to`` names a device too, of "
+            "the group or model given there."
         ),
     )
     required: bool = Field(
         False,
         description=(
             "Whether the field is required when adding a new element. "
-            "Optional fields collapse under the form's ``Show advanced`` "
+            "Optional fields collapse under the form's ``More parameters`` "
             "disclosure."
         ),
     )
     unit: str | None = Field(
         None,
         description=(
-            "Display unit suffix (``kV``, ``pu``, ``MVA``, ``MWs/MVA``, "
+            "Display unit suffix (``kV``, ``pu``, ``MVA``, ``s, machine base``, "
             "``rad``). Rendered inline next to numerical inputs."
+        ),
+    )
+    label: str | None = Field(
+        None,
+        description=(
+            "What the parameter is, for one that is TENSA's own and not ANDES's "
+            "(``cost_c1`` is the energy cost). Null for an ANDES parameter."
+        ),
+    )
+    group: Literal["operation"] | None = Field(
+        None,
+        description=(
+            "``operation`` for what a generator costs and how it may move, which the "
+            "optimal power flow, the unit commitment and the planning studies read. A "
+            "device without a value for one has none, and an empty text takes a value away."
+        ),
+    )
+    info: str | None = Field(
+        None, description="What ANDES says the parameter is. Null where it says nothing."
+    )
+    default: float | str | None = Field(
+        None,
+        description=(
+            "The value ANDES gives the parameter when it is left out. Null where it has "
+            "none. A line or a transformer added without ``Sn``, ``Vn1`` or ``Vn2`` gets the "
+            "MVA base of the system and the voltages of its buses in their place."
+        ),
+    )
+    refers_to: str | None = Field(
+        None,
+        description=(
+            "For a parameter that names another device: the group (``StaticGen``, "
+            "``Exciter``, ``RenGen``) or the model (``Node``, ``Area``) of ANDES the device "
+            "has to belong to. ``kinds`` gives the group of every model. ``<model>`` is the "
+            "``dev`` of a ``TimeSeries``, whose model is the one its ``model`` names. Null for "
+            "a parameter that names none."
+        ),
+    )
+    more: bool = Field(
+        False,
+        description=(
+            "``true`` for a parameter that is seldom set, which a form or a table keeps out "
+            "of sight until it is asked for."
+        ),
+    )
+
+
+class ElementFieldMeta(TopologyParamMeta):
+    """One field of an element of the network, in TENSA's own words and units."""
+
+    name: str = Field(..., description="The name the case has for it (``p_mw``).")
+    label: str = Field(..., description="What it is, in plain words (``Active power``).")
+    info: str | None = Field(None, description="A line on what to give. Null where there is none.")
+    default: float | str | None = Field(
+        None, description="What is taken where it is left out. Null where nothing is."
+    )
+    param: str | None = Field(
+        None, description="The parameter of ``models`` it is kept in (``p0``). Null where it is none."
+    )
+    given_as: list[str] = Field(
+        default_factory=list,
+        description=(
+            "For the impedance of a branch: the ways of giving it (``given_as`` of the schema) "
+            "the field belongs to. It is asked for, and required, only with one of them."
+        ),
+    )
+
+
+class GivenAsMeta(BaseModel):
+    """A way to give the impedance of a line or a transformer."""
+
+    name: str = Field(..., description="Its name in ``given_as`` of a field.")
+    label: str = Field(..., description="What a form calls it.")
+
+
+class TopologyModelMeta(BaseModel):
+    """What one model is."""
+
+    group: str = Field(
+        ...,
+        description="The ANDES group of the model (``SynGen``, ``Exciter``, ``DCLink``).",
+    )
+    info: str | None = Field(None, description="One or two lines on the model, from ANDES.")
+    engines: list[str] | None = Field(
+        None,
+        description=(
+            "The engines that have this model. ``null`` for an element of the network, which "
+            "every engine has."
+        ),
+    )
+    andes_runs_it_as: str | None = Field(
+        None,
+        description=(
+            "The model ANDES runs in its place, with its usual values, where ANDES has none "
+            "of this name. ``null`` where it has the model, or leaves the element out."
         ),
     )
 
@@ -250,5 +352,29 @@ class TopologySchema(BaseModel):
         description=(
             "Mapping from ANDES model class name to ordered parameter "
             "metadata. Order is the rendering order in the form."
+        ),
+    )
+    kinds: dict[str, TopologyModelMeta] = Field(
+        default_factory=dict,
+        description="The group of each model of ``models`` and what the model is.",
+    )
+    fields: dict[str, list[ElementFieldMeta]] = Field(
+        default_factory=dict,
+        description=(
+            "The elements of the network in TENSA's own words, by kind (``Bus``, ``Line``, "
+            "``Transformer``, ``PQ`` a load, ``PV`` a generator, ``Slack`` the grid or reference "
+            "generator, ``Shunt``), in the order a form asks for them. An add and an edit take "
+            "these names as they take those of ``models``."
+        ),
+    )
+    given_as: dict[str, list[GivenAsMeta]] = Field(
+        default_factory=dict,
+        description="The ways of giving the impedance of a ``Line`` and of a ``Transformer``.",
+    )
+    called: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "What a person calls a kind of ``fields``, in lower case, to its name there "
+            "(``load`` to ``PQ``). An add takes either."
         ),
     )

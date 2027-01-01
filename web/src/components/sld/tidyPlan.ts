@@ -432,19 +432,6 @@ function planOnce(
       steps: within,
       keep: byHand.size === 0 ? keep : new Map([...(keep ?? []), ...byHand]),
     });
-  const tidied = route();
-  if (shown === null) return { nodes, edges, tidied, ...kept, ...given };
-
-  // ---- held to the picture it gives ----
-  const overlapsOf = (picture: Picture<ConnectionEdge>, drawnNodes: readonly Node[]): Overlap[] =>
-    findOverlaps(drawnDiagram(drawnNodes, picture, shown));
-  let overlapsNow: Overlap[] | null = null;
-  /** What the diagram has drawn over what as it stands, before anything is planned. */
-  const drawnOverlaps = (): Overlap[] =>
-    (overlapsNow ??= overlapsOf(
-      drawnNow ?? pictureOf(graph.nodes, graph.edges as ConnectionEdge[], shown),
-      graph.nodes,
-    ));
   /**
    * What does not hold in `picture`, which has `overlaps` drawn over each
    * other, by id: the lines no way was found for, and whatever is on
@@ -458,6 +445,70 @@ function planOnce(
     }
     return amiss;
   };
+  /**
+   * The routes of a re-layout, with the lines that would be drawn on something, or the plain
+   * way, routed again: with the lines about their two ends, and more of those with every
+   * round, since what stands in the way of a line is one that was routed before it. A large
+   * diagram has some, where the steps run out before every line was looked at again.
+   */
+  function mended(first: TidyResult): TidyResult {
+    const drawing: PictureOptions = { ...connectionOptions, values: false, ...options.shown };
+    const at = new Map(nodes.map((n) => [n.id, n.position]));
+    let best = { made: first, amiss: Number.POSITIVE_INFINITY };
+    let tried = first;
+    for (let round = 0; ; round += 1) {
+      const picture = pictureOf(
+        nodes,
+        alongRoutes(nodes, edges, tried.routes, true, byHand),
+        drawing,
+      );
+      const found = findOverlaps(drawnDiagram(nodes, picture, drawing));
+      const amiss = amissIn(picture, found);
+      const count = found.length + picture.unrouted.length;
+      if (count < best.amiss) best = { made: tried, amiss: count };
+      if (count === 0 || round === MEND_ROUNDS) return best.made;
+      const about = edges
+        .filter((edge) => edge.type !== 'stub' && amiss.has(edge.id))
+        .flatMap((edge) => [at.get(edge.source)!, at.get(edge.target)!]);
+      const reach = MEND_REACH * (round + 1);
+      const near = ([x, y]: Point, [u, v]: Point): boolean =>
+        about.some(
+          (bus) =>
+            Math.max(x, u) >= bus.x - reach &&
+            Math.min(x, u) <= bus.x + reach &&
+            Math.max(y, v) >= bus.y - reach &&
+            Math.min(y, v) <= bus.y + reach,
+        );
+      const keep = new Map<string, Point[]>();
+      for (const edge of edges) {
+        if (edge.type === 'stub' || byHand.has(edge.id) || amiss.has(edge.id)) continue;
+        const points = picture.connections.routes.get(edge.id)?.points;
+        if (points === undefined || points.some((p, i) => i > 0 && near(points[i - 1]!, p))) {
+          continue;
+        }
+        keep.set(
+          edge.id,
+          points.map(([x, y]): Point => [x, y]),
+        );
+      }
+      if (keep.size === 0) return best.made;
+      const made = route(keep);
+      tried = { ...made, routes: new Map([...made.routes, ...keep]) };
+    }
+  }
+  const tidied = relayout ? mended(route()) : route();
+  if (shown === null) return { nodes, edges, tidied, ...kept, ...given };
+
+  // ---- held to the picture it gives ----
+  const overlapsOf = (picture: Picture<ConnectionEdge>, drawnNodes: readonly Node[]): Overlap[] =>
+    findOverlaps(drawnDiagram(drawnNodes, picture, shown));
+  let overlapsNow: Overlap[] | null = null;
+  /** What the diagram has drawn over what as it stands, before anything is planned. */
+  const drawnOverlaps = (): Overlap[] =>
+    (overlapsNow ??= overlapsOf(
+      drawnNow ?? pictureOf(graph.nodes, graph.edges as ConnectionEdge[], shown),
+      graph.nodes,
+    ));
   // The routes that hold as the diagram draws them now: on nothing, and no
   // stand-in for a way that was not found. Every other line or transformer
   // that is not drawn by hand is one to mend: it is drawn the plain way, or
@@ -722,6 +773,10 @@ function planOnce(
  */
 const KEEP_ROUNDS = 3;
 const KEEP_STEPS = 1 / 3;
+
+/** How many rounds of `mended` a re-layout has, and how far about a bus the first looks for lines. */
+const MEND_ROUNDS = 4;
+const MEND_REACH = 160;
 const LAST_STEPS = 1 / 3;
 
 /** What a route is measured by where a tidy is held to leaving no line worse off. */

@@ -8,12 +8,13 @@ canonical real path to the worker.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from pydantic import ConfigDict, Field
 
 from tensa.api._run_as_job import _run_as_job
+from tensa.api.calculation import calculate, payload_dict
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     AlterableParamsResponse,
@@ -22,6 +23,7 @@ from tensa.api.schemas import (
     TopologyEntry,
     TopologySummary,
 )
+from tensa.api.schemas.engine_choice import EngineQuery, RanInAnEngine
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -35,7 +37,7 @@ from tensa.security.paths import (
 router = APIRouter()
 
 
-class ConnectivityResponse(BaseModel):
+class ConnectivityResponse(RanInAnEngine):
     """Wire shape of ``GET /sessions/{id}/connectivity``.
 
     Mirrors :class:`tensa.core.connectivity_result.ConnectivityResult`
@@ -96,6 +98,7 @@ def _topology_from_payload(payload: dict[str, Any]) -> TopologySummary:
         loads=[TopologyEntry(**e) for e in payload.get("loads", [])],
         shunts=[TopologyEntry(**e) for e in payload.get("shunts", [])],
         controllers=[TopologyEntry(**e) for e in payload.get("controllers", [])],
+        others=[TopologyEntry(**e) for e in payload.get("others", [])],
         freq_hz=payload.get("freq_hz"),
         base_mva=payload.get("base_mva"),
         buses_without_vn=payload.get("buses_without_vn", []),
@@ -279,7 +282,7 @@ async def get_alterable_params(
     "/sessions/{session_id}/reload",
     openapi_extra={"x-tensa-gui-location": "run-controls"},
     operation_id="reloadCase",
-    summary="Re-load the current case to return to pre-setup state.",
+    summary="Put the case back to what its file has, or to before the last run.",
     response_model=TopologySummary,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
@@ -292,10 +295,20 @@ async def get_alterable_params(
 async def reload_case(
     session_id: str,
     request: Request,
+    keep_edits: Annotated[
+        bool,
+        Query(
+            description=(
+                "Keep the case as it stands, with every edit made since it was opened, and "
+                "drop only the disturbances and the state the last run left. Without it a "
+                "case that came from a file is read from the file again and the edits are "
+                "gone; a system built from scratch has no file and keeps them either way."
+            )
+        ),
+    ] = False,
 ) -> TopologySummary:
-    """Calls ``andes.load(setup=False)`` again. **Cost is honest** — this is
-    a full re-parse, not a fast path. Documented in the OpenAPI summary so
-    callers can budget for multi-second latency on large cases."""
+    """Nothing asks for a reload before a change or another run: this is for going back.
+    The disturbances of the session are dropped with either form."""
     mgr = _manager(request)
     try:
         # Session-MUTATING (KTD-20): reload re-parses the case into a fresh
@@ -307,7 +320,7 @@ async def reload_case(
             request_summary={},
             use_global_registry=True,
         ) as job_id:
-            payload = await mgr.invoke(session_id, "reload_case", {})
+            payload = await mgr.invoke(session_id, "reload_case", {"keep_edits": keep_edits})
     except SessionExpiredError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -335,8 +348,7 @@ async def reload_case(
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed before the connectivity check could run; "
-                "call POST /api/sessions/{id}/reload to recover."
+                "ANDES setup() failed before the connectivity check could run."
             ),
         },
     },
@@ -344,6 +356,7 @@ async def reload_case(
 async def get_connectivity(
     session_id: str,
     request: Request,
+    engine: EngineQuery = None,
 ) -> ConnectivityResponse:
     """Run :meth:`ss.connectivity` on the loaded System and return the
     island summary.
@@ -357,39 +370,15 @@ async def get_connectivity(
     The route requires a loaded case; ``ss.setup()`` is auto-called by
     the wrapper if it hasn't already been (matching ``run_pflow`` /
     ``run_eig`` behaviour). A ``SetupFailedError`` from the wrapper
-    surfaces as 422 with the standard reload-recovery hint.
+    surfaces as 422.
     """
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(session_id, "compute_connectivity", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "compute_connectivity", engine=engine)
     except WorkerError as exc:
-        # SetupFailedError → 422 with the reload hint (this connectivity route
-        # appends the hint, unlike the other case routes which surface the
-        # verbatim 422); everything else falls through to the shared
-        # ``map_worker_error`` (no-case-loaded → 409, fallback → 500).
-        if exc.category == "SetupFailedError":
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=(
-                    f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-                ),
-            ) from exc
         raise map_worker_error(exc) from exc
-
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "worker returned a non-dict payload for compute_connectivity: "
-                f"{type(payload).__name__}"
-            ),
-        )
+    payload = payload_dict(ran, "compute_connectivity")
     return ConnectivityResponse(
+        engine=ran.engine,
         island_count=int(payload.get("island_count", 0)),
         islands=[
             [str(idx) for idx in island]

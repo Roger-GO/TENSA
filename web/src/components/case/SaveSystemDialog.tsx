@@ -8,23 +8,28 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSaveCase } from '@/api/queries';
+import { parseWorkspacePath } from '@/api/types';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { draftCaseKey, draftKeyOfPath, useDraftsStore } from '@/store/drafts';
 import { useEditJournalStore } from '@/store/editJournal';
 import { ProblemDetailsError } from '@/api/client';
 import { cn } from '@/lib/cn';
-import { engineSaveFormats } from '@/lib/engines';
+import { SAVE_FORMATS } from '@/lib/engines';
 import type { SaveFormat } from '@/lib/engines';
+import { EXPORT_CASE_COMMAND } from '@/lib/exportWording';
+import { midSentence } from '@/lib/midSentence';
 import { useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
 import {
   NAME_OF_A_NEW_SYSTEM,
+  NOW_THE_OPEN_CASE,
   OPEN_THE_COPY,
   SAVED_COPY_TOAST_ID,
   openCasePath,
   stillEditing,
   suggestedCopyName,
+  whatSavingDoes,
 } from '@/lib/savedCopy';
 import { saveInPlaceTarget } from '@/lib/saveInPlace';
 import { toast } from '@/lib/toast';
@@ -41,7 +46,9 @@ import { useWriteLayoutSidecar } from '@/lib/useSaveOpenCase';
  * the Workspace menu keeps one for its menu item, the palette command and
  * Ctrl/Cmd+S.
  *
- * A copy is what it writes: the session goes on with the case it had open, which
+ * The first save of a system built here gives it its file: the server says so (`opened`),
+ * and the page goes on with that file as its open case. Any other save is a copy:
+ * the session goes on with the case it had open, which
  * a user who expects Save as to move them to the new file cannot tell from the
  * diagram. So a save says which file is still being edited, in a notice with a
  * button that opens the copy, and the Project tab keeps saying it under the
@@ -65,22 +72,38 @@ import { useWriteLayoutSidecar } from '@/lib/useSaveOpenCase';
 export interface SaveSystemDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Close this dialog and open the export dialog in the same host. */
+  onExport?: () => void;
 }
 
 const EXT_BY_FORMAT: Record<SaveFormat, string> = {
+  tensa: '.xlsx',
   xlsx: '.xlsx',
   json: '.json',
   raw: '.raw',
   m: '.m',
 };
 
+/** What each format's radio is called. */
+const FORMAT_LABEL: Record<SaveFormat, string> = {
+  tensa: 'TENSA workbook (.xlsx)',
+  xlsx: 'ANDES workbook (.xlsx)',
+  raw: 'PSS/E (.raw)',
+  m: 'MATPOWER (.m)',
+  json: 'ANDES JSON (.json)',
+};
+
 /** What each format's radio says after its name. */
 const FORMAT_DESCRIPTION: Record<SaveFormat, string> = {
-  xlsx: 'ANDES native, opens in Excel',
-  raw: 'PSS/E (.raw, with .dyr when the case has dynamics)',
-  m: 'MATPOWER case, the power-flow data only (no dynamic models)',
-  json: 'cleanest round-trip',
+  tensa: 'keeps everything, for every engine, and reads clearly in Excel',
+  xlsx: 'what ANDES has a place for, in its own sheets',
+  raw: 'the network, with a .dyr beside it when the case has dynamic models',
+  m: 'the power flow data and the costs, no dynamic models',
+  json: 'what ANDES has a place for, as text',
 };
+
+/** Over the notes of a save. */
+const NOT_AS_THE_SYSTEM = 'Left out of the file, or written another way';
 
 function ensureExtension(filename: string, format: SaveFormat): string {
   const ext = EXT_BY_FORMAT[format];
@@ -90,32 +113,28 @@ function ensureExtension(filename: string, format: SaveFormat): string {
   return stripped + ext;
 }
 
-export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDialogProps) {
+export function SaveSystemDialog({
+  open: modalOpen,
+  onOpenChange,
+  onExport,
+}: SaveSystemDialogProps) {
   const sessionId = useSessionStore((s) => s.sessionId);
-  const engine = useSessionStore((s) => s.engine);
-  // Store mirror of the engines query (kept in sync by `useEnginesSync`), so
-  // the dialog stays a pure store reader — no query side effects.
-  const engines = useSessionStore((s) => s.engines);
   const saveMutation = useSaveCase();
   // Writes the diagram's layout beside the case file (reading it at click time).
   const writeSidecarAlongside = useWriteLayoutSidecar();
   // Why Save did not write the open file, when this dialog is open because it could not.
   const selection = useCaseStore((s) => s.selection);
-  const cloneInitialized = useCaseStore((s) => s.cloneInitialized);
   const replaced = useEditJournalStore((s) => s.replaced);
   const savedCopy = useCaseStore((s) => s.savedCopy);
   const { openCase } = useOpenCase();
   const [filename, setFilename] = useState(() => suggestedCopyName(selection));
   const filenameInput = useRef<HTMLInputElement>(null);
-  const [format, setFormat] = useState<SaveFormat>('xlsx');
+  const [format, setFormat] = useState<SaveFormat>('tensa');
   const [overwrite, setOverwrite] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  // The formats the engine of the session writes, in the dialog's order. The
-  // format in use is derived from the state and this list (render stays
-  // pure): a selection the list no longer offers moves to the first offered.
-  const offered = engineSaveFormats(engines, engine);
-  const used = offered.includes(format) ? format : offered[0];
+  /** What the server says the file just written does not hold as the system has it. */
+  const [notes, setNotes] = useState<readonly string[]>([]);
   // The note under the m radio, which describes it while it is shown.
   const noteMId = useId();
   // Each opening starts on the name made from the case open now, and without
@@ -129,6 +148,7 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
       setFilename(suggestedCopyName(selection));
       setError(null);
       setSuccess(null);
+      setNotes([]);
     }
   }
 
@@ -166,18 +186,19 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
 
   // A system built here has no file for Save to write, which needs no explaining; an
   // opened file that Save cannot write back does.
-  const saveTarget = saveInPlaceTarget(selection, { cloneInitialized, replaced });
+  const saveTarget = saveInPlaceTarget(selection, { replaced });
   const whySaveAsks =
     !saveTarget.ok && selection?.primaryPath != null && selection.blank !== true
       ? saveTarget.reason
       : null;
 
   const submit = () => {
-    if (!sessionId || saveMutation.isPending || used === undefined) return;
+    if (!sessionId || saveMutation.isPending) return;
     setError(null);
     setSuccess(null);
-    const targetName = ensureExtension(filename.trim(), used);
-    if (targetName === EXT_BY_FORMAT[used]) {
+    setNotes([]);
+    const targetName = ensureExtension(filename.trim(), format);
+    if (targetName === EXT_BY_FORMAT[format]) {
       setError('Pick a non-empty filename.');
       return;
     }
@@ -185,7 +206,7 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
     saveMutation.mutate(
       {
         sessionId,
-        body: { filename: targetName, format: used, overwrite },
+        body: { filename: targetName, format: format, overwrite },
       },
       {
         onSuccess: (resp) => {
@@ -202,18 +223,44 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
           // Which file is being edited now is said whether or not the modal is
           // still open. A save over the open file itself made no copy.
           const openPath = openCasePath(useCaseStore.getState().selection);
-          if (openPath !== resp.filename) {
+          if (resp.opened === true) {
+            // The layout and the drafts are with the file by now (above).
+            useCaseStore.getState().openSavedFile(parseWorkspacePath(resp.filename));
+            toast.success(`Saved as ${baseName(resp.filename)}`, {
+              description: NOW_THE_OPEN_CASE,
+            });
+          } else if (openPath !== resp.filename) {
             const copy = resp.filename;
             useCaseStore.getState().setSavedCopy(copy);
             toast.success(`Saved as ${baseName(copy)}`, {
               id: SAVED_COPY_TOAST_ID,
               description: stillEditing(openPath),
               duration: 15_000,
-              action: { label: OPEN_THE_COPY, onClick: () => openCase(copy) },
+              action: {
+                label: OPEN_THE_COPY,
+                onClick: () => openCase(copy, resp.dyr_filename ? [resp.dyr_filename] : []),
+              },
             });
           }
-          if (modalEpoch.current !== epoch) return;
+          const lost = resp.dyr_notes ?? [];
+          if (modalEpoch.current !== epoch) {
+            if (lost.length > 0) {
+              toast.warning(`${baseName(resp.filename)}: ${midSentence(NOT_AS_THE_SYSTEM)}`, {
+                description: lost.join(' '),
+              });
+            }
+            return;
+          }
           setSuccess(`Wrote ${resp.bytes_written} bytes to ${resp.filename}`);
+          setNotes(lost);
+          // Notes are there to be read, so the dialog then waits to be closed.
+          if (lost.length > 0) return;
+          // The notice says where the system is now, and what the dialog says of a system
+          // with no file is no longer so.
+          if (resp.opened === true) {
+            setModalState(false);
+            return;
+          }
           cancelAutoClose.current = schedule(() => setModalState(false), 1200);
         },
         onError: (err) => {
@@ -250,12 +297,9 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
         >
           <DialogTitle>Save system as</DialogTitle>
           <DialogDescription className="mt-2">
-            Writes a copy of the system as it is now to the workspace, as a new file you can open
-            later. The case file you opened is not changed, and it stays the one you are editing:
-            open the copy from the Project tab to go on there. The diagram&apos;s layout (where
-            everything is placed) is written with the copy as
-            <code> &lt;filename&gt;.layout.json</code>; the layout of the case you have open saves
-            by itself as you move things.
+            {whatSavingDoes(selection)} The diagram&apos;s layout (where everything is placed) is
+            written beside it as <code>&lt;filename&gt;.layout.json</code>; the layout of the case
+            you have open saves by itself as you move things.
           </DialogDescription>
           {whySaveAsks !== null ? (
             <p
@@ -289,41 +333,32 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
                 />
                 <span className="text-muted-foreground text-[10px]">
                   Will save as{' '}
-                  <code>
-                    {used === undefined
-                      ? filename || NAME_OF_A_NEW_SYSTEM
-                      : ensureExtension(filename || NAME_OF_A_NEW_SYSTEM, used)}
-                  </code>
-                  . Enter saves.
+                  <code>{ensureExtension(filename || NAME_OF_A_NEW_SYSTEM, format)}</code>. Enter
+                  saves.
                 </span>
               </label>
               <fieldset className="flex flex-col gap-2">
                 <legend className="text-muted-foreground text-xs font-medium">Format</legend>
-                {offered.length === 0 ? (
-                  <p data-testid="save-format-none" className="text-muted-foreground text-[10px]">
-                    This engine cannot write a case file.
-                  </p>
-                ) : (
-                  offered.map((offeredFormat) => (
-                    <label key={offeredFormat} className="flex items-center gap-2 text-sm">
-                      <input
-                        type="radio"
-                        name="save-format"
-                        data-testid={`save-format-${offeredFormat}`}
-                        checked={used === offeredFormat}
-                        onChange={() => setFormat(offeredFormat)}
-                        disabled={saveMutation.isPending}
-                        aria-describedby={
-                          offeredFormat === 'm' && used === 'm' ? noteMId : undefined
-                        }
-                      />
-                      <span>
-                        <strong>{offeredFormat}</strong> — {FORMAT_DESCRIPTION[offeredFormat]}
-                      </span>
-                    </label>
-                  ))
-                )}
-                {used === 'm' ? (
+                {SAVE_FORMATS.map((offeredFormat) => (
+                  <label key={offeredFormat} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="save-format"
+                      data-testid={`save-format-${offeredFormat}`}
+                      checked={format === offeredFormat}
+                      onChange={() => setFormat(offeredFormat)}
+                      disabled={saveMutation.isPending}
+                      aria-describedby={
+                        offeredFormat === 'm' && format === 'm' ? noteMId : undefined
+                      }
+                    />
+                    <span>
+                      <strong>{FORMAT_LABEL[offeredFormat]}</strong>:{' '}
+                      {FORMAT_DESCRIPTION[offeredFormat]}
+                    </span>
+                  </label>
+                ))}
+                {format === 'm' ? (
                   <p
                     id={noteMId}
                     data-testid="save-format-note-m"
@@ -366,10 +401,35 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
                   )}
                 >
                   {success}
+                  {notes.length > 0 ? (
+                    <>
+                      <p className="mt-2 font-medium">{NOT_AS_THE_SYSTEM}</p>
+                      <ul
+                        className="max-h-32 list-disc overflow-y-auto pl-5"
+                        data-testid="save-notes"
+                      >
+                        {notes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
             </div>
             <DialogFooter className="mt-4">
+              {onExport !== undefined ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="mr-auto"
+                  onClick={onExport}
+                  disabled={saveMutation.isPending}
+                >
+                  {EXPORT_CASE_COMMAND}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"
@@ -377,13 +437,13 @@ export function SaveSystemDialog({ open: modalOpen, onOpenChange }: SaveSystemDi
                 onClick={() => setModalState(false)}
                 disabled={saveMutation.isPending}
               >
-                Cancel
+                {notes.length > 0 ? 'Close' : 'Cancel'}
               </Button>
               <Button
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={saveMutation.isPending || used === undefined}
+                disabled={saveMutation.isPending}
                 data-testid="save-confirm"
               >
                 {saveMutation.isPending ? 'Saving…' : 'Save'}

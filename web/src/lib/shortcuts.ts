@@ -16,6 +16,7 @@ export const SHORTCUTS = {
   commandPalette: 'meta+k, ctrl+k',
   cheatsheet: '?',
   save: 'meta+s, ctrl+s',
+  saveAs: 'meta+shift+s, ctrl+shift+s',
   openCase: 'meta+o, ctrl+o',
   toggleLeftSidebar: 'meta+b, ctrl+b',
   toggleBottomDrawer: 'meta+j, ctrl+j',

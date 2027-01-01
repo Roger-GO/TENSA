@@ -11,8 +11,8 @@ unadjusted ANDES run must NOT match to four digits: the difference the entry
 documents is real. ``test_governor_torque`` does the same for GAST and HYGOV
 (``gast-torque``, ``hygov-torque``), with the governors of PSID's benchmarks
 on Kundur's machines, and ``test_hygov_integral_gain`` the other difference
-of ANDES's HYGOV (its integral gain does not depend on Tr), which is not what
-leaves ``hygov-torque`` a remainder.
+of ANDES's HYGOV (its integral gain does not depend on Tr), which is what the
+torque leaves of ``hygov-torque``.
 
 The other entries are ANDES exciters that leave out part of the standard
 model, each shown the same way on Kundur with the benchmark's exciter on every
@@ -31,9 +31,9 @@ not available, as ``test_engines_agree.py`` is.
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, Final
 
 import pytest
@@ -54,8 +54,7 @@ pytestmark = [
 # Four significant digits on a real or imaginary part.
 _FOUR_DIGITS = 5e-5
 
-# The idle time after which the server ends a session, for the fixtures that
-# hold several sessions while each engine runs in turn.
+# The idle time after which the server ends a session: Julia starts and runs meanwhile.
 _IDLE_TIMEOUT_S = 3600.0
 
 
@@ -103,94 +102,121 @@ def _matches_four_digits(reference: list[complex], comparison: list[complex]) ->
     return failures
 
 
+class _Bench:
+    """One session for every case and every engine, so that each engine has one process."""
+
+    def __init__(self, client: TestClient, workspace: Path) -> None:
+        self._client = client
+        self._workspace = workspace
+        created = client.post("/api/sessions")
+        assert created.status_code == 201, created.text
+        self._path = f"/api/sessions/{created.json()['session_id']}"
+        self._open: tuple[str, str] | None = None
+
+    def close(self) -> None:
+        assert self._client.delete(self._path).status_code == 204
+
+    def _stand_at(self, case: tuple[str, str]) -> None:
+        """Open the case of a network and dynamic data, unless it is the one that is open."""
+        if case == self._open:
+            return
+        network, dyr = case
+        (self._workspace / "dynamics.dyr").write_text(dyr)
+        body = {"primary_path": network, "addfiles": ["dynamics.dyr"]}
+        _ok(self._client.post(f"{self._path}/case", json=body))
+        self._open = case
+
+    def ask(self, case: tuple[str, str], engine: str, analysis: str, **body: Any) -> dict[str, Any]:
+        self._stand_at(case)
+        return dict(_ok(self._client.post(f"{self._path}/{analysis}", json={"engine": engine, **body})))
+
+    def eig(self, case: tuple[str, str], engine: str) -> dict[str, Any]:
+        """The eigenvalues for loads that are impedances, as those of ANDES are if nothing is said."""
+        return self.ask(case, engine, "eig", **({} if engine == "andes" else {"load_model": "impedance"}))
+
+    def modes(self, case: tuple[str, str], engine: str) -> list[complex]:
+        return _modes(self.eig(case, engine))
+
+    def told(self, case: tuple[str, str], engine: str) -> dict[str, str]:
+        """What is not exact in the engine: the state of each entry of its fidelity, by key."""
+        self._stand_at(case)
+        found = _ok(self._client.get(f"{self._path}/fidelity?engine={engine}"))
+        assert found["engine"] == engine
+        return {entry["key"]: entry["state"] for entry in found["entries"]}
+
+    def raised_modes(self, case: tuple[str, str]) -> list[complex]:
+        """The modes in ANDES with the D of each of the four machines raised by its P_m0.
+
+        The topology lists the machines among the generators (kind ``GENROU``, with ``Sn``, the
+        machine MVA base, and ``gen``, the static generator it stands on). P_m0 is the machine's
+        mechanical power at the operating point: its static generator's output from the power
+        flow, in MW, over ``Sn``.
+        """
+        flow = self.ask(case, "andes", "pflow")
+        assert flow["converged"] is True
+        machines = [
+            entry
+            for entry in _ok(self._client.get(f"{self._path}/topology"))["generators"]
+            if entry["kind"] == "GENROU"
+        ]
+        assert len(machines) == 4
+        for machine in machines:
+            params = machine["params"]
+            p_m0 = float(flow["generator_outputs"][str(params["gen"])]["p"]) / float(params["Sn"])
+            _ok(
+                self._client.put(
+                    f"{self._path}/elements/GENROU/{machine['idx']}",
+                    json={"params": {"D": float(params["D"]) + p_m0}},
+                )
+            )
+        found = self.modes(case, "andes")
+        self._open = None  # what is open is no longer the case of the files
+        return found
+
+
 @pytest.fixture(scope="module")
-def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
-    """Both engines' sessions on Kundur GENROU+TGOV1, each with a solved power
-    flow, and the client."""
-    cases = _andes_cases_dir()
-    assert cases is not None
+def bench(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Bench]:
+    from tests.published._bench import CASES
+
     workspace = tmp_path_factory.mktemp("known") / "ws"
     workspace.mkdir(mode=0o700)
-    (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    dyr = _genrou_tgov1_only((cases / "kundur" / "kundur_full.dyr").read_text())
-    assert dyr.count("'GENROU'") == 4
-    assert dyr.count("'TGOV1'") == 4
-    (workspace / "kundur_tgov1.dyr").write_text(dyr)
+    (workspace / "kundur.raw").write_bytes((_kundur() / "kundur.raw").read_bytes())
+    (workspace / "kundur12_6.raw").write_bytes((CASES / "kundur12_6.raw").read_bytes())
     app = make_app(
         workspace=workspace,
         bind_host="127.0.0.1",
         bind_port=8000,
         extra_allowed_hosts=frozenset({"testserver"}),
         extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # A session waits while the others' Julia starts and runs; the
-        # default 180 s would reap it before the test comes back to it.
         idle_timeout_seconds=_IDLE_TIMEOUT_S,
     )
-    case = {"primary_path": "kundur.raw", "addfiles": ["kundur_tgov1.dyr"]}
     with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        flows: dict[str, dict[str, Any]] = {}
-        # A second ANDES session for the run with the raised damping. ANDES
-        # takes an element edit only before setup, which a power flow commits,
-        # so its machines are edited (with the operating point of the plain
-        # session, the same case) before its first power flow, in the test.
-        for name, engine in (("andes", "andes"), ("andes_raised", "andes"), ("sienna", "sienna")):
-            created = client.post("/api/sessions", json={"engine": engine})
-            assert created.status_code == 201, created.text
-            sid = str(created.json()["session_id"])
-            _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-            sessions[name] = sid
-            if name == "andes_raised":
-                continue
-            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
-            assert flow["converged"] is True
-            flows[name] = flow
-        yield {"client": client, "sessions": sessions, "flows": flows}
+        opened = _Bench(client, workspace)
+        yield opened
+        opened.close()
 
 
-def _raise_d_by_pm0(client: TestClient, sid: str, flow: dict[str, Any]) -> int:
-    """Raise each ANDES machine's D by its P_m0 on the machine base, and
-    answer how many machines were raised.
-
-    The topology lists the machines among the generators (kind ``GENROU``,
-    with ``Sn``, the machine MVA base, and ``gen``, the static generator it
-    stands on). P_m0 is the machine's mechanical power at the operating point:
-    its static generator's output from the power flow, in MW, over ``Sn``.
-    ``flow`` is the power flow of another session on the same case: this one
-    must still be before setup for ANDES to take the edits.
-    """
-    topology = _ok(client.get(f"/api/sessions/{sid}/topology"))
-    outputs = flow["generator_outputs"]
-    raised = 0
-    for entry in topology["generators"]:
-        if entry["kind"] != "GENROU":
-            continue
-        params = entry["params"]
-        p_m0 = float(outputs[str(params["gen"])]["p"]) / float(params["Sn"])
-        edited = client.put(
-            f"/api/sessions/{sid}/elements/GENROU/{entry['idx']}",
-            json={"params": {"D": float(params["D"]) + p_m0}},
-        )
-        assert edited.status_code == 200, edited.text
-        raised += 1
-    # The edit leaves no solved power flow; solve again before the analysis.
-    assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
-    return raised
+def _kundur() -> Path:
+    cases = _andes_cases_dir()
+    assert cases is not None
+    return cases / "kundur"
 
 
-def test_tgov1_torque(world: dict[str, Any]) -> None:
-    client: TestClient = world["client"]
-    sessions = world["sessions"]
+def _kundur_with(dyr: str, *models: str) -> tuple[str, str]:
+    """Kundur's network with dynamic data that has each of the models on its four machines."""
+    for model in ("GENROU", *models):
+        assert dyr.count(f"'{model}'") == 4, model
+    return "kundur.raw", dyr
 
-    sienna_eig = _ok(
-        client.post(
-            f"/api/sessions/{sessions['sienna']}/eig", json={"load_model": "impedance"}
-        )
-    )
-    andes_plain = _ok(client.post(f"/api/sessions/{sessions['andes']}/eig", json={}))
 
-    sienna_modes = _modes(sienna_eig)
-    plain_modes = _modes(andes_plain)
+def _full_dyr() -> str:
+    return (_kundur() / "kundur_full.dyr").read_text()
+
+
+def test_tgov1_torque(bench: _Bench) -> None:
+    case = _kundur_with(_genrou_tgov1_only(_full_dyr()), "TGOV1")
+    sienna_modes = bench.modes(case, "sienna")
+    plain_modes = bench.modes(case, "andes")
     assert len(sienna_modes) == len(plain_modes)
     assert len(sienna_modes) > 0
 
@@ -198,9 +224,7 @@ def test_tgov1_torque(world: dict[str, Any]) -> None:
     # by more than four digits.
     assert _matches_four_digits(sienna_modes, plain_modes)
 
-    assert _raise_d_by_pm0(client, sessions["andes_raised"], world["flows"]["andes"]) == 4
-    andes_raised = _ok(client.post(f"/api/sessions/{sessions['andes_raised']}/eig", json={}))
-    raised_modes = _modes(andes_raised)
+    raised_modes = bench.raised_modes(case)
     assert len(raised_modes) == len(sienna_modes)
 
     failures = _matches_four_digits(sienna_modes, raised_modes)
@@ -212,21 +236,12 @@ def test_tgov1_torque(world: dict[str, Any]) -> None:
         )
     )
 
-    # The fidelity endpoint reports the governors on the Sienna session and
-    # nothing on the ANDES one.
-    sienna_fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna']}/fidelity"))
-    assert sienna_fidelity["engine"] == "sienna"
-    governors = {
-        entry["key"]: entry["state"]
-        for entry in sienna_fidelity["entries"]
-        if entry["key"].endswith("/governor")
-    }
-    assert governors == {
+    # The fidelity endpoint reports the governors for Sienna and nothing for ANDES.
+    told = bench.told(case, "sienna")
+    assert {key: state for key, state in told.items() if key.endswith("/governor")} == {
         f"gen:{bus}-1/governor": "known-difference:tgov1-torque" for bus in (1, 2, 3, 4)
     }
-    andes_fidelity = _ok(client.get(f"/api/sessions/{sessions['andes']}/fidelity"))
-    assert andes_fidelity["engine"] == "andes"
-    assert andes_fidelity["entries"] == []
+    assert bench.told(case, "andes") == {}
 
 
 # ---------------------------------------------------------------------------
@@ -242,18 +257,11 @@ _ESAC1A_RECORD = (
     "0.0 0.0 1.0 0.0 0.0 0.0 0.0 {vrmax} -10.0 /\n"
 )
 
-# The cases of the ESAC1A checks: (KF, VRMAX) and the engines each runs in.
+# The cases of the ESAC1A checks: (KF, VRMAX).
 # ``vrmax1`` puts VRMAX under the regulator output of the operating point
 # (about 1.9 pu), where a clamp on V_R, which PSS/E and Sienna have, leaves the
-# exciter no equilibrium; ``vrmax10`` is the same case with the benchmark's
-# VRMAX, in a session of its own so that both runs start from a session that
-# has run nothing. Only ANDES runs them.
-_ESAC1A_CASES: Final = {
-    "kf": ((0.02, 10.0), ("andes", "sienna")),
-    "no_kf": ((0.0, 10.0), ("andes", "sienna")),
-    "vrmax1": ((0.02, 1.0), ("andes",)),
-    "vrmax10": ((0.02, 10.0), ("andes",)),
-}
+# exciter no equilibrium; only ANDES runs it.
+_ESAC1A_CASES: Final = {"kf": (0.02, 10.0), "no_kf": (0.0, 10.0), "vrmax1": (0.02, 1.0)}
 
 
 def _genrou_esac1a(text: str, kf: float, vrmax: float) -> str:
@@ -266,66 +274,19 @@ def _genrou_esac1a(text: str, kf: float, vrmax: float) -> str:
     return "".join(f"{r}/\n" for r in records) + exciters
 
 
-@pytest.fixture(scope="module")
-def esac1a_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
-    """Kundur's four GENROU machines, each with an ESAC1A, in both engines:
-    with the benchmark's rate feedback gain (KF 0.02) and without it (KF 0),
-    and in ANDES with VRMAX under the operating point (``_ESAC1A_CASES``),
-    each with a solved power flow."""
-    cases = _andes_cases_dir()
-    assert cases is not None
-    workspace = tmp_path_factory.mktemp("known-esac1a") / "ws"
-    workspace.mkdir(mode=0o700)
-    (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    full = (cases / "kundur" / "kundur_full.dyr").read_text()
-    for name, ((kf, vrmax), _) in _ESAC1A_CASES.items():
-        dyr = _genrou_esac1a(full, kf, vrmax)
-        assert dyr.count("'GENROU'") == 4 and dyr.count("'ESAC1A'") == 4
-        (workspace / f"kundur_esac1a_{name}.dyr").write_text(dyr)
-    app = make_app(
-        workspace=workspace,
-        bind_host="127.0.0.1",
-        bind_port=8000,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # A session waits while the others' Julia starts and runs; the
-        # default 180 s would reap it before the test comes back to it.
-        idle_timeout_seconds=_IDLE_TIMEOUT_S,
-        # One session per case and engine, more than the default cap of four.
-        max_sessions=sum(len(engines) for _, engines in _ESAC1A_CASES.values()),
-    )
-    with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        for name, (_, engines) in _ESAC1A_CASES.items():
-            for engine in engines:
-                created = client.post("/api/sessions", json={"engine": engine})
-                assert created.status_code == 201, created.text
-                sid = str(created.json()["session_id"])
-                case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_esac1a_{name}.dyr"]}
-                _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
-                sessions[f"{engine}_{name}"] = sid
-        yield {"client": client, "sessions": sessions}
+def _esac1a_case(name: str) -> tuple[str, str]:
+    return _kundur_with(_genrou_esac1a(_full_dyr(), *_ESAC1A_CASES[name]), "ESAC1A")
 
 
-def test_esac1a_rate_feedback(esac1a_world: dict[str, Any]) -> None:
+def test_esac1a_rate_feedback(bench: _Bench) -> None:
     """ANDES's ESAC1A computes the rate feedback (its washout ``WF`` of
     ``VFE``) and never subtracts it at the summing point, where IEEE 421.5 and
     Sienna subtract ``V_F``. So KF does nothing in ANDES, and Sienna with KF 0
     gives ANDES's modes to four digits while Sienna with the benchmark's KF
     does not."""
-    client: TestClient = esac1a_world["client"]
-    sessions = esac1a_world["sessions"]
-
-    def modes(name: str) -> list[complex]:
-        engine = name.split("_", 1)[0]
-        body = {} if engine == "andes" else {"load_model": "impedance"}
-        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
-
-    andes_kf = modes("andes_kf")
-    andes_no_kf = modes("andes_no_kf")
-    sienna_kf = modes("sienna_kf")
-    sienna_no_kf = modes("sienna_no_kf")
+    kf, no_kf = _esac1a_case("kf"), _esac1a_case("no_kf")
+    andes_kf, andes_no_kf = bench.modes(kf, "andes"), bench.modes(no_kf, "andes")
+    sienna_kf, sienna_no_kf = bench.modes(kf, "sienna"), bench.modes(no_kf, "sienna")
     assert andes_kf and sienna_kf
 
     # KF moves nothing in ANDES: the feedback never reaches the regulator.
@@ -344,19 +305,14 @@ def test_esac1a_rate_feedback(esac1a_world: dict[str, Any]) -> None:
             )
         )
 
-    # The fidelity endpoint reports the exciters on the Sienna session.
-    fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna_kf']}/fidelity"))
-    exciters = {
-        entry["key"]: entry["state"]
-        for entry in fidelity["entries"]
-        if entry["key"].endswith("/exciter")
-    }
-    assert exciters == {
+    # The fidelity endpoint reports the exciters for Sienna.
+    told = bench.told(kf, "sienna")
+    assert {key: state for key, state in told.items() if key.endswith("/exciter")} == {
         f"gen:{bus}-1/exciter": "known-difference:esac1a-rate-feedback" for bus in (1, 2, 3, 4)
     }
 
 
-def test_esac1a_regulator_limits(esac1a_world: dict[str, Any]) -> None:
+def test_esac1a_regulator_limits(bench: _Bench) -> None:
     """ANDES's ESAC1A has VRMAX and VRMIN among its data and no limit on the
     regulator output V_R in its equations: the exciter's integrator takes
     ``LVG_y - VFE``, the gated ``LA_y`` (V_A), where IEEE 421.5 and Sienna
@@ -366,24 +322,17 @@ def test_esac1a_regulator_limits(esac1a_world: dict[str, Any]) -> None:
     clamped V_R could not (the exciter voltage would fall at (VRMAX - VFE) /
     TE). Sienna's clamp is not exercised: inside the limits it is the
     identity, which is all the modes of ``test_esac1a_rate_feedback`` see."""
-    client: TestClient = esac1a_world["client"]
-    sessions = esac1a_world["sessions"]
     variables = [f"{var} ESAC1A 1" for var in ("LA_y", "VFE", "INT_y", "vout")]
 
     def run(name: str) -> dict[str, list[float]]:
-        answer = _ok(
-            client.post(
-                f"/api/sessions/{sessions[name]}/tds",
-                json={"tf": 0.5, "dae_vars": variables},
-            )
-        )
+        answer = bench.ask(_esac1a_case(name), "andes", "tds", tf=0.5, dae_vars=variables)
         assert answer["converged"] is True
         return {
             str(v["name"]).split()[0]: [float(x) for x in v["values"]]
             for v in answer["traces"]["variables"]
         }
 
-    limited, unlimited = run("andes_vrmax1"), run("andes_vrmax10")
+    limited, unlimited = run("vrmax1"), run("kf")
     assert set(limited) == set(unlimited)
     for name, series in limited.items():
         assert series == pytest.approx(unlimited[name], rel=1e-12, abs=1e-12), name
@@ -417,86 +366,27 @@ def _genrou_with(text: str, governor: str) -> str:
     return "".join(f"{r}/\n" for r in records) + governors
 
 
-@pytest.fixture(scope="module", params=sorted(_GOVERNOR_RECORDS))
-def governor_world(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[dict[str, Any]]:
-    """Kundur's four GENROU machines, each with the benchmark's governor, in
-    both engines and in a second ANDES session left before setup for the
-    raised damping, as ``world`` holds them for TGOV1."""
-    governor = str(request.param)
-    cases = _andes_cases_dir()
-    assert cases is not None
-    workspace = tmp_path_factory.mktemp(f"known-{governor.lower()}") / "ws"
-    workspace.mkdir(mode=0o700)
-    (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    dyr = _genrou_with((cases / "kundur" / "kundur_full.dyr").read_text(), governor)
-    assert dyr.count("'GENROU'") == 4 and dyr.count(f"'{governor}'") == 4
-    (workspace / "kundur_governor.dyr").write_text(dyr)
-    app = make_app(
-        workspace=workspace,
-        bind_host="127.0.0.1",
-        bind_port=8000,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # A session waits while the others' Julia starts and runs; the
-        # default 180 s would reap it before the test comes back to it.
-        idle_timeout_seconds=_IDLE_TIMEOUT_S,
-    )
-    case = {"primary_path": "kundur.raw", "addfiles": ["kundur_governor.dyr"]}
-    with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        flows: dict[str, dict[str, Any]] = {}
-        for name, engine in (("andes", "andes"), ("andes_raised", "andes"), ("sienna", "sienna")):
-            created = client.post("/api/sessions", json={"engine": engine})
-            assert created.status_code == 201, created.text
-            sid = str(created.json()["session_id"])
-            _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-            sessions[name] = sid
-            if name == "andes_raised":
-                continue
-            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
-            assert flow["converged"] is True
-            flows[name] = flow
-        yield {"governor": governor, "client": client, "sessions": sessions, "flows": flows}
-
-
-def test_governor_torque(governor_world: dict[str, Any]) -> None:
+@pytest.mark.parametrize("governor", sorted(_GOVERNOR_RECORDS))
+def test_governor_torque(bench: _Bench, governor: str) -> None:
     """The check of ``gast-torque`` and ``hygov-torque``: Sienna's GasTG and
     HydroTurbineGov hand the machine a torque of their power over omega, as
     its SteamTurbineGov1 does (``tgov1-torque``), where ANDES's GAST and HYGOV
     hand it the power. ANDES with each machine's D raised by its P_m0 gives
     Sienna's modes to four digits, and without the raise it does not."""
-    client: TestClient = governor_world["client"]
-    sessions = governor_world["sessions"]
-    governor = governor_world["governor"]
-
-    sienna_modes = _modes(
-        _ok(client.post(f"/api/sessions/{sessions['sienna']}/eig", json={"load_model": "impedance"}))
-    )
-    plain_modes = _modes(_ok(client.post(f"/api/sessions/{sessions['andes']}/eig", json={})))
+    case = _kundur_with(_genrou_with(_full_dyr(), governor), governor)
+    sienna_modes, plain_modes = bench.modes(case, "sienna"), bench.modes(case, "andes")
     assert sienna_modes and len(sienna_modes) == len(plain_modes)
     assert _matches_four_digits(sienna_modes, plain_modes)
 
-    assert _raise_d_by_pm0(client, sessions["andes_raised"], governor_world["flows"]["andes"]) == 4
-    raised_modes = _modes(
-        _ok(client.post(f"/api/sessions/{sessions['andes_raised']}/eig", json={}))
-    )
+    raised_modes = bench.raised_modes(case)
     assert len(raised_modes) == len(sienna_modes)
     failures = _matches_four_digits(sienna_modes, raised_modes)
     if governor == "HYGOV":
-        # The raise accounts for most of the HYGOV difference but not all:
-        # the 0.637 Hz mode keeps a relative difference of 1.37e-3 in its
-        # real part (8.5e-5 in its imaginary part) after it, where without it
-        # the difference is larger; every other mode matches to four digits.
-        # The remainder is not explained. The one structural difference found
-        # in the two HYGOV implementations, ANDES's integral gain of 1 where
-        # Sienna's is 1/(r Tr), is not it: test_hygov_integral_gain gives both
-        # engines the same gain and the remainder stays. The check holds it to
-        # 2e-3 so that it cannot grow unnoticed.
+        # What is left is the integral gain, 1 in ANDES and 1/(r Tr) in Sienna: it leaves the
+        # 0.637 Hz mode 6e-5 apart in its real part (test_hygov_integral_gain).
         plain = {mode: (re_d, im_d) for mode, _, re_d, im_d in _matches_four_digits(sienna_modes, plain_modes)}
         for mode, _, re_diff, im_diff in failures:
-            assert re_diff <= 2e-3 and im_diff <= 2e-4, (mode, re_diff, im_diff)
+            assert re_diff <= 1e-4 and im_diff <= 1e-5, (mode, re_diff, im_diff)
             assert mode in plain and re_diff < plain[mode][0], (mode, re_diff, plain.get(mode))
         failures = []
     assert failures == [], (
@@ -507,14 +397,9 @@ def test_governor_torque(governor_world: dict[str, Any]) -> None:
         )
     )
 
-    fidelity = _ok(client.get(f"/api/sessions/{sessions['sienna']}/fidelity"))
-    governors = {
-        entry["key"]: entry["state"]
-        for entry in fidelity["entries"]
-        if entry["key"].endswith("/governor")
-    }
+    told = bench.told(case, "sienna")
     entry_id = f"{governor.lower()}-torque"
-    assert governors == {
+    assert {key: state for key, state in told.items() if key.endswith("/governor")} == {
         f"gen:{bus}-1/governor": f"known-difference:{entry_id}" for bus in (1, 2, 3, 4)
     }
 
@@ -524,15 +409,6 @@ def test_governor_torque(governor_world: dict[str, Any]) -> None:
 _HYGOV_R: Final = 0.075
 _HYGOV_TR: Final = 12.0
 _HYGOV_TR_UNIT_GAIN: Final = 1.0 / _HYGOV_R
-
-# The sessions of the HYGOV gain check: name, engine and Tr.
-_HYGOV_GAIN_SESSIONS: Final = (
-    ("andes_bench", "andes", _HYGOV_TR),
-    ("andes_unit_gain", "andes", _HYGOV_TR_UNIT_GAIN),
-    ("andes_unit_gain_raised", "andes", _HYGOV_TR_UNIT_GAIN),
-    ("sienna_bench", "sienna", _HYGOV_TR),
-    ("sienna_unit_gain", "sienna", _HYGOV_TR_UNIT_GAIN),
-)
 
 
 def _genrou_hygov(text: str, tr: float) -> str:
@@ -553,99 +429,48 @@ def _eigenvalues(payload: dict[str, Any]) -> list[complex]:
     return [complex(pair["real"], pair["imag"]) for pair in payload["eigenvalues"]]
 
 
-@pytest.fixture(scope="module")
-def hygov_gain_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
-    """Kundur's four GENROU machines, each with the benchmark's HYGOV, with its
-    Tr (12 s) and with Tr = 1/r, in both engines (a power flow solved), and a
-    third ANDES session with Tr = 1/r left before setup for the raised
-    damping."""
-    cases = _andes_cases_dir()
-    assert cases is not None
-    workspace = tmp_path_factory.mktemp("known-hygov-gain") / "ws"
-    workspace.mkdir(mode=0o700)
-    (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    full = (cases / "kundur" / "kundur_full.dyr").read_text()
-    for tr in (_HYGOV_TR, _HYGOV_TR_UNIT_GAIN):
-        dyr = _genrou_hygov(full, tr)
-        assert dyr.count("'GENROU'") == 4 and dyr.count("'HYGOV'") == 4
-        (workspace / f"kundur_hygov_{tr:.4f}.dyr").write_text(dyr)
-    app = make_app(
-        workspace=workspace,
-        bind_host="127.0.0.1",
-        bind_port=8000,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # A session waits while the others' Julia starts and runs; the
-        # default 180 s would reap it before the test comes back to it.
-        idle_timeout_seconds=_IDLE_TIMEOUT_S,
-        max_sessions=len(_HYGOV_GAIN_SESSIONS),
-    )
-    with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        flows: dict[str, dict[str, Any]] = {}
-        for name, engine, tr in _HYGOV_GAIN_SESSIONS:
-            created = client.post("/api/sessions", json={"engine": engine})
-            assert created.status_code == 201, created.text
-            sid = str(created.json()["session_id"])
-            case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_hygov_{tr:.4f}.dyr"]}
-            _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-            sessions[name] = sid
-            if name.endswith("_raised"):
-                continue
-            flow = _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))
-            assert flow["converged"] is True
-            flows[name] = flow
-        yield {"client": client, "sessions": sessions, "flows": flows}
-
-
-def test_hygov_integral_gain(hygov_gain_world: dict[str, Any]) -> None:
+def test_hygov_integral_gain(bench: _Bench) -> None:
     """ANDES's HYGOV integrates the filtered error with gain 1 (``gtpos`` has
     ``e_str='LG_y'`` and no time constant; its ``tr = r * Tr`` is computed and
     never used), so its PI is ``1/r + 1/s`` where PSS/E's and Sienna's is
     ``1/r + 1/(r Tr s)``; the two are one where ``r * Tr = 1``. Tr therefore
     moves no eigenvalue in ANDES and moves the slow governor poles in Sienna.
 
-    It is not the remainder of ``hygov-torque``: with Tr = 1/r in both
-    engines and the torque raise in ANDES, the 0.637 Hz mode stays as far
-    apart as with the benchmark's Tr (1.43e-3 relative in its real part,
-    against 1.37e-3), and every other mode above 0.05 Hz agrees to four
-    digits. This check holds both findings."""
-    client: TestClient = hygov_gain_world["client"]
-    sessions = hygov_gain_world["sessions"]
-
-    def eig(name: str) -> dict[str, Any]:
-        body = {"load_model": "impedance"} if name.startswith("sienna") else {}
-        return dict(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
+    It is what the torque leaves of the difference: with Tr = 1/r in both engines and the torque
+    raise in ANDES the modes above 0.05 Hz agree to a few 1e-6, where with the benchmark's Tr the
+    0.637 Hz mode is 6e-5 apart in its real part."""
+    at_bench, at_unit = (
+        _kundur_with(_genrou_hygov(_full_dyr(), tr), "HYGOV") for tr in (_HYGOV_TR, _HYGOV_TR_UNIT_GAIN)
+    )
 
     # Tr moves nothing in ANDES, slow poles included: its integral gain does
     # not depend on it.
-    andes_bench, andes_unit = _eigenvalues(eig("andes_bench")), _eigenvalues(eig("andes_unit_gain"))
+    andes_bench, andes_unit = (
+        _eigenvalues(bench.eig(case, "andes")) for case in (at_bench, at_unit)
+    )
     assert len(andes_bench) == len(andes_unit)
     for value in andes_bench:
         assert abs(_closest(value, andes_unit) - value) <= 1e-9 * max(abs(value), 1.0), value
 
     # Tr moves Sienna's slow governor poles (one by about a tenth: -0.0331 to
     # -0.0299 per second).
-    sienna_bench_eig, sienna_unit_eig = eig("sienna_bench"), eig("sienna_unit_gain")
-    sienna_bench, sienna_unit = _eigenvalues(sienna_bench_eig), _eigenvalues(sienna_unit_eig)
+    sienna_unit_eig = bench.eig(at_unit, "sienna")
+    sienna_bench = _eigenvalues(bench.eig(at_bench, "sienna"))
+    sienna_unit = _eigenvalues(sienna_unit_eig)
     moved = max(
         abs(_closest(value, sienna_unit) - value) / max(abs(value), 1e-9) for value in sienna_bench
     )
     assert moved > 1e-2, moved
 
-    # With the gains equal, the 0.637 Hz remainder is still there.
-    raised = _raise_d_by_pm0(
-        client, sessions["andes_unit_gain_raised"], hygov_gain_world["flows"]["andes_unit_gain"]
-    )
-    assert raised == 4
-    andes_raised = _modes(eig("andes_unit_gain_raised"))
-    sienna_modes = _modes(sienna_unit_eig)
-    assert len(andes_raised) == len(sienna_modes)
-    failures = _matches_four_digits(sienna_modes, andes_raised)
-    assert failures, "the 0.637 Hz remainder is gone: revisit hygov-torque"
-    for mode, _, re_diff, im_diff in failures:
-        assert abs(abs(mode.imag) / (2 * math.pi) - 0.637) < 0.01, mode
-        assert 1e-3 <= re_diff <= 2e-3 and im_diff <= 2e-4, (mode, re_diff, im_diff)
+    # With the gains equal and the torque raise nothing is left of the difference.
+    raised = bench.raised_modes(at_unit)
+    apart = {}
+    for name, found in (("bench", bench.modes(at_bench, "sienna")), ("unit", _modes(sienna_unit_eig))):
+        assert len(found) == len(raised)
+        pairs = [(mode, _closest(mode, raised)) for mode in found]
+        apart[name] = max(abs(mode - other) / abs(mode) for mode, other in pairs)
+    assert apart["unit"] < 1e-5, apart
+    assert _matches_four_digits(_modes(sienna_unit_eig), raised) == []
 
 
 # ---------------------------------------------------------------------------
@@ -660,15 +485,11 @@ _EXST1_RECORD = (
     "{bus} 'EXST1' 1 0.01 5.0 -5.0 10.0 20.0 200.0 0.1 {vrmax} {vrmin} 0.0 0.0 0.1 /\n"
 )
 
-# The cases of the EXST1 check: (VRMAX, VRMIN) and the engines each runs in.
+# The cases of the EXST1 check: (VRMAX, VRMIN).
 # ``vrmax1`` puts the upper limit under the field voltage of the operating
 # point (about 1.9 pu), which a limiter on the regulator's output could not
 # hold; only ANDES runs it.
-_EXST1_CASES: Final = {
-    "vrmin0": ((6.0, 0.0), ("andes", "sienna")),
-    "vrmin_low": ((6.0, -1.0), ("andes", "sienna")),
-    "vrmax1": ((1.0, -1.0), ("andes",)),
-}
+_EXST1_CASES: Final = {"vrmin0": (6.0, 0.0), "vrmin_low": (6.0, -1.0), "vrmax1": (1.0, -1.0)}
 
 # The ANDES variables of the first machine's EXST1 that show its limiter: the
 # regulator's output, the washout output the limiter is keyed on, the two
@@ -686,46 +507,7 @@ def _genrou_exst1(text: str, vrmax: float, vrmin: float) -> str:
     return "".join(f"{r}/\n" for r in records) + exciters
 
 
-@pytest.fixture(scope="module")
-def exst1_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
-    """Kundur's four GENROU machines, each with the benchmark's EXST1, with
-    the limits of ``_EXST1_CASES``, each in its engines with a solved power
-    flow."""
-    cases = _andes_cases_dir()
-    assert cases is not None
-    workspace = tmp_path_factory.mktemp("known-exst1") / "ws"
-    workspace.mkdir(mode=0o700)
-    (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    full = (cases / "kundur" / "kundur_full.dyr").read_text()
-    for name, ((vrmax, vrmin), _) in _EXST1_CASES.items():
-        (workspace / f"kundur_exst1_{name}.dyr").write_text(_genrou_exst1(full, vrmax, vrmin))
-    app = make_app(
-        workspace=workspace,
-        bind_host="127.0.0.1",
-        bind_port=8000,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # A session waits while the others' Julia starts and runs; the
-        # default 180 s would reap it before the test comes back to it.
-        idle_timeout_seconds=_IDLE_TIMEOUT_S,
-        # One session per case and engine, more than the default cap of four.
-        max_sessions=sum(len(engines) for _, engines in _EXST1_CASES.values()),
-    )
-    with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        for name, (_, engines) in _EXST1_CASES.items():
-            for engine in engines:
-                created = client.post("/api/sessions", json={"engine": engine})
-                assert created.status_code == 201, created.text
-                sid = str(created.json()["session_id"])
-                case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_exst1_{name}.dyr"]}
-                _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
-                sessions[f"{engine}_{name}"] = sid
-        yield {"client": client, "sessions": sessions}
-
-
-def test_exst1_output_limiter(exst1_world: dict[str, Any]) -> None:
+def test_exst1_output_limiter(bench: _Bench) -> None:
     """ANDES's EXST1 decides whether the field voltage is at a limit from its
     rate feedback's washout output (``HLR`` limits ``WF_y``), not from the
     regulator's output ``LR_y``, and its limits leave out the terminal
@@ -739,19 +521,16 @@ def test_exst1_output_limiter(exst1_world: dict[str, Any]) -> None:
     above the upper limit, and the field voltage follows it there. With VRMIN
     -1 and VRMAX 6 neither limit is reached at the operating point, and the
     modes agree to four digits: the difference is in the limiter alone."""
-    client: TestClient = exst1_world["client"]
-    sessions = exst1_world["sessions"]
-
-    def run(name: str, **extra: Any) -> Any:
-        engine = name.split("_", 1)[0]
-        body: dict[str, Any] = {"tf": 0.1, **extra}
-        if engine == "sienna":
-            body["load_model"] = "impedance"
-        return _ok(client.post(f"/api/sessions/{sessions[name]}/tds", json=body))
+    cases = {
+        name: _kundur_with(_genrou_exst1(_full_dyr(), *limits), "EXST1")
+        for name, limits in _EXST1_CASES.items()
+    }
 
     def andes_limiter(name: str) -> tuple[bool, dict[str, list[float]]]:
         """The run's convergence and the first machine's EXST1 variables."""
-        answer = run(name, dae_vars=[f"{var} EXST1 1" for var in _EXST1_VARS])
+        answer = bench.ask(
+            cases[name], "andes", "tds", tf=0.1, dae_vars=[f"{var} EXST1 1" for var in _EXST1_VARS]
+        )
         series = {
             str(v["name"]).split()[0]: [float(x) for x in v["values"]]
             for v in answer["traces"]["variables"]
@@ -762,23 +541,20 @@ def test_exst1_output_limiter(exst1_world: dict[str, Any]) -> None:
     def steps(series: dict[str, list[float]]) -> list[tuple[float, ...]]:
         return list(zip(*(series[v] for v in _EXST1_VARS), strict=True))
 
-    def modes(name: str) -> list[complex]:
-        engine = name.split("_", 1)[0]
-        body = {} if engine == "andes" else {"load_model": "impedance"}
-        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
-
-    andes_low, sienna_low = modes("andes_vrmin_low"), modes("sienna_vrmin_low")
+    inside = cases["vrmin_low"]
+    andes_low, sienna_low = bench.modes(inside, "andes"), bench.modes(inside, "sienna")
     assert andes_low and len(andes_low) == len(sienna_low)
     assert _matches_four_digits(sienna_low, andes_low) == []
     assert _matches_four_digits(andes_low, sienna_low) == []
 
-    assert run("sienna_vrmin0")["converged"] is True
-    assert run("andes_vrmin_low")["converged"] is True
+    held_at = bench.ask(cases["vrmin0"], "sienna", "tds", tf=0.1, load_model="impedance")
+    assert held_at["converged"] is True
+    assert bench.ask(inside, "andes", "tds", tf=0.1)["converged"] is True
 
     # VRMIN 0: the limiter's input (the washout output, 0) sits on its lower
     # limit, so the field voltage is that limit, 0, at every step, while the
     # regulator's output stays inside both limits.
-    converged, held = andes_limiter("andes_vrmin0")
+    converged, held = andes_limiter("vrmin0")
     assert converged is False
     for step, (_lr, wf, low, high, vout) in enumerate(steps(held)):
         assert wf == 0.0 and low == 0.0 and high == 6.0, step
@@ -788,7 +564,7 @@ def test_exst1_output_limiter(exst1_world: dict[str, Any]) -> None:
     # VRMAX 1: the regulator's output is above the upper limit, the limiter's
     # input (0) is inside both limits, and the field voltage is the
     # regulator's output.
-    converged, above = andes_limiter("andes_vrmax1")
+    converged, above = andes_limiter("vrmax1")
     assert converged is True
     for step, (lr, wf, low, high, vout) in enumerate(steps(above)):
         assert wf == 0.0 and low == -1.0 and high == 1.0, step
@@ -816,58 +592,15 @@ def _genrou_exac1(text: str, tr: float) -> str:
     return "".join(f"{r}/\n" for r in records) + exciters
 
 
-@pytest.fixture(scope="module")
-def exac1_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
-    """Kundur's four GENROU machines, each with the benchmark's EXAC1, with
-    its TR (0.01 s) and with TR 0, in both engines with a solved power flow."""
-    cases = _andes_cases_dir()
-    assert cases is not None
-    workspace = tmp_path_factory.mktemp("known-exac1") / "ws"
-    workspace.mkdir(mode=0o700)
-    (workspace / "kundur.raw").write_bytes((cases / "kundur" / "kundur.raw").read_bytes())
-    full = (cases / "kundur" / "kundur_full.dyr").read_text()
-    for name, tr in (("tr", 0.01), ("no_tr", 0.0)):
-        (workspace / f"kundur_exac1_{name}.dyr").write_text(_genrou_exac1(full, tr))
-    app = make_app(
-        workspace=workspace,
-        bind_host="127.0.0.1",
-        bind_port=8000,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver", "http://localhost"}),
-        # A session waits while the others' Julia starts and runs; the
-        # default 180 s would reap it before the test comes back to it.
-        idle_timeout_seconds=_IDLE_TIMEOUT_S,
-    )
-    with TestClient(app) as client:
-        sessions: dict[str, str] = {}
-        for engine in ("andes", "sienna"):
-            for name in ("tr", "no_tr"):
-                created = client.post("/api/sessions", json={"engine": engine})
-                assert created.status_code == 201, created.text
-                sid = str(created.json()["session_id"])
-                case = {"primary_path": "kundur.raw", "addfiles": [f"kundur_exac1_{name}.dyr"]}
-                _ok(client.post(f"/api/sessions/{sid}/case", json=case))
-                assert _ok(client.post(f"/api/sessions/{sid}/pflow", json={}))["converged"] is True
-                sessions[f"{engine}_{name}"] = sid
-        yield {"client": client, "sessions": sessions}
-
-
-def test_exac1_transducer(exac1_world: dict[str, Any]) -> None:
+def test_exac1_transducer(bench: _Bench) -> None:
     """ANDES's EXAC1 computes the transducer lag (``LG``, time constant TR)
     and never uses it: the summing point takes the terminal voltage ``v``
     itself, where Sienna, like IEEE 421.5, takes the lagged one. So TR does
     nothing in ANDES, and Sienna with TR 0 gives ANDES's modes to four digits
     while Sienna with the benchmark's TR does not."""
-    client: TestClient = exac1_world["client"]
-    sessions = exac1_world["sessions"]
-
-    def modes(name: str) -> list[complex]:
-        engine = name.split("_", 1)[0]
-        body = {} if engine == "andes" else {"load_model": "impedance"}
-        return _modes(_ok(client.post(f"/api/sessions/{sessions[name]}/eig", json=body)))
-
-    andes_tr, andes_no_tr = modes("andes_tr"), modes("andes_no_tr")
-    sienna_tr, sienna_no_tr = modes("sienna_tr"), modes("sienna_no_tr")
+    tr, no_tr = (_kundur_with(_genrou_exac1(_full_dyr(), lag), "EXAC1") for lag in (0.01, 0.0))
+    andes_tr, andes_no_tr = bench.modes(tr, "andes"), bench.modes(no_tr, "andes")
+    sienna_tr, sienna_no_tr = bench.modes(tr, "sienna"), bench.modes(no_tr, "sienna")
     assert andes_tr and sienna_tr
 
     assert _matches_four_digits(andes_tr, andes_no_tr) == []
@@ -882,3 +615,72 @@ def test_exac1_transducer(exac1_world: dict[str, Any]) -> None:
                 for mode, other, re_diff, im_diff in failures
             )
         )
+
+
+#: Where the stabiliser goes in (VOS), its gain (KS) and its filter (A1 to A4).
+_ESST1A_CASES: Final = {
+    "before": (1, 20.0, "0.01 0.0001 0.01 0.0001"),
+    "after": (2, 20.0, "0.01 0.0001 0.01 0.0001"),
+    "none": (2, 0.0, "0.01 0.0001 0.01 0.0001"),
+    "lags": (1, 20.0, "0.01 0 0.01 0"),
+    "one_lag": (1, 20.0, "0.01 0 0 0"),
+}
+
+
+def _esst1a_case(name: str) -> tuple[str, str]:
+    """Kundur's Example 12.6 with an ESST1A of gain 200 and an IEEEST on each machine."""
+    from tests.published._bench import CASES
+
+    vos, ks, filters = _ESST1A_CASES[name]
+    controls = "".join(
+        f"{bus} 'ESST1A' 1 1 {vos} 0.01 99 -99 1 1 1 1 200 0 99 -99 99 -99 0 0 1 0 0 /\n"
+        f"{bus} 'IEEEST' 1 1 0 {filters} 0 0 0.05 0.02 3 5.4 10 10 {ks} 0.2 -0.2 0 0 /\n"
+        for bus in (1, 2, 3, 4)
+    )
+    return "kundur12_6.raw", (CASES / "kundur12_6.dyr").read_text() + controls
+
+
+def _slow_modes(bench: _Bench, name: str, engine: str) -> list[complex]:
+    """The modes with an imaginary part under 60 rad/s."""
+    found = bench.modes(_esst1a_case(name), engine)
+    return [mode for mode in found if mode.imag > 0 and abs(mode) < 60.0]
+
+
+def _between_areas(modes: list[complex]) -> complex:
+    return min((mode for mode in modes if mode.imag > 2.5), key=lambda mode: mode.imag)
+
+
+def test_ieeest_second_filter(bench: _Bench) -> None:
+    """ANDES leaves the second filter of an IEEEST out when A4 is 0, its lag A3 with it: the case
+    has the modes of one with A3 at 0, where Sienna has the lag. With A4 the two agree
+    (``test_esst1a_stabiliser_input``)."""
+    andes, sienna = (_slow_modes(bench, "lags", engine) for engine in ("andes", "sienna"))
+    assert _matches_four_digits(andes, _slow_modes(bench, "one_lag", "andes")) == []
+    assert _between_areas(andes) == pytest.approx(-0.6992 + 3.8598j, abs=1e-3)
+    assert _between_areas(sienna) == pytest.approx(-0.7043 + 3.8899j, abs=1e-3)
+    assert bench.told(_esst1a_case("lags"), "andes") == {
+        f"gen:{bus}-1/pss": "known-difference:ieeest-second-filter" for bus in (1, 2, 3, 4)
+    }
+    assert bench.told(_esst1a_case("one_lag"), "andes") == {}
+
+
+def test_esst1a_stabiliser_input(bench: _Bench) -> None:
+    """ANDES adds the stabiliser's signal at the input of the regulator whatever VOS says, where
+    VOS 2 puts it after the gain. So the modes of ANDES are the same with either, those of Sienna
+    are ANDES's to four digits with VOS 1, and with VOS 2 the stabiliser does next to nothing in
+    Sienna: its mode between the areas is that of a machine without one."""
+    modes = {
+        f"{engine}_{name}": _slow_modes(bench, name, engine)
+        for name in ("before", "after", "none")
+        for engine in ("andes", "sienna")
+    }
+    assert _matches_four_digits(modes["andes_before"], modes["andes_after"]) == []
+    assert _matches_four_digits(modes["andes_before"], modes["sienna_before"]) == []
+    assert _matches_four_digits(modes["andes_none"], modes["sienna_none"]) == []
+    assert _between_areas(modes["andes_before"]).real < -0.5
+    assert abs(_between_areas(modes["sienna_after"]) - _between_areas(modes["sienna_none"])) < 0.05
+    # A session of ANDES says which exciters it is about, and only where the record asks for it.
+    assert bench.told(_esst1a_case("after"), "andes") == {
+        f"gen:{bus}-1/exciter": "known-difference:esst1a-stabiliser-input" for bus in (1, 2, 3, 4)
+    }
+    assert bench.told(_esst1a_case("before"), "andes") == {}

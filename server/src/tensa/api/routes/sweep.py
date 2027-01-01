@@ -43,11 +43,13 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
+from tensa.api.calculation import engine_problem
 from tensa.api.schemas import ProblemDetails
-from tensa.core.errors import EngineUnsupportedError
+from tensa.api.schemas.engine_choice import RanInAnEngine
+from tensa.core.errors import EngineUnavailableError, EngineUnsupportedError
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -84,7 +86,7 @@ def _manager(request: Request | WebSocket) -> SessionManager:
 # ---- response shapes -------------------------------------------------------
 
 
-class StartSweepResponse(BaseModel):
+class StartSweepResponse(RanInAnEngine):
     """Response body for ``POST /sessions/{id}/sweep``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -127,7 +129,7 @@ class StartSweepResponse(BaseModel):
         409: {
             "model": ProblemDetails,
             "description": (
-                "A sweep is already running on this session OR no "
+                "A sweep is already running on this session, the engine has no sweep, OR no "
                 "snapshot was found by the requested name."
             ),
         },
@@ -176,7 +178,8 @@ async def start_sweep(
     }
 
     try:
-        sweep_id = await mgr.start_sweep(session_id, sweep_args)
+        engine = mgr.engine_of_run(session_id, "run_sweep", body.engine)
+        sweep_id = await mgr.start_sweep(session_id, sweep_args, engine=engine)
     except SessionExpiredError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -190,18 +193,14 @@ async def start_sweep(
             detail=str(exc),
             headers={"Retry-After": "5"},
         ) from exc
-    except EngineUnsupportedError as exc:
-        # 409: the session's engine has no sweep; the detail names the ones that do.
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
+    except (EngineUnsupportedError, EngineUnavailableError) as exc:
+        raise engine_problem(exc) from exc
 
     # v3.1 Unit 5c: ``job_id`` aliases ``sweep_id`` (same value across both
     # fields) — the sweep is registered as a first-class job inside
     # ``SessionManager.start_sweep``. Additive: nothing is removed.
     return StartSweepResponse(
-        sweep_id=sweep_id, total=len(values), job_id=sweep_id
+        engine=engine, sweep_id=sweep_id, total=len(values), job_id=sweep_id
     )
 
 

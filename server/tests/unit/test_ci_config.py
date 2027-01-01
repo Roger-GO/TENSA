@@ -610,7 +610,9 @@ def test_audit_workflow_checks_both_halves_on_a_schedule() -> None:
     python = _run_text(jobs["python"])
     assert '"./server[mcp]"' in python
     assert '"./server[mcp]" "mcp<2"' in python
-    assert python.count("pip-audit --path") == 2
+    # So are the engines that are extras.
+    assert '"./server[mcp,pandapower,veragrid]"' in python
+    assert python.count("pip-audit --path") == 3
 
 
 # Windows caps one environment variable, name and value together, at 32767
@@ -702,6 +704,10 @@ def test_the_sienna_job_sets_the_environment_up_and_runs_both_test_suites() -> N
     julia_tests = _step_index(steps, "server/tests/julia/$file")
     pytest_tests = _step_index(steps, "pytest -m sienna")
     assert warm < julia_tests < pytest_tests
+    # The modules are compiled in the part that holds the test of them, and only there.
+    assert "matrix.part != 'others' && '--no-compile'" in steps[warm]["run"]
+    (others,) = [p for p in job["strategy"]["matrix"]["include"] if p["part"] == "others"]
+    assert "test_sienna_compiled.py" not in others["tests"]  # it is not left out of tests/integration
     # Every Julia test file of the folder runs, so a module's new file cannot
     # be left out of CI.
     julia_files = sorted(
@@ -709,6 +715,7 @@ def test_the_sienna_job_sets_the_environment_up_and_runs_both_test_suites() -> N
     )
     assert julia_files == [
         "runtests.jl",
+        "runtests_case.jl",
         "runtests_dcpf.jl",
         "runtests_dyn.jl",
         "runtests_edit.jl",
@@ -736,8 +743,8 @@ def test_every_test_marked_sienna_is_in_exactly_one_part_of_the_sienna_matrix() 
     assert [entry["part"] for entry in include].count("julia") == 1
     marked = sorted(
         path.relative_to(REPO_ROOT / "server").as_posix()
-        for path in (REPO_ROOT / "server" / "tests" / "integration").glob("test_*.py")
-        if "pytest.mark.sienna" in path.read_text(encoding="utf-8")
+        for path in (REPO_ROOT / "server" / "tests").rglob("test_*.py")
+        if path.name != Path(__file__).name and "pytest.mark.sienna" in path.read_text(encoding="utf-8")
     )
     named: dict[str, int] = {}
     catch_all = None
@@ -750,8 +757,10 @@ def test_every_test_marked_sienna_is_in_exactly_one_part_of_the_sienna_matrix() 
             named[name] = named.get(name, 0) + 1
     assert catch_all is not None
     ignored = {w.removeprefix("--ignore=") for w in str(catch_all["tests"]).split() if w.startswith("--ignore=")}
+    folders = [w for w in str(catch_all["tests"]).split() if (REPO_ROOT / "server" / w).is_dir()]
     for name in marked:
         explicit = named.get(name, 0)
+        assert explicit or sum(name.startswith(f"{folder}/") for folder in folders) == 1, name
         if name in ignored:
             assert explicit >= 1, name
         else:
@@ -763,6 +772,43 @@ def test_every_test_marked_sienna_is_in_exactly_one_part_of_the_sienna_matrix() 
     assert filters[1] == f"not ({filters[0]})"
     for name, count in named.items():
         assert count == (2 if name.endswith("test_model_audits.py") else 1), name
+
+
+def test_the_engines_workflow_installs_both_engines_and_runs_every_part_of_their_tests() -> None:
+    """Their tests skip where the extras are missing, which is every job of
+    server.yml, so this workflow holds them. The files are dealt over the parts
+    by a remainder, which must be of the number of parts."""
+    workflow = _load_required(_WORKFLOWS / "engines.yml")
+    triggers = _triggers(workflow)
+    assert triggers["push"]["branches"] == _triggers(_workflow())["push"]["branches"]
+    assert triggers["push"]["paths"] == triggers["pull_request"]["paths"]
+    for pattern in triggers["push"]["paths"]:
+        assert _matches_a_file(pattern), pattern
+    job = workflow["jobs"]["engines"]
+    run = _run_text(job)
+    assert '"./server[dev,pandapower,veragrid]"' in run
+    parts = job["strategy"]["matrix"]["part"]
+    assert parts == list(range(1, len(parts) + 1))
+    assert f"NR % {len(parts)} == ${{{{ matrix.part }}}} % {len(parts)}" in run
+    assert f"of {len(parts)})" in job["name"]
+    assert '-m "not acceptance and not sienna"' in run
+    # The step pipes into tee, which needs pipefail to show a failure.
+    assert job["defaults"]["run"]["shell"] == "bash"
+    # The comparisons with outside values name few engines, so no search finds them all.
+    assert "ls tests/published/test_*.py; } | sort -u" in run
+
+
+def test_the_comparisons_with_outside_values_run_on_every_engine_in_one_job() -> None:
+    """A test of ``tests/published`` runs on the engines it finds and skips with none, so only a
+    job that has all of them, and lets nothing skip, shows that each one was held to its values.
+    The files carry no ``sienna`` mark: the part's own ``-m`` comes after the step's and wins."""
+    job = _sienna_workflow()["jobs"]["sienna"]
+    (part,) = [p for p in job["strategy"]["matrix"]["include"] if p["part"] == "published"]
+    assert part["tests"] == 'tests/published -m "not acceptance"'
+    run = _run_text(job)
+    assert '"./server[dev,sienna,pandapower,veragrid]"' in run
+    assert "pytest -m sienna ${{ matrix.tests }}" in run
+    assert "server/tests/published/**" in _triggers(_sienna_workflow())["push"]["paths"]
 
 
 def test_the_sienna_job_passes_pytest_no_option_of_a_plugin_the_dev_extra_lacks() -> None:

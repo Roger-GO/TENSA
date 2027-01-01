@@ -6,8 +6,8 @@
  * Recovery used to re-load the case file into the fresh session. That brings back a
  * file-backed case as it was on disk and nothing else: the elements and parameter
  * edits made since are gone, and a system built from scratch has no file at all.
- * The journal records every successful topology mutation (add, edit, delete,
- * undo, redo, the clone-on-write controller edits, and the reloads that revert them), and
+ * The journal records every successful topology mutation (add, edit, delete, fill,
+ * undo, redo, and the reloads that go back to the file), and
  * ``replayJournal`` re-sends them to the new session in the same order. Replaying
  * the operations through the same endpoints, rather than modelling their result,
  * is what keeps the rebuilt session the same as the lost one whatever the
@@ -15,11 +15,10 @@
  *
  * What it keeps small:
  *
- * - A reload on a file-backed case throws away everything before it that was not a
- *   clone edit (the substrate re-parses the file and empties its edit log), and
- *   a clone reset throws away everything, so ``compactJournal`` drops those entries
- *   instead of replaying work the substrate would undo. A long session of
- *   "edit, run, reset" therefore does not turn into a long replay of re-parses.
+ * - A reload on a file-backed case throws away everything before it (the substrate
+ *   re-parses the file and empties its edit log), so ``compactJournal`` drops those
+ *   entries instead of replaying work the substrate would undo. The reload a run asks
+ *   for, which keeps the edits (``keep_edits``), changes no case and is not recorded.
  * - Past ``MAX_JOURNAL_ENTRIES`` the journal gives up and keeps only a flag.
  *
  * It keeps one entry per request, and does not fold two edits of one element into
@@ -31,7 +30,7 @@
  * reloading the file as before (it still tells the user what was lost).
  *
  * The journal also answers "is there unsaved work": an entry newer than the last
- * save (``markSaved``, called when the system or the clone is written to the
+ * save (``markSaved``, called when the system is written to the
  * workspace) counts, which the unload guard reads. Save asks a narrower question,
  * whether the open case's own file lacks an edit, which a write to some other file
  * does not settle (``fileSavedRevision``). A write over the open file also makes
@@ -52,8 +51,12 @@
  */
 import { create } from 'zustand';
 import type { ParamValue } from '@/api/types';
+import { heldAs } from '@/lib/fieldWords';
 import { pageIsLeaving } from '@/lib/pageLeaving';
-import { useCaseStore } from './case';
+import { isSameSystem, useCaseStore } from './case';
+import { useAnalysesStore } from './analyses';
+import { useAnalyzeStore } from './analyze';
+import { useStaleResultsStore } from './staleResults';
 
 /** One recorded operation, in the terms of the endpoint that performed it. */
 export type JournalOp =
@@ -61,17 +64,14 @@ export type JournalOp =
   | { op: 'edit'; model: string; idx: string; params: Record<string, ParamValue> }
   /** ``cascade``: the delete took with it what depended on the element. */
   | { op: 'delete'; model: string; idx: string; cascade?: boolean }
-  /** ``POST /undo-last-edit``: takes back the newest add, edit or delete. */
+  /** ``POST /analyses/fill``: values on any number of elements, by key and field. */
+  | { op: 'fill'; values: Record<string, Record<string, ParamValue>> }
+  /** ``POST /undo-last-edit``: takes back the newest add, edit, delete or fill. */
   | { op: 'undo' }
   /** ``POST /redo-edit``: puts back what the last undo took back. */
   | { op: 'redo' }
-  /** ``POST /reload``: back to the pre-setup system. */
-  | { op: 'reload' }
-  | { op: 'clone-init' }
-  | { op: 'clone-edit'; model: string; idx: string; param: string; value: ParamValue }
-  | { op: 'clone-undo' }
-  | { op: 'clone-redo' }
-  | { op: 'clone-reset' };
+  /** ``POST /reload``: back to the case file, or, for a system built here, without its run. */
+  | { op: 'reload' };
 
 /** An operation with the revision that recorded it. */
 export type JournalEntry = JournalOp & { rev: number };
@@ -83,42 +83,28 @@ export type JournalEntry = JournalOp & { rev: number };
  */
 export const MAX_JOURNAL_ENTRIES = 2000;
 
-const CLONE_OPS: ReadonlySet<JournalOp['op']> = new Set([
-  'clone-init',
-  'clone-edit',
-  'clone-undo',
-  'clone-redo',
-]);
-
-/**
- * Operations that are the user's own work. A reload, a clone init (Edit mode
- * switched on), and a clone reset (edits discarded) are not: they add nothing to
- * lose.
- */
+/** Operations that are the user's own work. A reload is not: it adds nothing to lose. */
 const WORK_OPS: ReadonlySet<JournalOp['op']> = new Set([
   'add',
   'edit',
   'delete',
+  'fill',
   'undo',
   'redo',
-  'clone-edit',
-  'clone-undo',
-  'clone-redo',
 ]);
+
+/** Every operation there is: what the tab kept may hold ones an earlier version had. */
+const KNOWN_OPS: ReadonlySet<string> = new Set([...WORK_OPS, 'reload']);
 
 /**
  * Drop the entries the substrate's own behaviour makes pointless to replay. Pure.
  *
  * ``fileBacked`` is whether the case came from a file (``true``) or was built
  * blank (``false``). The rules apply to the newest entry, so ``record`` runs this
- * after pushing a reload or a clone reset:
+ * after pushing a reload:
  *
- * - A clone reset on a file-backed case reloads the originals and clears the
- *   clone: everything before it, and the reset itself, is gone.
- * - A reload on a file-backed case re-parses the file: every entry before it that
- *   is not a clone operation is gone (the clone's files and stacks outlive a
- *   reload), and so is the reload when no clone operation is left before it, since
- *   a fresh load is already what it would produce.
+ * - A reload on a file-backed case re-parses the file: every entry before it is
+ *   gone, and so is the reload, since a fresh load is already what it would produce.
  * - A reload that follows a reload adds nothing.
  *
  * A blank system keeps its adds across a reload (the substrate replays them), so
@@ -129,15 +115,9 @@ export function compactJournal(
   fileBacked: boolean,
 ): JournalEntry[] {
   const last = entries[entries.length - 1];
-  if (last === undefined) return [];
-  let out = [...entries];
-  if (fileBacked && last.op === 'clone-reset') return [];
-  if (fileBacked && last.op === 'reload') {
-    const kept = out.slice(0, -1).filter((e) => CLONE_OPS.has(e.op));
-    out = kept.length === 0 ? [] : [...kept, last];
-  }
+  if (last === undefined || (fileBacked && last.op === 'reload')) return [];
   // Collapse a run of reloads into its newest.
-  return out.filter((e, i) => !(e.op === 'reload' && out[i + 1]?.op === 'reload'));
+  return entries.filter((e, i) => !(e.op === 'reload' && entries[i + 1]?.op === 'reload'));
 }
 
 /** True when ``op`` is the user's own work rather than bookkeeping. */
@@ -162,7 +142,7 @@ export function editedParams(
   const done: JournalEntry[] = [];
   let undone: JournalEntry[] = [];
   for (const entry of entries) {
-    if (entry.op === 'add' || entry.op === 'edit' || entry.op === 'delete') {
+    if (entry.op === 'add' || entry.op === 'edit' || entry.op === 'delete' || entry.op === 'fill') {
       done.push(entry);
       undone = [];
     } else if (entry.op === 'undo') {
@@ -175,7 +155,8 @@ export function editedParams(
   }
   const names = new Set<string>();
   for (const entry of done) {
-    if (entry.op !== 'edit' || entry.model !== model || String(entry.idx) !== idx) continue;
+    if (entry.op !== 'edit' || String(entry.idx) !== idx) continue;
+    if (entry.model !== model && heldAs(entry.model) !== model) continue;
     for (const name of Object.keys(entry.params)) names.add(name);
   }
   return [...names];
@@ -186,7 +167,7 @@ export interface EditJournalState {
   entries: JournalEntry[];
   /** Counts every change, so an entry's ``rev`` orders it against a save. */
   revision: number;
-  /** ``revision`` when the system or clone was last written to the workspace. */
+  /** ``revision`` when the system was last written to the workspace. */
   savedRevision: number;
   /**
    * ``revision`` when the system was last written over the open case's own file, or
@@ -223,16 +204,21 @@ export interface EditJournalState {
    * recovery cannot rebuild what the new system became.
    */
   markReplaced: () => void;
-  /** The system (or the clone) was just written to the workspace, as another file. */
+  /** The system was just written to the workspace, as another file. */
   markSaved: () => void;
   /**
    * The system was just written over the open case's own file. The file holds every
    * edit up to now, so the substrate (which empties its edit log for the same
    * reason) and a session recovery start from it: the entries are dropped as a
    * file-backed reload drops them, and replaying them onto the file would apply each
-   * twice. A clone's operations stay, since its files and stacks are not in the file.
+   * twice.
    */
   markSavedInPlace: () => void;
+  /**
+   * The system was just written to a file that is the open case from now on: as
+   * ``markSavedInPlace``, and whatever the system was before, it is that file now.
+   */
+  markOpenedAsSaved: () => void;
   /** Keep only the entries recorded up to and including revision ``rev``. */
   truncateAfter: (rev: number) => void;
   reset: () => void;
@@ -248,9 +234,21 @@ const INITIAL = {
   replaced: false,
 };
 
+/** The case is another by now than the one the results on the page may be of. */
+function followChange(): void {
+  useAnalysesStore.getState().followCase();
+  // The measurements of the state estimation are of the case before too, and the
+  // session drops them with it.
+  useAnalyzeStore.getState().dropSeMeasurements('change');
+}
+
 export const useEditJournalStore = create<EditJournalState>((set, get) => ({
   ...INITIAL,
   record: (op) => {
+    const selection = useCaseStore.getState().selection;
+    const fromFile = selection !== null && selection.primaryPath !== null;
+    useStaleResultsStore.getState().take(op, fromFile);
+    followChange();
     const state = get();
     const rev = state.revision + 1;
     // A reload is the open file again, whatever replaced the system before it.
@@ -265,9 +263,8 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
       return;
     }
     let entries = [...state.entries, { ...op, rev }];
-    if (op.op === 'reload' || op.op === 'clone-reset') {
-      const selection = useCaseStore.getState().selection;
-      entries = compactJournal(entries, selection !== null && selection.primaryPath !== null);
+    if (op.op === 'reload') {
+      entries = compactJournal(entries, fromFile);
     }
     if (entries.length > MAX_JOURNAL_ENTRIES) {
       set({ entries: [], revision: rev, replayable: false, opaqueRevision: rev, replaced });
@@ -276,10 +273,14 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
     set({ entries, revision: rev, replaced });
   },
   markOpaque: () => {
+    useStaleResultsStore.getState().replace(false);
+    followChange();
     const rev = get().revision + 1;
     set({ entries: [], revision: rev, replayable: false, opaqueRevision: rev });
   },
   markReplaced: () => {
+    useStaleResultsStore.getState().replace(true);
+    followChange();
     const rev = get().revision + 1;
     set({
       entries: [],
@@ -294,15 +295,25 @@ export const useEditJournalStore = create<EditJournalState>((set, get) => ({
   markSavedInPlace: () =>
     set((s) => {
       const rev = s.revision + 1;
-      return {
-        entries: s.entries.filter((e) => CLONE_OPS.has(e.op)),
-        revision: rev,
-        savedRevision: rev,
-        fileSavedRevision: rev,
-      };
+      return { entries: [], revision: rev, savedRevision: rev, fileSavedRevision: rev };
     }),
-  truncateAfter: (rev) => set((s) => ({ entries: s.entries.filter((e) => e.rev <= rev) })),
-  reset: () => set({ ...INITIAL, entries: [] }),
+  markOpenedAsSaved: () => {
+    get().markSavedInPlace();
+    set({ replayable: true, opaqueRevision: 0, replaced: false });
+  },
+  truncateAfter: (rev) => {
+    const held = get().entries;
+    const entries = held.filter((e) => e.rev <= rev);
+    set({ entries });
+    if (entries.length === held.length) return;
+    // The case has only these of its edits now.
+    useStaleResultsStore.getState().cut(entries);
+    followChange();
+  },
+  reset: () => {
+    set({ ...INITIAL, entries: [] });
+    useStaleResultsStore.getState().reset();
+  },
 }));
 
 /**
@@ -342,7 +353,13 @@ export type KeptJournal = Pick<
   | 'replayable'
   | 'opaqueRevision'
   | 'replaced'
->;
+> & {
+  /**
+   * True when it held operations this version does not have, which were left out: the
+   * parameter edits an earlier version kept in a copy of the case.
+   */
+  incomplete?: boolean;
+};
 
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -377,7 +394,11 @@ export function readKeptJournal(): KeptJournal | null {
     const raw = sessionStorage.getItem(JOURNAL_STORAGE_KEY);
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    return isKeptJournal(parsed) ? parsed : null;
+    if (!isKeptJournal(parsed)) return null;
+    const entries = parsed.entries.filter((e) => KNOWN_OPS.has(e.op));
+    return entries.length === parsed.entries.length
+      ? parsed
+      : { ...parsed, entries, incomplete: true };
   } catch {
     return null;
   }
@@ -445,10 +466,11 @@ useEditJournalStore.subscribe((state) => {
 // A different case (or none) starts a fresh journal. Wired here, not in the store
 // cascade, so it holds wherever the journal is in use. A session recovery leaves the
 // selection alone, so the journal outlives it.
-let wiredSelection: unknown = useCaseStore.getState().selection;
+let wiredSelection = useCaseStore.getState().selection;
 useCaseStore.subscribe((state) => {
   if (state.selection !== wiredSelection) {
+    const same = isSameSystem(state, wiredSelection);
     wiredSelection = state.selection;
-    useEditJournalStore.getState().reset();
+    if (!same) useEditJournalStore.getState().reset();
   }
 });

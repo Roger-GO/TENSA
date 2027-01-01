@@ -1,6 +1,6 @@
 """PMU placement endpoints (Unit 14 of the v2.0 plan).
 
-Researchers place PMU instances at user-selected buses pre-setup. The
+Researchers place PMU instances at user-selected buses. The
 substrate stores them via the same ``_edit_log`` machinery used by
 ``add_element`` so PMUs survive a ``reload_case`` cycle (Unit 6.5
 disturbance-replay parity).
@@ -23,12 +23,7 @@ Four routes:
   bookkeeping (the runs slice) can name the downloaded file with a
   stable identifier.
 
-Pre-setup gates mirror ``elements.py`` / ``disturbances.py``: ANDES
-rejects post-setup ``ss.add()`` calls regardless of model class, so a
-post-setup ``POST /pmu`` returns 409 with a "reload to recover" hint.
-``DELETE /pmu/{idx}`` is also pre-setup-only because it goes through
-the same reload-and-replay code path as ``delete_element`` (which has
-no in-place removal API on ANDES post-setup).
+Both changes work before a run and after one, as those of ``elements.py`` do.
 """
 
 from __future__ import annotations
@@ -37,17 +32,18 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.api._run_as_job import _run_as_job
+from tensa.api.calculation import calculate
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     ProblemDetails,
     TopologyEntry,
 )
+from tensa.api.schemas.engine_choice import RunEngineQuery
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
     WorkerError,
 )
-from tensa.core.wrapper import ParamValue
 
 router = APIRouter()
 
@@ -139,21 +135,14 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
     """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
 
     The shared mapper owns the canonical category→status table, recovery, and the
-    body shape. This route carries two documented per-route deltas (audit #11):
+    body shape. This route carries one documented per-route delta (audit #11):
 
-    - ``disturbance-commit`` → 409 (already canonical) with the "reload to pre-setup
-      state" hint appended.
     - ``SetupFailedError`` → **409** here (PMU CSV export: TDS not run yet),
       overriding the shared table's canonical 422. Detail is verbatim (no hint).
     - everything else uses the canonical mapping (``no-case-loaded`` → 409,
       ``ElementNotFoundError`` → 404, ``ElementValidationError`` /
       ``ElementHasDependentsError`` → 422; no dependents body on PMU).
     """
-    if exc.category == "disturbance-commit":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to "
-            "return to pre-setup state."
-        )
     if exc.category == "SetupFailedError":
         http = map_worker_error(exc)
         # Audit #11 override: SetupFailedError on the PMU CSV export means TDS
@@ -173,23 +162,7 @@ def _entry_from_payload(payload: object) -> TopologyEntry:
                 f"{type(payload).__name__}"
             ),
         )
-    raw_params = payload.get("params") or {}
-    if not isinstance(raw_params, dict):
-        raw_params = {}
-    # ``params`` values are JSON-friendly primitives (the substrate's
-    # ``ParamValue`` union: float | int | str | bool | None). Drop None
-    # values — TopologyEntry.params doesn't carry them — and cast to
-    # the schema-side type so Pydantic's strict-mode validation passes.
-    coerced: dict[str, ParamValue] = {}
-    for k, v in raw_params.items():
-        if isinstance(v, (bool, int, float, str)):
-            coerced[str(k)] = v
-    return TopologyEntry(
-        idx=str(payload.get("idx", "")),
-        name=str(payload.get("name", "")),
-        kind=str(payload.get("kind", "PMU")),
-        params=coerced,
-    )
+    return TopologyEntry(**{**payload, "idx": str(payload["idx"])})
 
 
 # ---- routes ---------------------------------------------------------------
@@ -199,17 +172,14 @@ def _entry_from_payload(payload: object) -> TopologyEntry:
     "/sessions/{session_id}/pmu",
     openapi_extra={"x-tensa-gui-location": "pmu-dialog"},
     operation_id="addPmu",
-    summary="Place a PMU at the given bus on a pre-setup session.",
+    summary="Place a PMU at the given bus on a session.",
     response_model=TopologyEntry,
     status_code=status.HTTP_201_CREATED,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed (PF or TDS has run); "
-                "call POST /api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": ProblemDetails,
@@ -225,7 +195,7 @@ async def add_pmu(
     body: AddPmuRequest,
     request: Request,
 ) -> TopologyEntry:
-    """Add a PMU instance to the session pre-setup.
+    """Add a PMU to the case.
 
     Returns the freshly-built ``TopologyEntry`` with the auto-assigned
     ANDES idx (``PMU_<n>``). The placement dialog seeds its local list
@@ -306,7 +276,7 @@ async def list_pmus(
     "/sessions/{session_id}/pmu/{pmu_idx}",
     openapi_extra={"x-tensa-gui-location": "pmu-dialog"},
     operation_id="deletePmu",
-    summary="Remove a PMU from the pre-setup session.",
+    summary="Remove a PMU from the session.",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     responses={
@@ -316,10 +286,7 @@ async def list_pmus(
         },
         409: {
             "model": ProblemDetails,
-            "description": (
-                "Session has already been committed; call POST "
-                "/api/sessions/{id}/reload to return to pre-setup."
-            ),
+            "description": "No case has been loaded into this session yet.",
         },
         422: {
             "model": ProblemDetails,
@@ -337,8 +304,7 @@ async def delete_pmu(
 ) -> Response:
     """Delete a PMU, whether ``POST /pmu`` placed it or the case file brought it.
 
-    Returns 204 on success. 404 when the idx isn't a known PMU. 409
-    when the session is post-setup (call /reload first).
+    Returns 204 on success. 404 when the idx isn't a known PMU.
     """
     mgr = _manager(request)
     try:
@@ -381,8 +347,7 @@ async def delete_pmu(
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case has been loaded OR the session has not yet "
-                "committed setup() (i.e., no PF or TDS run has fired)."
+                "No case has been loaded, or nothing has run on it yet."
             ),
         },
     },
@@ -391,6 +356,7 @@ async def export_pmu_csv(
     session_id: str,
     run_id: str,  # noqa: ARG001 — opaque client-side run identifier
     request: Request,
+    engine: RunEngineQuery = None,
 ) -> Response:
     """Stream the PMU CSV for the session's most recent TDS run.
 
@@ -398,16 +364,11 @@ async def export_pmu_csv(
     substrate keeps only the latest ``ss.dae.ts``); the client uses it
     so the downloaded file can be stably named per-run.
     """
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(session_id, "export_pmu_csv", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "export_pmu_csv", engine=engine)
     except WorkerError as exc:
         raise _to_http_error(exc) from exc
+    payload = ran.payload
 
     if not isinstance(payload, str):
         raise HTTPException(
@@ -418,7 +379,7 @@ async def export_pmu_csv(
             ),
         )
 
-    filename = f"andes-pmu-{run_id[:12]}.csv"
+    filename = f"{ran.engine}-pmu-{run_id[:12]}.csv"
     return Response(
         content=payload,
         media_type="text/csv",

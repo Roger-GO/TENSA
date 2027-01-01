@@ -1,11 +1,11 @@
-import type { ParamValue } from '@/api/types';
+import type { ParamValue, TopologyParamMeta } from '@/api/types';
 
 /**
  * What the add form says about a model beyond its parameter names.
  *
  * The form is generated from the topology schema, which names each parameter
- * and gives its unit and nothing else. That is enough for a bus or a line. It
- * is not for a model whose values only mean something together, or whose
+ * and gives its unit, its default and the line ANDES has on it (`fieldText`).
+ * That is not enough for a model whose values only mean something together, or whose
  * defaults describe no real device. Such a model gets an entry here: a note
  * shown above the form, a line under the fields that need one, warnings that
  * follow what is typed, and the values the form opens with.
@@ -16,7 +16,7 @@ import type { ParamValue } from '@/api/types';
  * server refuses the values a run cannot use, so the text here explains and
  * the server enforces.
  *
- * A PQ load and a line have lines under their numbers too: which base a
+ * A load and a line have lines under their numbers too: which base a
  * per-unit value is on, what one such value is in MW, and what order of
  * magnitude a line's impedance has (the lines of the bundled IEEE 14 case).
  * `systemBaseEquivalent` is the same answer for the value that is typed: the
@@ -39,6 +39,8 @@ export interface ElementHelp {
 export interface ElementHelpContext {
   /** The system MVA base (`TopologySummary.base_mva`), when the case gives one. */
   baseMva: number | null;
+  /** The ``Line`` that is added is a transformer. */
+  transformer?: boolean;
 }
 
 /** "100 MVA" for a base the case gives; nothing for one it does not. */
@@ -78,9 +80,9 @@ function esd1Help(context: ElementHelpContext): ElementHelp {
   const base = baseText(context.baseMva);
   return {
     note: [
-      "A battery behind a converter (ANDES's ESD1). It takes over a static generator on its bus when a time-domain run starts, so add a PV generator there first. That generator's p0 is the power the battery starts at (negative to charge). Give it the voltage the bus already has in the power flow as v0: otherwise it asks for more reactive power than the converter's current limit lets the battery deliver, and the run starts with a jump.",
+      "A battery behind a converter (the model ESD1). It takes over a static generator on its bus when a time-domain run starts, so add a generator there first. That generator's p0 is the power the battery starts at (negative to charge). Give it the voltage the bus already has in the power flow as v0: otherwise it asks for more reactive power than the converter's current limit lets the battery deliver, and the run starts with a jump.",
       `Keep Sn equal to the system base${base}. The limits are per unit of Sn, but the set-point and the output are per unit of the system base, so with another Sn the same number is a different MW on each side.`,
-      'The state of charge is the variable pIG_y of the battery: to plot it, add it under "ANDES variables to record" in the TDS tab. To change the power during a run, add an Alter disturbance on Pext0, which is added to the set-point in per unit of the system base.',
+      'The state of charge is the variable pIG_y of the battery: to plot it, add it under "Model variables to record" in the time-domain setup of the Analysis tab. To change the power during a run, add a parameter change of its Pext0 to the disturbances, which is added to the set-point in per unit of the system base.',
     ],
     fields: {
       ...ESD1_FIELDS,
@@ -95,6 +97,12 @@ function staticGeneratorHelp(model: 'PV' | 'Slack', context: ElementHelpContext)
     Sn: `Power rating of the generator, in MVA. It does not scale the powers below: p0 and the limits are per unit of the system base${base}, and the form shows each in MW or MVAr beside its field.`,
     Vn: 'Rated voltage: the Vn of the bus it is on, which the form fills in when the bus is picked.',
     v0: 'Voltage it holds at its bus, per unit of the rated voltage: 1 is the rated voltage.',
+    pmin: 'Least active power it can give, per unit of the system base. Left empty beside a pmax, it is 0.',
+    cost_c1:
+      'What one more MWh costs. This one is enough for a unit whose cost is a straight line.',
+    cost_c2:
+      'How fast the price of a MWh rises with the output. Leave it empty for a constant price.',
+    cost_c0: 'What the unit costs each hour it runs, whatever it gives.',
   };
   if (model === 'PV') {
     const example =
@@ -110,11 +118,11 @@ function staticGeneratorHelp(model: 'PV' | 'Slack', context: ElementHelpContext)
  */
 const ZIP_HELP: ElementHelp = {
   note: [
-    "A ZIP load is not a load of its own: when a time-domain run starts it takes over the PQ load named in pq, on that load's bus and with its power, and makes each share of it follow the voltage differently. Add the PQ load first. A power flow still solves the PQ load as it is.",
+    "A ZIP load is not a load of its own: when a time-domain run starts it takes over the load named in pq, on that load's bus and with its power, and makes each share of it follow the voltage differently. Add the load first. A power flow still solves the load as it is.",
     'The three shares of the active power, and the three of the reactive power, are in percent and each three must add up to 100.',
   ],
   fields: {
-    pq: 'The idx of the PQ load it takes over, as the Loads table lists it.',
+    pq: 'The idx of the load it takes over, as the Loads table lists it.',
     kpp: 'Percent of the active power that stays constant.',
     kpi: 'Percent of the active power drawn as constant current: it follows the voltage.',
     kpz: 'Percent of the active power drawn as constant impedance: it follows the voltage squared.',
@@ -142,23 +150,48 @@ function loadHelp(context: ElementHelpContext): ElementHelp {
 }
 
 /**
- * A line or a transformer. The server takes the base of a branch from the
- * system and from the buses it joins (`_inject_line_voltage_base`), so what
- * is typed is on the system base. The orders of magnitude are those of the
- * lines of the bundled IEEE 14 case, which is on a 100 MVA base.
+ * A line or a transformer. Where its rating is left empty the server takes the
+ * base of the branch from the system and from the buses it joins
+ * (`_inject_line_voltage_base`), so what is typed is on the system base; a
+ * rating that is typed is the base of the impedance, as on a nameplate, and the
+ * form says what each value is on the system base (`branchBaseEquivalent`). The orders of magnitude are those of the
+ * lines of the bundled IEEE 14 case, which is on a 100 MVA base, and for a transformer
+ * those of a nameplate.
  */
 function lineHelp(context: ElementHelpContext): ElementHelp {
   const base = baseText(context.baseMva);
+  if (context.transformer === true) {
+    return {
+      note: [],
+      fields: {
+        r: `Series resistance, per unit on the rating Sn and Vn1 of this transformer, which are the system base${base} and the rated voltage of bus1 unless you set them under More parameters. Usually a tenth of x or less.`,
+        x: 'Leakage reactance, on the same base. Typically 0.05 to 0.15 on the rating of the transformer itself, so set Sn to that rating when the value is from its nameplate.',
+        b: 'Magnetising susceptance, on the same base. Usually left at 0.',
+        tap: 'Turns ratio off the nominal one: 1 is the nominal ratio.',
+        phi: 'Phase shift. 0 for a transformer that shifts none.',
+        rate_a:
+          'Long-term rating in MVA, which the loading of the transformer is read against. Left empty or 0, it is not checked for overload.',
+        u: 'In service: 1. Set 0 to take the transformer out without deleting it.',
+        trans: 'Marks the branch as a transformer: 1.',
+        Sn: `The MVA base of r, x and b: the nameplate rating of the transformer. Left empty: the system base${base}.`,
+        Vn1: 'Rated voltage of the winding on bus1, the voltage base of r, x and b. Left empty: the rated voltage of bus1.',
+        Vn2: 'Rated voltage of the winding on bus2. Left empty: the rated voltage of bus2.',
+      },
+    };
+  }
   return {
     note: [],
     fields: {
-      r: `Series resistance, per unit of the system base${base} at the rated voltage of its buses. The lines of the IEEE 14 example run from about 0.01 to 0.22.`,
+      r: `Series resistance, per unit on the rating Sn and Vn1 of this branch, which are the system base${base} and the rated voltage of bus1 unless you set them under More parameters. The lines of the IEEE 14 example run from about 0.01 to 0.22.`,
       x: 'Series reactance, on the same base; for a line it is usually a few times r. The lines of the IEEE 14 example run from about 0.04 to 0.35.',
       b: 'Total charging susceptance of the line, on the same base. 0 for a short line or a transformer.',
       tap: 'Turns ratio of a transformer off its nominal one: 1, or empty, for a line.',
       rate_a:
         'Long-term rating in MVA, which the loading of the branch is read against. Left empty or 0, it is not checked for overload.',
       u: 'In service: 1. Set 0 to take the branch out without deleting it.',
+      Sn: `The MVA base of r, x and b: the nameplate rating of a transformer whose impedance is given on it. Left empty: the system base${base}.`,
+      Vn1: 'The voltage base of r, x and b on the side of bus1. Left empty: the rated voltage of bus1.',
+      Vn2: 'Rated voltage on the side of bus2. Left empty: the rated voltage of bus2.',
     },
   };
 }
@@ -197,6 +230,63 @@ export function systemBaseEquivalent(
   const pu = Number(value);
   if (!Number.isFinite(pu)) return null;
   return `= ${formatMva(pu * context.baseMva)} ${unit}`;
+}
+
+/** The starting time an inertia constant typed for a machine makes (`M = 2H = 8 s`). */
+export function startingTime(name: string, value: ParamValue | undefined): string | null {
+  const inertia = name === 'H' ? asNumber(value) : null;
+  return inertia === null ? null : `M = 2H = ${formatMva(2 * inertia)} s`;
+}
+
+/**
+ * What the impedance or the charging typed for a branch comes to on the system
+ * base (`= 0.0166667 pu on 100 MVA`), where the branch has a rating of its own:
+ * `null` while it has none, and for any other field. An impedance goes with
+ * the system base over `Sn` and the square of `Vn1` over the voltage of the
+ * bus, and an admittance the other way round, as ANDES converts them.
+ */
+export function branchBaseEquivalent(
+  model: string,
+  name: string,
+  values: Readonly<Record<string, ParamValue>>,
+  context: { baseMva: number | null; busKv: number | null },
+): string | null {
+  const impedance = name === 'r' || name === 'x';
+  const admittance = name === 'b' || name === 'g';
+  if (model !== 'Line' || (!impedance && !admittance) || context.baseMva === null) return null;
+  const value = asNumber(values[name]);
+  if (value === null || value === 0) return null;
+  const sn = asNumber(values.Sn) ?? context.baseMva;
+  const kv = asNumber(values.Vn1);
+  const volts = kv === null || context.busKv === null ? 1 : (kv / context.busKv) ** 2;
+  if (sn <= 0 || volts <= 0) return null;
+  const factor = (context.baseMva / sn) * volts;
+  if (sameRating(factor, 1)) return null;
+  return `= ${formatMva(impedance ? value * factor : value / factor)} pu on ${formatMva(context.baseMva)} MVA`;
+}
+
+/** What ANDES's own line on a field adds nothing to: the field says it by its name. */
+const SAYS_ITSELF: ReadonlySet<string> = new Set(['idx', 'name', 'bus', 'bus1', 'bus2']);
+
+/**
+ * The line under a field: `own` where the form has one of its own, else what
+ * ANDES says the parameter is; for a field that can be left empty, with the
+ * value ANDES then takes.
+ */
+export function fieldText(meta: TopologyParamMeta, own?: string): string | undefined {
+  if (own !== undefined) return own;
+  // A field in TENSA's words says what an empty one means itself.
+  if (meta.param !== undefined) return meta.info ?? undefined;
+  if (meta.name === 'u') return 'In service: 1. Set 0 to take it out without deleting it.';
+  const info = SAYS_ITSELF.has(meta.name) ? null : (meta.info ?? null);
+  const parts: string[] = [];
+  if (info !== null) {
+    const text = info.charAt(0).toUpperCase() + info.slice(1);
+    parts.push(/[.!?]$/.test(text) ? text : `${text}.`);
+  }
+  const fallback = meta.default ?? null;
+  if (!meta.required && fallback !== null) parts.push(`Left empty: ${String(fallback)}.`);
+  return parts.length === 0 ? undefined : parts.join(' ');
 }
 
 function asNumber(value: ParamValue | undefined): number | null {

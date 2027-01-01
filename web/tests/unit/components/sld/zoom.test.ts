@@ -19,6 +19,7 @@ import {
   locateZoom,
   middleOfDiagram,
   withinPane,
+  revealAdded,
 } from '@/components/sld/zoom';
 
 describe('isTooSmallToRead', () => {
@@ -54,15 +55,18 @@ describe('fitPadding', () => {
   function fitted(
     pane: { width: number; height: number },
     diagram: { width: number; height: number },
+    legend: { width: number; height: number } | null = null,
   ) {
-    const padding = fitPadding(pane, diagram);
+    const padding = fitPadding(pane, diagram, legend);
     const [top, right, bottom, left] = [
       px(padding.top),
       px(padding.right),
       px(padding.bottom),
       px(padding.left),
     ];
+    // React Flow draws nothing larger than twice its size.
     const zoom = Math.min(
+      2,
       (pane.width - left - right) / diagram.width,
       (pane.height - top - bottom) / diagram.height,
     );
@@ -98,6 +102,31 @@ describe('fitPadding', () => {
       expect(box.bottom).toBeLessThanOrEqual(PANE.height - 24);
     });
   }
+
+  // The legends of the colours, at the top left, from the corner of the pane.
+  const LEGEND = { width: 208, height: 260 };
+
+  for (const [name, diagram] of [
+    ['a system of three buses', { width: 420, height: 260 }],
+    ['a wide diagram', { width: 2400, height: 600 }],
+    ['a tall diagram', { width: 500, height: 2000 }],
+    ['a diagram the shape of the pane', { width: 1200, height: 700 }],
+    ['a single bus', { width: 92, height: 40 }],
+  ] as const) {
+    for (const pane of [PANE, { width: 760, height: 420 }]) {
+      it(`keeps ${name} out from behind the legends in a pane ${pane.width} wide`, () => {
+        const { box } = fitted(pane, diagram, LEGEND);
+        expect(box.left < LEGEND.width && box.top < LEGEND.height).toBe(false);
+        expect(box.right > pane.width - 232 && box.bottom > pane.height - 176).toBe(false);
+        expect(box.left < 56 && box.bottom > pane.height - 132).toBe(false);
+      });
+    }
+  }
+
+  it('leaves a diagram the legends do not reach where it is without them', () => {
+    const tall = { width: 500, height: 2000 };
+    expect(fitPadding(PANE, tall, LEGEND)).toEqual(fitPadding(PANE, tall));
+  });
 
   it('stands a wide diagram over the minimap and a tall one beside it, whichever shows it larger', () => {
     const wide = fitPadding(PANE, { width: 2400, height: 600 });
@@ -251,5 +280,36 @@ describe('withinPane', () => {
 
   it('takes nothing as in view of a pane that has no size yet', () => {
     expect(withinPane([{ x: 0, y: 0 }], { left: 0, right: 0, top: 0, bottom: 0 })).toBe(false);
+  });
+});
+
+describe('what is added out of view', () => {
+  const pane = { left: 100, right: 900, top: 50, bottom: 650 };
+  const small = { width: 600, height: 400 };
+  const large = { width: 9000, height: 6000 };
+
+  it('leaves the view where it is for what stands in it, at its very edge as well', () => {
+    expect(revealAdded([{ x: 101, y: 51 }], pane, small, 1)).toBeNull();
+  });
+
+  it('fits a diagram that can then be read', () => {
+    expect(revealAdded([{ x: 901, y: 300 }], pane, small, 1)).toBe('fit');
+    // One end of a line is enough.
+    const ends = [
+      { x: 400, y: 300 },
+      { x: 400, y: 651 },
+    ];
+    expect(revealAdded(ends, pane, small, 1)).toBe('fit');
+  });
+
+  it('goes to the element in a diagram too large to be read whole, unless it is shown so', () => {
+    expect(revealAdded([{ x: 2000, y: 300 }], pane, large, 1)).toBe('centre');
+    expect(revealAdded([{ x: 2000, y: 300 }], pane, large, 0.01)).toBe('fit');
+  });
+
+  it('does nothing in a pane that is not on screen', () => {
+    expect(
+      revealAdded([{ x: 5, y: 5 }], { left: 0, right: 0, top: 0, bottom: 0 }, small, 1),
+    ).toBeNull();
   });
 });

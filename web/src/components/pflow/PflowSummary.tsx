@@ -115,8 +115,10 @@ export function PflowSummary({ className }: PflowSummaryProps) {
 
       <p data-testid="pflow-summary-status" className="text-muted-foreground text-xs leading-snug">
         {status}
-        {summary !== null && settings !== null ? (
-          <span data-testid="pflow-summary-settings"> Ran with {describeSettings(settings)}.</span>
+        {summary !== null && lastRun !== null ? (
+          <span data-testid="pflow-summary-settings">
+            {settings === null ? '' : ` Solved with ${describeSettings(settings)}.`}
+          </span>
         ) : null}
       </p>
 

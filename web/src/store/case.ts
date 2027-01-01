@@ -13,6 +13,7 @@
 import { create } from 'zustand';
 import type { TopologyEntry, TopologySummary, SidecarLayout, WorkspacePath } from '@/api/types';
 import type { ControllerSubKind } from '@/lib/controllers';
+import { settledSelection } from '@/lib/topology';
 import type { ConnectorStyle } from '@/components/sld/connections';
 import type { FigureSettings } from '@/components/sld/figure/figureSettings';
 
@@ -30,6 +31,13 @@ export interface CaseSelection {
    * instead of a filename and reword "Change case" to "Discard system".
    */
   blank?: boolean;
+  /**
+   * The frequency (Hz) and the base power (MVA) a system built here was started with
+   * (`lib/blankSystem.ts`): what it is started with again after a reload of the page or a
+   * lost session, since the edits replayed into it are per unit on that base.
+   */
+  freqHz?: number;
+  baseMva?: number;
 }
 
 /**
@@ -42,7 +50,7 @@ export type StaticElementKind = 'bus' | 'line' | 'transformer' | 'generator' | '
 
 /**
  * A handle to one element on the SLD canvas. Written by `SldCanvas`
- * (Unit 8) on node click; read by `ElementInspector` (Unit 9) to drive
+ * (Unit 8) on node click; read by `RightInspector` to drive
  * the right-dock inspector.
  *
  * `kind` mirrors the topology bucket name; `idx` is the ANDES idx as a
@@ -137,11 +145,16 @@ export interface CaseState {
    * says so until another case is opened (`setCase` and `clearCase` drop it).
    */
   savedCopy: string | null;
+  /**
+   * The selection the open one is the first save of (`openSavedFile`), or `null`. The system
+   * is the same one, now with a file, so what a store holds of it stays: see `isSameSystem`.
+   */
+  savedFrom: CaseSelection | null;
   /** Last sidecar layout read, if any. `null` if no sidecar exists yet. */
   layoutSidecar: SidecarLayout | null;
   /**
    * The layout of the diagram as it is drawn now: every position and every
-   * fixed route, whatever placed them (a drag, a saved or curated layout, or
+   * fixed route, whatever placed them (a drag, a saved layout, or
    * auto-layout). The canvas writes it each time it rebuilds the diagram, and
    * it stays after the canvas unmounts (the full-space results view). It is what
    * a save sends with the system: Save, Save system as, a snapshot, a bundle.
@@ -169,6 +182,12 @@ export interface CaseState {
   addPanelBus: string | null;
   /** Per-node coord overrides captured from user drags (Unit 13a). */
   dragOverrides: DragOverrides;
+  /**
+   * Where the user put each node by hand in this visit, by node id. A node still
+   * stands where a hand put it while its place in `dragOverrides`, which also
+   * holds what the diagram keeps in place by itself, is this one.
+   */
+  handPlaces: DragOverrides;
   /** The branch routes chosen in this visit; kept here like the drags, for the same reasons. */
   routeOverrides: RouteOverrides;
   /**
@@ -207,27 +226,14 @@ export interface CaseState {
    * with no dependents) or when the user explicitly clears it.
    */
   pendingDependents: TopologyEntry[];
-  /**
-   * Inspector edit/run mode (v3.1 Unit 22). In `'edit'` mode the inspector's
-   * whitelisted controller params become editable and commit via the
-   * clone-on-write endpoint; `'run'` mode (the default) keeps them read-only.
-   * Switching to `'edit'` ensures the clone is initialised on first edit.
-   */
-  editMode: 'run' | 'edit';
-  /**
-   * `true` once the per-session clone-on-write copy has been initialised
-   * (the first edit, or an explicit init). Gates the Modified-from-Original
-   * diff query (Unit 23) — nothing to diff before a clone exists.
-   */
-  cloneInitialized: boolean;
-  /** Number of clone edits recoverable via undo (substrate is source of truth). */
-  cloneUndoDepth: number;
-  /** Number of undone clone edits re-appliable via redo. */
-  cloneRedoDepth: number;
   setCase: (selection: CaseSelection) => void;
   setSavedCopy: (filename: string | null) => void;
+  /** The first save of a system built here: `path` is the open case from now on. */
+  openSavedFile: (path: WorkspacePath) => void;
   setLoadingPath: (path: string | null) => void;
   setDragOverrides: (next: DragOverrides) => void;
+  /** Note that these nodes were put where they stand by hand. */
+  noteHandPlaces: (places: DragOverrides) => void;
   clearDragOverrides: () => void;
   setRouteOverrides: (next: RouteOverrides) => void;
   /**
@@ -251,16 +257,6 @@ export interface CaseState {
   setSelectedElement: (element: SelectedElement | null) => void;
   setPendingDependents: (entries: TopologyEntry[]) => void;
   clearPendingDependents: () => void;
-  /** Set the inspector edit/run mode (Unit 22). */
-  setEditMode: (mode: 'run' | 'edit') => void;
-  /** Mark the clone-on-write copy as initialised (Unit 22). */
-  setCloneInitialized: (initialized: boolean) => void;
-  /**
-   * Record the clone undo/redo stack depths returned by an edit / undo /
-   * redo response. Also flips `cloneInitialized` true (a depth implies a
-   * live clone).
-   */
-  setCloneDepths: (undoDepth: number, redoDepth: number) => void;
   /** Open the AddElementPanel, on `kind` when one is given. */
   openAddPanel: (kind: string | null) => void;
   /**
@@ -280,6 +276,7 @@ export const useCaseStore = create<CaseState>((set) => ({
   loadingPath: null,
   topology: null,
   savedCopy: null,
+  savedFrom: null,
   layoutSidecar: null,
   diagramLayout: null,
   selectedElement: null,
@@ -288,23 +285,26 @@ export const useCaseStore = create<CaseState>((set) => ({
   addPanelDirty: false,
   addPanelBus: null,
   dragOverrides: {},
+  handPlaces: {},
   routeOverrides: {},
   connectorStyle: null,
   figureSettings: null,
   unitExpansion: {},
   pendingDependents: [],
-  editMode: 'run',
-  cloneInitialized: false,
-  cloneUndoDepth: 0,
-  cloneRedoDepth: 0,
+  openSavedFile: (path: WorkspacePath) =>
+    set((s) => ({
+      selection: { primaryPath: path, addfiles: [] },
+      savedFrom: s.selection,
+      savedCopy: null,
+    })),
   setCase: (selection: CaseSelection) =>
     // A new case wipes the old topology + sidecar + selection so
     // consumers don't see stale data while the new fetches are in flight.
-    // The clone-on-write state is per-case too — a new case has no clone.
     set({
       selection,
       topology: null,
       savedCopy: null,
+      savedFrom: null,
       layoutSidecar: null,
       diagramLayout: null,
       selectedElement: null,
@@ -313,19 +313,18 @@ export const useCaseStore = create<CaseState>((set) => ({
       addPanelDirty: false,
       addPanelBus: null,
       dragOverrides: {},
+      handPlaces: {},
       routeOverrides: {},
       connectorStyle: null,
       figureSettings: null,
       unitExpansion: {},
       pendingDependents: [],
-      editMode: 'run',
-      cloneInitialized: false,
-      cloneUndoDepth: 0,
-      cloneRedoDepth: 0,
     }),
   setSavedCopy: (filename: string | null) => set({ savedCopy: filename }),
   setLoadingPath: (path: string | null) => set({ loadingPath: path }),
   setDragOverrides: (next: DragOverrides) => set({ dragOverrides: next }),
+  noteHandPlaces: (places: DragOverrides) =>
+    set((s) => ({ handPlaces: { ...s.handPlaces, ...places } })),
   clearDragOverrides: () => set({ dragOverrides: {} }),
   setRouteOverrides: (next: RouteOverrides) => set({ routeOverrides: next }),
   setArrangement: (next) =>
@@ -338,16 +337,17 @@ export const useCaseStore = create<CaseState>((set) => ({
   setFigureSettings: (settings: Partial<FigureSettings> | null) =>
     set({ figureSettings: settings }),
   setUnitExpansion: (next: Record<string, boolean>) => set({ unitExpansion: next }),
-  setTopology: (topology: TopologySummary | null) => set({ topology }),
+  setTopology: (topology: TopologySummary | null) =>
+    set((s) => ({
+      topology,
+      selectedElement: settledSelection(s.selectedElement, topology),
+    })),
   setLayoutSidecar: (sidecar: SidecarLayout | null) => set({ layoutSidecar: sidecar }),
   setDiagramLayout: (layout: SidecarLayout | null) => set({ diagramLayout: layout }),
-  setSelectedElement: (element: SelectedElement | null) => set({ selectedElement: element }),
+  setSelectedElement: (element: SelectedElement | null) =>
+    set((s) => ({ selectedElement: settledSelection(element, s.topology) })),
   setPendingDependents: (entries: TopologyEntry[]) => set({ pendingDependents: entries }),
   clearPendingDependents: () => set({ pendingDependents: [] }),
-  setEditMode: (mode: 'run' | 'edit') => set({ editMode: mode }),
-  setCloneInitialized: (initialized: boolean) => set({ cloneInitialized: initialized }),
-  setCloneDepths: (undoDepth: number, redoDepth: number) =>
-    set({ cloneUndoDepth: undoDepth, cloneRedoDepth: redoDepth, cloneInitialized: true }),
   openAddPanel: (kind: string | null) =>
     set({
       addPanelOpen: true,
@@ -378,6 +378,7 @@ export const useCaseStore = create<CaseState>((set) => ({
       selection: null,
       topology: null,
       savedCopy: null,
+      savedFrom: null,
       layoutSidecar: null,
       diagramLayout: null,
       selectedElement: null,
@@ -386,14 +387,22 @@ export const useCaseStore = create<CaseState>((set) => ({
       addPanelDirty: false,
       addPanelBus: null,
       dragOverrides: {},
+      handPlaces: {},
       routeOverrides: {},
       connectorStyle: null,
       figureSettings: null,
       unitExpansion: {},
       pendingDependents: [],
-      editMode: 'run',
-      cloneInitialized: false,
-      cloneUndoDepth: 0,
-      cloneRedoDepth: 0,
     }),
 }));
+
+/**
+ * Whether the open case is the system `before` was the selection of, which has just been saved
+ * for the first time: a file to its name is all that changed.
+ */
+export function isSameSystem(
+  state: Pick<CaseState, 'savedFrom'>,
+  before: CaseSelection | null,
+): boolean {
+  return state.savedFrom !== null && state.savedFrom === before;
+}

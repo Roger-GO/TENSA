@@ -65,6 +65,13 @@ describe('simulatedUnit', () => {
     expect(simulatedUnit('Load_PQ_2_q')).toBe('MVAr');
   });
 
+  it('is known for a series with a shared name, a relative angle among them', () => {
+    expect(simulatedUnit('voltage|bus:5')).toBe('pu');
+    expect(simulatedUnit('rotor_speed|gen:1-1')).toBe('pu');
+    expect(simulatedUnit('angle_rel|bus:5')).toBe('rad');
+    expect(simulatedUnit('rotor_angle_rel|gen:1-1')).toBe('rad');
+  });
+
   it('is unknown for an ANDES variable recorded by name, and for a column of no known shape', () => {
     expect(simulatedUnit('omega GENROU 1')).toBeUndefined();
     expect(simulatedUnit('mystery')).toBeUndefined();

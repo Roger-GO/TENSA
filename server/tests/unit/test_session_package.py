@@ -47,8 +47,9 @@ SURFACE: dict[str, str] = {
 }
 
 # The names the old module's ``__all__`` listed that it did not define itself, plus
-# its type alias for the manager's ``invoke``.
-ELSEWHERE = {"SessionManager", "SessionInvoke", "WorkerDiedError"}
+# its type alias for the manager's ``invoke``, the record of a side session and what a run
+# answers, which came later.
+ELSEWHERE = {"Calculated", "SessionManager", "SessionInvoke", "SideSession", "WorkerDiedError"}
 
 # Every method of the one-file ``SessionManager``, and the module that defines it
 # now. The private ones are what the routes and the tests reach for.
@@ -69,17 +70,15 @@ METHODS: dict[str, str] = {
     "_sweep_stale_scratch_dirs": "registry",
     "shutdown": "registry",
     "create_session": "registry",
-    # Added with the engine seam (design/multiengine/spec.md, section 9): which
-    # engine a live session runs.
-    "engine_of": "registry",
     "close_session": "registry",
     "_close_session": "registry",
-    "_cleanup_clone_dir": "registry",
+    "_remove_scratch": "registry",
     "_raise_worker_died": "registry",
     "invoke": "registry",
     "invoke_streaming": "registry",
     "signal_abort": "registry",
     "session_messages": "registry",
+    "_spawn_session": "registry",
     "list_sessions": "registry",
     "is_alive": "registry",
     "touch": "registry",
@@ -101,6 +100,40 @@ METHODS: dict[str, str] = {
     "get_sweep_buffer": "sweeps",
     "register_sweep_job": "sweeps",
     "_finish_sweep_job": "sweeps",
+    # Added with the analyses of several engines (design/multiengine/analyses.md, section 3).
+    "_stamp_home_activity": "registry",
+    "side_session": "side",
+    "stop_side_session": "side",
+    "drop_side_session": "side",
+    "_take_side_slot": "side",
+    "_drop_side_session_locked": "side",
+    "_take_side_sessions": "side",
+    "_close_side_sessions": "side",
+    "_close_side_sessions_after_death": "side",
+    "case_writing": "side",
+    "forget_stop": "side",
+    # Added when the engine became a choice of each run (design/multiengine/hub.md, "A session
+    # is TENSA's").
+    "get_ready": "side",
+    "hand_over": "side",
+    "_running_worker": "base",
+    "calculate": "calculate",
+    "calculate_streaming": "calculate",
+    "engine_of_run": "calculate",
+    "_run_on": "calculate",
+    "_occupied": "calculate",
+    "_case_for": "calculate",
+    "_read_beside": "calculate",
+    "_run_beside": "calculate",
+    "_solve_first": "calculate",
+    "_goes_through": "calculate",
+    "_ask_case": "calculate",
+    "_keep_solution": "calculate",
+    "_telling": "calculate",
+    "_run_there": "calculate",
+    "telling": "calculate",
+    "last_message": "calculate",
+    "say": "calculate",
 }
 
 
@@ -154,11 +187,13 @@ def test_the_manager_has_no_method_the_single_file_did_not() -> None:
 
 @pytest.mark.unit
 def test_the_parts_are_put_together_in_one_order() -> None:
-    # Runs and sweeps build on the registry, which builds on the jobs surface, which
-    # builds on the shared state: the order the classes are listed in follows that.
+    # Runs build on the choice of an engine, that on the side sessions, those on the registry,
+    # which builds on the jobs surface, which builds on the shared state: the order the classes are listed in follows that.
     assert [klass.__module__.rsplit(".", 1)[-1] for klass in SessionManager.__mro__[:-1]] == [
         "session",
         "runs",
+        "calculate",
+        "side",
         "sweeps",
         "registry",
         "jobs",

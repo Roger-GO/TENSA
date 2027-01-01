@@ -35,10 +35,11 @@ from tensa.core.codegen_cache import (
     start_background_warm,
     wait_for_background_warm,
 )
-from tensa.core.errors import CaseLoadError
+from tensa.core.errors import CaseLoadError, SetupFailedError
 from tensa.core.worker_spawn import DEFAULT_WORKER_THREADS
 from tensa.core.wrapper import Wrapper
-from tensa.core.wrapper import case as case_module
+from tensa.core.wrapper import base as base_module
+from tensa.engines.andes import read as read_module
 from tests._cli import cli_runner
 
 pytestmark = pytest.mark.unit
@@ -484,13 +485,14 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         events.append("build")
         raise _StopBuilding
 
-    monkeypatch.setattr(case_module, "wait_for_background_warm", wait)
+    for module in (base_module, read_module):
+        monkeypatch.setattr(module, "wait_for_background_warm", wait)
     monkeypatch.setattr(andes, "load", build)
     monkeypatch.setattr(andes, "System", build)
     return events
 
 
-def test_loading_a_case_waits_for_the_background_generation_first(
+def test_reading_a_case_with_andes_waits_for_the_background_generation_first(
     tmp_path: Path, waits: list[str]
 ) -> None:
     case = tmp_path / "case.xlsx"
@@ -508,23 +510,15 @@ def test_a_case_that_cannot_be_loaded_at_all_does_not_wait(
     assert waits == []
 
 
-def test_creating_a_blank_system_waits_for_the_background_generation_first(
+def test_a_run_waits_for_the_background_generation_and_a_blank_case_does_not(
     waits: list[str],
 ) -> None:
-    with pytest.raises(_StopBuilding):
-        Wrapper().create_blank()
-    assert waits == ["wait", "build"]
-
-
-def test_reloading_a_blank_system_waits_for_the_background_generation_first(
-    waits: list[str],
-) -> None:
-    from tensa.core.edit_log import AddOp
-
     wrapper = Wrapper()
-    wrapper._edit_log = [AddOp("Bus", {"idx": 1})]
-    with pytest.raises(_StopBuilding):
-        wrapper.reload_case()
+    wrapper.create_blank()
+    wrapper.add_element("Bus", {"idx": 1, "name": "One", "Vn": 110.0})
+    assert waits == []
+    with pytest.raises(SetupFailedError):
+        wrapper.run_pflow()
     assert waits == ["wait", "build"]
 
 

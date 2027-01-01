@@ -7,6 +7,7 @@ A fake model has ``n``, ``idx.v``, ``group`` and its params as objects with
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -227,7 +228,7 @@ def test_line_past_identity_branches_gets_ordinal_circuit() -> None:
 
 
 @pytest.mark.unit
-def test_bus_and_line_the_engine_added_get_engine_keys() -> None:
+def test_a_bus_and_lines_the_file_does_not_have_are_keyed_like_any_other() -> None:
     # ANDES turns a three-winding transformer into a star bus the file does
     # not number (9) and three lines to it.
     ss = _system(
@@ -243,15 +244,12 @@ def test_bus_and_line_the_engine_added_get_engine_keys() -> None:
     )
     identity = _identity(buses=(1, 2, 3))
     book = assign_andes_keys(ss, identity)
-    bus_entry = book.entry_of("engine:andes:Bus:9")
-    assert bus_entry is not None
-    assert bus_entry.bucket == "other"
-    assert bus_entry.source == "engine"
-    for idx in (101, 102, 103):
-        entry = book.entry_of(f"engine:andes:Line:{idx}")
-        assert entry is not None
-        assert entry.bucket == "other"
-        assert entry.source == "engine"
+    assert book.key_of("Bus", 9) == "bus:9"
+    assert [book.key_of("Line", idx) for idx in (101, 102, 103)] == [
+        "branch:1-9-1",
+        "branch:2-9-1",
+        "branch:3-9-1",
+    ]
     assert len(book.problems) == 1
     assert "three-winding" in book.problems[0]
     assert "1 bus(es) and 3 line(s)" in book.problems[0]
@@ -683,7 +681,7 @@ def test_device_with_nothing() -> None:
         COI=_model([1], group="Other"),
     )
     book = assign_andes_keys(ss, None)
-    entry = book.entry_of("engine:andes:COI:1")
+    entry = book.entry_of("coi:1")
     assert entry is not None
     assert entry.bucket == "other"
     assert entry.source == "engine"
@@ -738,7 +736,33 @@ def test_timed_events_and_bookkeeping_models_are_skipped() -> None:
         Bus=_model([1]),
         Toggle=_model([1], group="TimedEvent"),
         Summary=_model([1], group=""),
-        Area=_model([1], group=""),
+        Area=_model([1], group="Collection"),
     )
     book = assign_andes_keys(ss, None)
-    assert [entry.model for entry in book.entries()] == ["Bus"]
+    # An area is a device of the case like any other, and is found by its key.
+    assert [entry.model for entry in book.entries()] == ["Bus", "Area"]
+
+
+@pytest.mark.unit
+def test_a_transformer_between_two_lines_of_a_matpower_pair_keeps_its_row() -> None:
+    # Rows 1-2, 2-1 with a ratio, 1-2: the identity lists the two lines first, and ANDES has
+    # them in the order of the rows, which is what numbers the circuits.
+    ss = _system(
+        Bus=_model([1, 2]),
+        Line=_model([101, 102, 103], bus1=[1, 2, 1], bus2=[2, 1, 2],
+                    tap=[1.0, 1.02, 1.0], phi=[0.0, 0.0, 0.0], trans=[0, 1, 0]),
+    )
+    identity = replace(
+        _identity(
+            buses=(1, 2),
+            branches=(
+                BranchId(1, 2, "1", transformer=False),
+                BranchId(1, 2, "3", transformer=False),
+                BranchId(2, 1, "2", transformer=True),
+            ),
+        ),
+        format="matpower",
+    )
+    book = assign_andes_keys(ss, identity)
+    keys = [book.key_of("Line", idx) for idx in (101, 102, 103)]
+    assert keys == ["branch:1-2-1", "branch:2-1-2", "branch:1-2-3"]

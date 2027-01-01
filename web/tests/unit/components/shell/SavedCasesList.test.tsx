@@ -301,7 +301,7 @@ describe('<SavedCasesList />', () => {
     render(withClient(<SavedCasesList />));
     expect(screen.getByTestId('add-case-files')).toBeInTheDocument();
     expect(screen.getByTestId('saved-cases-files-empty')).toHaveTextContent(
-      'Drop a .raw / .xlsx / .json / .m file anywhere in this window, use Add files, or add an example case.',
+      'Drop a .xlsx / .raw / .m / .json / .veragrid file anywhere in this window, use Add files, or add an example case.',
     );
   });
 
@@ -335,7 +335,7 @@ describe('<SavedCasesList />', () => {
   it('says under the list that files can be dropped on the window, and which kinds', () => {
     render(withClient(<SavedCasesList />));
     expect(screen.getByTestId('saved-cases-drop-hint')).toHaveTextContent(
-      'Drop .raw, .dyr, .m, .xlsx, .json files anywhere in this window to add them.',
+      'Drop .xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal files anywhere in this window to add them.',
     );
   });
 
@@ -350,7 +350,7 @@ describe('<SavedCasesList />', () => {
       useUploadNoticeStore
         .getState()
         .show([
-          'test.txt is not a case file. The workspace holds .raw, .dyr, .m, .xlsx, .json files.',
+          'test.txt is not a case file. The workspace holds .xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal files.',
         ]);
       render(withClient(<SavedCasesList />));
       const notice = screen.getByRole('group', { name: 'Files not added' });

@@ -4,11 +4,12 @@
  * both, so both are pinned here as well as through them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
+import { isPrimaryCase, pairedDynamics, useOpenCase } from '@/lib/openCase';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
+import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { WorkspaceFile } from '@/api/types';
@@ -29,7 +30,9 @@ beforeEach(() => {
   mutateAsync.mockResolvedValue({});
   pending = false;
   useSessionStore.setState({ sessionId: parseSessionId('s1') });
-  useCaseStore.setState({ selection: null });
+  useSessionStore.setState({ recoveryInProgress: false, recoveryFailed: false, startFailed: null });
+  useCaseStore.setState({ selection: null, loadingPath: null });
+  useReloadedCaseStore.setState({ reopening: false });
 });
 
 afterEach(() => {
@@ -50,7 +53,32 @@ describe('isPrimaryCase', () => {
   });
 });
 
+describe('pairedDynamics', () => {
+  it('finds the .dyr of the same name in the same folder, whatever the case of the letters', () => {
+    const names = ['a/kundur.dyr', 'kundur_full.dyr', 'KUNDUR.DYR', 'kundur.raw'];
+    expect(pairedDynamics('kundur.raw', names)).toEqual(['KUNDUR.DYR']);
+    expect(pairedDynamics('a/kundur.RAW', names)).toEqual(['a/kundur.dyr']);
+    expect(pairedDynamics('other.raw', names)).toEqual([]);
+    expect(pairedDynamics('kundur.m', names)).toEqual([]);
+  });
+});
+
 describe('useOpenCase', () => {
+  it('offers a pair that cannot be loaded without its dynamic file', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+    mutateAsync.mockRejectedValueOnce(new Error('no EXDC2'));
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('k.raw', ['k.dyr']);
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    const action = error.mock.calls[0]?.[1]?.action as { onClick: () => void };
+    act(() => action.onClick());
+    await waitFor(() =>
+      expect(mutateAsync.mock.calls[1]?.[0]).toMatchObject({
+        request: { primary_path: 'k.raw', addfiles: null },
+      }),
+    );
+  });
+
   it('loads the file with no addfiles, and records the case once it has loaded', async () => {
     let finish: (value: unknown) => void = () => {};
     mutateAsync.mockReturnValue(new Promise((resolve) => (finish = resolve)));
@@ -116,6 +144,59 @@ describe('useOpenCase', () => {
     );
   });
 
+  it('opens a case that is picked before the page has its session, once it has one', async () => {
+    // The list is there seconds before the session is, and such a click did nothing.
+    useSessionStore.setState({ sessionId: null });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw', ['ieee14.dyr']);
+    expect(useCaseStore.getState().loadingPath).toBe('ieee14.raw');
+    expect(mutateAsync).not.toHaveBeenCalled();
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s2')));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0]?.[0]).toEqual({
+      sessionId: 's2',
+      request: { primary_path: 'ieee14.raw', addfiles: ['ieee14.dyr'] },
+    });
+  });
+
+  it('opens the last of two cases picked before the session', async () => {
+    useSessionStore.setState({ sessionId: null });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw');
+    result.current.openCase('kundur.xlsx');
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s2')));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mutateAsync.mock.calls[0]?.[0].request.primary_path).toBe('kundur.xlsx');
+  });
+
+  it('waits for a recovery to end, which loads the case of before into the new session', async () => {
+    useSessionStore.setState({ sessionId: null, recoveryInProgress: true });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw');
+    act(() => useSessionStore.getState().setSessionId(parseSessionId('s2')));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    act(() => useSessionStore.getState().clearRecoveryInProgress());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it('says why a case was not opened when the server gives no session', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+    // Refused before: the pick asks for a session once more, and it is refused again.
+    useSessionStore.setState({ sessionId: null, startFailed: 'No room.' });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('cases/ieee14.raw');
+    expect(useSessionStore.getState().startFailed).toBeNull();
+    act(() => useSessionStore.getState().setStartFailed('No room.'));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith('Could not open ieee14.raw', { description: 'No room.' }),
+    );
+    expect(useCaseStore.getState().loadingPath).toBeNull();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
   it('loads nothing for the case that is already open with the same dynamic files', () => {
     useCaseStore.setState({
       selection: {
@@ -141,12 +222,57 @@ describe('useOpenCase', () => {
       const { result } = renderHook(() => useOpenCase());
       result.current.openCase('ieee14.raw');
       expect(mutateAsync).not.toHaveBeenCalled();
-      // Another file is another matter.
-      result.current.openCase('kundur.xlsx');
-      expect(mutateAsync).toHaveBeenCalledTimes(1);
     } finally {
       useCaseStore.setState({ loadingPath: null });
     }
+  });
+
+  it('opens a case picked while another is on its way, once that one is there', async () => {
+    // The session was busy with the first, and refused the one the user wanted.
+    const info = vi.spyOn(toast, 'info').mockReturnValue('id');
+    useCaseStore.setState({ loadingPath: parseWorkspacePath('ieee14.raw') });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('wscc9.xlsx');
+    result.current.openCase('kundur.xlsx');
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(info).toHaveBeenLastCalledWith('kundur.xlsx opens next', {
+      id: 'case-opened',
+      description: 'Another case is still being opened.',
+    });
+    act(() => useCaseStore.getState().setLoadingPath(null));
+    await waitFor(() =>
+      expect(useCaseStore.getState().selection).toMatchObject({ primaryPath: 'kundur.xlsx' }),
+    );
+    // Of two picks the last one counts.
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the edits a reload interrupted, which are for the case of before', async () => {
+    useReloadedCaseStore.setState({ reopening: true });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('kundur.xlsx');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    act(() => useReloadedCaseStore.getState().setReopening(false));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it('goes back to the open case when it is picked while another is on its way', async () => {
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
+      loadingPath: parseWorkspacePath('kundur.xlsx'),
+    });
+    const { result } = renderHook(() => useOpenCase());
+    result.current.openCase('ieee14.raw');
+    act(() => {
+      useCaseStore.getState().setCase({
+        primaryPath: parseWorkspacePath('kundur.xlsx'),
+        addfiles: [],
+      });
+      useCaseStore.getState().setLoadingPath(null);
+    });
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0]?.[0].request.primary_path).toBe('ieee14.raw');
   });
 
   it('refuses a dynamic file path that leaves the workspace, with a toast', () => {

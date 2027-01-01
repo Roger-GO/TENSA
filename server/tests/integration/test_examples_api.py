@@ -137,7 +137,7 @@ async def test_what_the_mcp_listing_reads_of_each_entry_is_in_the_answer(
     monkeypatch.setattr(mcp_server, "_api", lambda method, path, payload=None: body)
     brief = mcp_server.list_examples()
     assert [e["id"] for e in brief] == [e["id"] for e in body["examples"]]
-    assert {"title", "size", "analyses", "in_workspace", "differs", "source", "licence"} <= set(
+    assert {"title", "size", "holds", "in_workspace", "differs", "source", "licence"} <= set(
         brief[0]
     )
     assert mcp_server.list_examples("kundur")["id"] == "kundur"

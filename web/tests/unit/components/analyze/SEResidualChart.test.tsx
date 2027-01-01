@@ -33,6 +33,7 @@ function resetAnalyzeStore() {
 }
 
 const SE_RESULT: SeResult = {
+  engine: 'andes',
   converged: true,
   iterations: 3,
   mismatch: 12.345,
@@ -43,6 +44,7 @@ const SE_RESULT: SeResult = {
 };
 
 const EMPTY_RESULT: SeResult = {
+  engine: 'andes',
   converged: true,
   iterations: 0,
   mismatch: 0,
@@ -76,6 +78,18 @@ describe('<SEResidualChart />', () => {
     expect(summary.textContent).toMatch(/10/); // measurement count
     expect(summary.textContent).toMatch(/3/); // iterations
     expect(summary.textContent).toMatch(/flagged/);
+  });
+
+  it('says what it counts besides the measurements that were generated', () => {
+    useAnalyzeStore.setState({ seMeasurementsCount: 9 });
+    const { rerender } = render(<SEResidualChart result={SE_RESULT} />);
+    expect(screen.getByTestId('se-residual-summary')).toHaveTextContent(
+      '10 measurements (9 generated and 1 angle reference), 3 iterations',
+    );
+    rerender(<SEResidualChart result={{ ...SE_RESULT, measurement_count: 11 }} />);
+    expect(screen.getByTestId('se-residual-summary')).toHaveTextContent('2 angle references');
+    rerender(<SEResidualChart result={{ ...SE_RESULT, measurement_count: 9 }} />);
+    expect(screen.getByTestId('se-residual-summary')).toHaveTextContent('9 measurements, 3');
   });
 
   it('omits the flagged-summary when no measurements are flagged', () => {

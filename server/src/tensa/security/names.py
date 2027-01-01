@@ -12,7 +12,7 @@ component; separators are rejected, not interpreted, and containment inside the
 workspace is the job of ``security.paths``.
 
 ``user_name_problem`` adds the shape rule for names a user types into a dialog
-(snapshots, save-as clones) and is the one validator behind both.
+(snapshots, saved cases) and is the one validator behind both.
 """
 
 from __future__ import annotations

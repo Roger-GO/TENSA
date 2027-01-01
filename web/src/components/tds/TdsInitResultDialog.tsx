@@ -10,20 +10,16 @@ import {
 } from '@/components/ui/dialog';
 import type { TdsInitClamp, TdsInitResidual, TdsInitResult } from '@/api/types';
 import { describeError } from '@/lib/describeError';
-import { runLockNotice } from '@/lib/runLock';
 import { formatSignificant } from '@/lib/series';
-import { cn } from '@/lib/cn';
 
 /**
  * TdsInitResultDialog. The answer of the "Check initialisation" action in the
  * menu beside the TDS run control: whether every dynamic model starts at a steady state,
  * with the clamped-limit and residual tables when it does not, and what the
- * check did to the session. The check sets the system up and initialises the
- * run, so the dialog says what every place a run has fixed the system says
- * (`runLockNotice`), with Reset run beside it, and what the next run does.
+ * next run does: it starts afresh, at 0 s, whatever the check left.
  *
  * The dialog receives the result, or the error, by props and imports nothing
- * from `@/api/queries`; the RunButton owns the mutation and the reset.
+ * from `@/api/queries`; the RunButton owns the mutation.
  */
 export interface TdsInitResultDialogProps {
   open: boolean;
@@ -36,17 +32,6 @@ export interface TdsInitResultDialogProps {
    * detail off a ``ProblemDetailsError`` and the message off anything else.
    */
   error: Error | null;
-  /** Whether Reset run would lose edits (`useReloadDiscardsEdits`), for the lock's wording. */
-  discardsEdits: boolean;
-  /** Reset run, as the run button does it. */
-  onResetRun: () => void;
-  /** A reset is under way. */
-  resetting: boolean;
-  /**
-   * Disturbances are listed for the next run: it then reads the case again to
-   * add them, and initialises afresh rather than from this check.
-   */
-  disturbancesListed: boolean;
   /** Where the focus goes when the dialog closes (Radix's `onCloseAutoFocus`). */
   onCloseAutoFocus?: (event: Event) => void;
 }
@@ -75,13 +60,9 @@ function verdictLines(result: TdsInitResult, residualRows: number): string[] {
   return lines;
 }
 
-/** What the next Run TDS does after this check. */
-function nextRunNote(result: TdsInitResult, disturbancesListed: boolean): string {
-  if (disturbancesListed) {
-    return 'Run TDS reads the case again to add the listed disturbances, so it initialises afresh rather than from this check.';
-  }
-  const base =
-    'Run TDS carries on from this initialisation: its record starts at the first step, not at 0 s.';
+/** What the next run does after this check. */
+function nextRunNote(result: TdsInitResult): string {
+  const base = 'The next run initialises afresh and starts at 0 s.';
   return result.test_ok === false
     ? `${base} Since the check failed, that run is reported as not converged.`
     : base;
@@ -95,10 +76,6 @@ export function TdsInitResultDialog({
   onOpenChange,
   result,
   error,
-  discardsEdits,
-  onResetRun,
-  resetting,
-  disturbancesListed,
   onCloseAutoFocus,
 }: TdsInitResultDialogProps) {
   const clampedLabelId = useId();
@@ -239,31 +216,12 @@ export function TdsInitResultDialog({
                 The lists were cut at 500 rows; the full tables are in the session messages.
               </p>
             ) : null}
-            <div
-              className={cn(noteClasses, 'flex flex-col gap-1')}
-              data-testid="tds-init-session-note"
-            >
-              <p>{runLockNotice(discardsEdits)}</p>
-              <p>{nextRunNote(result, disturbancesListed)}</p>
-            </div>
+            <p className={noteClasses} data-testid="tds-init-session-note">
+              {nextRunNote(result)}
+            </p>
           </div>
         ) : null}
         <DialogFooter className="mt-4">
-          {result !== null ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={resetting}
-              onClick={() => {
-                onOpenChange(false);
-                onResetRun();
-              }}
-              data-testid="tds-init-reset-run"
-            >
-              {resetting ? 'Reloading…' : 'Reset run'}
-            </Button>
-          ) : null}
           <DialogClose asChild>
             <Button type="button" variant="primary" size="sm" data-testid="tds-init-close">
               Close

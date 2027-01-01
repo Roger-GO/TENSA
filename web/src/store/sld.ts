@@ -23,7 +23,7 @@
  * `SldCanvas`'s `onNodeClick` already produces.
  */
 import { create } from 'zustand';
-import { useCaseStore } from './case';
+import { isSameSystem, useCaseStore } from './case';
 
 export interface SldState {
   /**
@@ -153,11 +153,12 @@ export const useSldStore = create<SldState>((set) => ({
 // which the next case has as well, so another case (or none) starts with
 // nothing picked. Wired here, as the layout history wires its own reset, so
 // it holds wherever the store is in use.
-let wiredSelection: unknown = useCaseStore.getState().selection;
+let wiredSelection = useCaseStore.getState().selection;
 useCaseStore.subscribe((state) => {
   if (state.selection === wiredSelection) return;
+  const same = isSameSystem(state, wiredSelection);
   wiredSelection = state.selection;
-  if (useSldStore.getState().pickedNodeIds.length > 0) {
+  if (!same && useSldStore.getState().pickedNodeIds.length > 0) {
     useSldStore.setState({ pickedNodeIds: [], pickedCount: 0 });
   }
 });

@@ -45,7 +45,7 @@ describe('saveHtmlReport', () => {
     exportHtmlReport.mockResolvedValue(null);
     await saveHtmlReport();
     expect(toastWarning).toHaveBeenCalledWith('Nothing to report yet', {
-      description: 'Run a power flow or a time-domain simulation first.',
+      description: 'Run an analysis first.',
     });
     expect(toastSuccess).not.toHaveBeenCalled();
   });

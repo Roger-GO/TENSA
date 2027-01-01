@@ -163,7 +163,10 @@ class JobsMixin(SessionManagerBase):
                 # checks it each ``callpert`` tick and exits early. Setting the
                 # multiprocessing Event is non-blocking, safe to call inline.
                 with contextlib.suppress(Exception):
-                    sess.abort_event.set()
+                    if sess.occupied is not None and sess.running_beside is None:
+                        sess.stop_asked = True
+                    else:
+                        self._running_worker(sess).abort_event.set()
             elif target.kind == "sweep":
                 # Cancel the backing sweep task; ``_drive_sweep``'s
                 # ``CancelledError`` arm finishes the sweep ``aborted`` and

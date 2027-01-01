@@ -20,6 +20,20 @@ import { PlotsAccordion } from '@/components/inspector/PlotsAccordion';
 function seedLoadedCase() {
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
+    topology: {
+      state: 'pre-setup',
+      buses: [5, 6].map((idx) => ({
+        idx,
+        key: `bus:${idx}`,
+        name: `b${idx}`,
+        kind: 'Bus',
+        params: {},
+      })),
+      lines: [],
+      transformers: [],
+      generators: [{ idx: 'G1', key: 'gen:5-1', name: 'g1', kind: 'GENROU', params: { bus: 5 } }],
+      loads: [],
+    },
     layoutSidecar: null,
     selectedElement: null,
   });
@@ -129,7 +143,7 @@ describe('<PlotsAccordion />', () => {
 
   it('bus + active TDS run with voltage column → renders sparkline', () => {
     seedLoadedCase();
-    seedRunWithColumn('Bus_5_v', [1.0, 1.01, 0.99, 1.02, 1.03]);
+    seedRunWithColumn('voltage|bus:5', [1.0, 1.01, 0.99, 1.02, 1.03]);
     useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
     render(<PlotsAccordion />);
     expect(screen.getByTestId('inline-sparkline')).toBeInTheDocument();
@@ -158,12 +172,12 @@ describe('<PlotsAccordion />', () => {
 
     it('draws the frames that arrive after the column was picked', async () => {
       seedLoadedCase();
-      seedRunWithColumn('Bus_5_v', [1.0, 1.01]);
+      seedRunWithColumn('voltage|bus:5', [1.0, 1.01]);
       useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
       render(<PlotsAccordion />);
       expect(sparklines()).toEqual([{ label: 'Voltage (pu)', value: '1.0100' }]);
-      append('Bus_5_v', 0.97);
-      append('Bus_5_v', 0.96);
+      append('voltage|bus:5', 0.97);
+      append('voltage|bus:5', 0.96);
       // Drawn at the next frame, once for both.
       await waitFor(() =>
         expect(sparklines()).toEqual([{ label: 'Voltage (pu)', value: '0.9600' }]),
@@ -172,7 +186,7 @@ describe('<PlotsAccordion />', () => {
 
     it('draws nothing of a run that is removed', async () => {
       seedLoadedCase();
-      seedRunWithColumn('Bus_5_v', [1.0, 1.01]);
+      seedRunWithColumn('voltage|bus:5', [1.0, 1.01]);
       useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
       render(<PlotsAccordion />);
       expect(screen.getByTestId('inline-sparkline')).toBeInTheDocument();
@@ -182,16 +196,16 @@ describe('<PlotsAccordion />', () => {
 
     it('draws a column picked again as it is now, not as it was when it was left', async () => {
       seedLoadedCase();
-      seedRunWithColumn('Bus_5_v', [1.0, 1.01]);
+      seedRunWithColumn('voltage|bus:5', [1.0, 1.01]);
       useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
       render(<PlotsAccordion />);
-      append('Bus_5_v', 0.97);
+      append('voltage|bus:5', 0.97);
       await waitFor(() =>
         expect(sparklines()).toEqual([{ label: 'Voltage (pu)', value: '0.9700' }]),
       );
       act(() => useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '6' } }));
       expect(screen.queryByTestId('inline-sparkline')).not.toBeInTheDocument();
-      append('Bus_5_v', 0.95);
+      append('voltage|bus:5', 0.95);
       act(() => useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } }));
       expect(sparklines()).toEqual([{ label: 'Voltage (pu)', value: '0.9500' }]);
     });
@@ -201,6 +215,7 @@ describe('<PlotsAccordion />', () => {
     seedLoadedCase();
     usePflowStore.setState({
       lastRun: {
+        engine: 'andes',
         run_id: parseRunId('pf-1'),
         converged: true,
         iterations: 4,
@@ -248,8 +263,8 @@ describe('<PlotsAccordion />', () => {
           tCurrent: 0.3,
           seqCount: 4,
           t,
-          columns: { Gen_G1_omega: omega, Gen_G1_delta: delta },
-          columnNames: ['Gen_G1_omega', 'Gen_G1_delta'],
+          columns: { 'rotor_speed|gen:5-1': omega, 'rotor_angle|gen:5-1': delta },
+          columnNames: ['rotor_speed|gen:5-1', 'rotor_angle|gen:5-1'],
           state: 'streaming',
           connection: 'connected',
           abortedLocally: false,
@@ -275,7 +290,7 @@ describe('<PlotsAccordion />', () => {
           lines: [],
           transformers: [],
           generators: [
-            { idx: 2, name: 'pv', kind: 'PV', params: { bus: 1 } },
+            { idx: 2, key: 'gen:1-1', name: 'pv', kind: 'PV', params: { bus: 1 } },
             { idx: 'GENROU_2', name: 'm2', kind: 'GENROU', params: { bus: 1, ...genLink } },
           ],
           loads: [],
@@ -284,6 +299,7 @@ describe('<PlotsAccordion />', () => {
       });
       usePflowStore.setState({
         lastRun: {
+          engine: 'andes',
           run_id: parseRunId('pf-1'),
           converged: true,
           iterations: 4,
@@ -324,17 +340,23 @@ describe('<PlotsAccordion />', () => {
           lines: [],
           transformers: [],
           generators: [
-            { idx: 2, name: 'pv', kind: 'PV', params: { bus: 1 } },
-            { idx: 'GENROU_2', name: 'm2', kind: 'GENROU', params: { bus: 1, gen: 2 } },
+            { idx: 2, key: 'gen:1-1', name: 'pv', kind: 'PV', params: { bus: 1 } },
+            {
+              idx: 'GENROU_2',
+              key: 'gen:1-1/machine',
+              name: 'm2',
+              kind: 'GENROU',
+              params: { bus: 1, gen: 2 },
+            },
           ],
           loads: [],
         },
         selectedElement,
       });
-      // A run records the speed and the angle under the idx of the machine.
+      // A run records the speed and the angle under the key of the unit.
       seedRunWithColumns({
-        Gen_GENROU_2_omega: [1.0, 1.001, 0.999, 1.0005],
-        Gen_GENROU_2_delta: [0, 0.05, 0.1, 0.07],
+        'rotor_speed|gen:1-1': [1.0, 1.001, 0.999, 1.0005],
+        'rotor_angle|gen:1-1': [0, 0.05, 0.1, 0.07],
       });
     }
 
@@ -351,21 +373,40 @@ describe('<PlotsAccordion />', () => {
       expect(sparklines()).toHaveLength(2);
     });
 
+    it('shows a second machine of the unit by its own series', () => {
+      seedUnit({ kind: 'generator', idx: 'GENROU_2', modelClass: 'GENROU' });
+      useCaseStore.setState((state) => ({
+        topology: {
+          ...state.topology!,
+          generators: state.topology!.generators.map((entry) =>
+            entry.kind === 'GENROU' ? { ...entry, key: 'gen:1-1/machine~2' } : entry,
+          ),
+        },
+      }));
+      render(<PlotsAccordion />);
+      expect(screen.queryByTestId('inline-sparkline')).not.toBeInTheDocument();
+    });
+
     it('shows nothing of a machine under a static generator that has none', () => {
       seedUnit({ kind: 'generator', idx: '2', modelClass: 'PV' });
       useCaseStore.setState((state) => ({
         topology: {
           ...state.topology!,
-          generators: [{ idx: 2, name: 'pv', kind: 'PV', params: { bus: 1 } }],
+          generators: [{ idx: 2, key: 'gen:1-1', name: 'pv', kind: 'PV', params: { bus: 1 } }],
         },
       }));
+      // A run records no speed for a unit without a machine.
+      seedRunWithColumns({ 'voltage|bus:1': [1.0, 1.01, 0.99, 1.02] });
       render(<PlotsAccordion />);
       expect(screen.queryByTestId('inline-sparkline')).not.toBeInTheDocument();
     });
   });
 
   describe('units', () => {
-    const GEN = { Gen_G1_omega: [1.0, 1.001, 0.999, 1.0005], Gen_G1_delta: [0, 0.05, 0.1, 0.07] };
+    const GEN = {
+      'rotor_speed|gen:5-1': [1.0, 1.001, 0.999, 1.0005],
+      'rotor_angle|gen:5-1': [0, 0.05, 0.1, 0.07],
+    };
 
     it('reads the rotor angle in degrees and the speed in pu by default', () => {
       seedLoadedCase();
@@ -407,7 +448,7 @@ describe('<PlotsAccordion />', () => {
       useCaseStore.setState({
         topology: {
           state: 'pre-setup',
-          buses: [{ idx: 5, name: 'b5', kind: 'Bus', params: { Vn: 230 } }],
+          buses: [{ idx: 5, key: 'bus:5', name: 'b5', kind: 'Bus', params: { Vn: 230 } }],
           lines: [],
           transformers: [],
           generators: [],
@@ -415,14 +456,20 @@ describe('<PlotsAccordion />', () => {
         },
         selectedElement: { kind: 'bus', idx: '5' },
       });
-      seedRunWithColumns({ Bus_5_v: [1.0, 1.01, 0.99, 1.03] }, { busKv: { '5': 100 }, freqHz: 60 });
+      seedRunWithColumns(
+        { 'voltage|bus:5': [1.0, 1.01, 0.99, 1.03] },
+        { busKv: { '5': 100 }, freqHz: 60 },
+      );
       render(<PlotsAccordion />);
       expect(sparklines()).toEqual([{ label: 'Voltage (kV)', value: '103.000' }]);
     });
 
     it('keeps a bus voltage in pu by default', () => {
       seedLoadedCase();
-      seedRunWithColumns({ Bus_5_v: [1.0, 1.01, 0.99, 1.03] }, { busKv: { '5': 100 }, freqHz: 60 });
+      seedRunWithColumns(
+        { 'voltage|bus:5': [1.0, 1.01, 0.99, 1.03] },
+        { busKv: { '5': 100 }, freqHz: 60 },
+      );
       useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
       render(<PlotsAccordion />);
       expect(sparklines()).toEqual([{ label: 'Voltage (pu)', value: '1.0300' }]);
@@ -434,7 +481,7 @@ describe('<PlotsAccordion />', () => {
       useCaseStore.setState({
         topology: {
           state: 'pre-setup',
-          buses: [{ idx: 5, name: 'b5', kind: 'Bus', params: { Vn: 138 } }],
+          buses: [{ idx: 5, key: 'bus:5', name: 'b5', kind: 'Bus', params: { Vn: 138 } }],
           lines: [],
           transformers: [],
           generators: [],
@@ -444,6 +491,7 @@ describe('<PlotsAccordion />', () => {
       });
       usePflowStore.setState({
         lastRun: {
+          engine: 'andes',
           run_id: parseRunId('pf-1'),
           converged: true,
           iterations: 4,

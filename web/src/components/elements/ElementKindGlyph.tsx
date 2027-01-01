@@ -1,31 +1,44 @@
 import type { ReactNode } from 'react';
 import { ControllerGlyph } from '@/components/sld/nodes/ControllerGlyph';
+import { subKindForControllerClass } from '@/lib/controllers';
+import { groupOfKind } from '@/lib/modelGroups';
 import { cn } from '@/lib/cn';
 
 /**
- * The symbol of a kind of element the app can add (`ELEMENT_KINDS`): the one
+ * The symbol of a kind of element the app can add (`elementKindOf`): the one
  * the diagram draws for it (`src/icons/iec60617`), as an inline SVG. A row of
  * the Components palette shows it, and so does a draft on the diagram and in
  * the Inspector, so a kind reads the same wherever it is offered or placed.
  *
+ * A kind has the symbol of its group: every synchronous machine the machine's,
+ * every exciter the glyph of its badge on the diagram, whatever they are
+ * called. A transformer and a battery have one of their own.
+ *
  * Stroke is currentColor so the symbol takes the colour of the text around it
- * in both themes; an exciter and a governor use the glyph of their badge on
- * the diagram.
+ * in both themes.
  */
 export interface ElementKindGlyphProps {
-  /** A `value` of `ELEMENT_KINDS`; a kind without a symbol of its own gets a plain block. */
+  /** The `value` of a kind; one without a symbol of its own gets a plain block. */
   kind: string;
+  /** The group of its model, where it is known (`ElementKind.modelGroup`). */
+  modelGroup?: string | null;
   /** The size of the symbol. Default: 18 px square, the size of a palette row. */
   className?: string;
 }
 
 const DEFAULT_SIZE = 'h-[18px] w-[18px]';
 
-export function ElementKindGlyph({ kind, className = DEFAULT_SIZE }: ElementKindGlyphProps) {
-  const controller = CONTROLLER_GLYPHS[kind];
-  if (controller !== undefined)
+export function ElementKindGlyph({
+  kind,
+  modelGroup,
+  className = DEFAULT_SIZE,
+}: ElementKindGlyphProps) {
+  const group = modelGroup ?? groupOfKind(kind);
+  const drawn = GLYPH_OF_KIND[kind] ?? (group === null ? undefined : GLYPH_OF_GROUP[group]);
+  const controller = subKindForControllerClass(kind, group);
+  if (drawn === undefined && controller !== 'other')
     return <ControllerGlyph subKind={controller} className={className} />;
-  const draw = GLYPHS[kind] ?? blockGlyph;
+  const draw = drawn ?? blockGlyph;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -41,15 +54,6 @@ export function ElementKindGlyph({ kind, className = DEFAULT_SIZE }: ElementKind
     </svg>
   );
 }
-
-const CONTROLLER_GLYPHS: Readonly<Record<string, 'exciter' | 'governor'>> = {
-  IEEEX1: 'exciter',
-  ESDC2A: 'exciter',
-  EXST1: 'exciter',
-  SEXS: 'exciter',
-  TGOV1: 'governor',
-  IEEEG1: 'governor',
-};
 
 // The bar a bus is drawn as, with its two end ticks.
 const busGlyph = (
@@ -126,19 +130,31 @@ const batteryGlyph = (
   </>
 );
 
-// A plain block, for a kind the list gains before it has a symbol here.
+// The circle of a machine around an M: an induction motor.
+const motorGlyph = (
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8 16V8.5l4 5 4-5V16" />
+  </>
+);
+
+// A plain block, for a kind without a symbol here.
 const blockGlyph = <rect x="5" y="7" width="14" height="10" rx="1.5" />;
 
-const GLYPHS: Readonly<Record<string, ReactNode>> = {
-  Bus: busGlyph,
-  Line: lineGlyph,
+/** The kinds with a symbol other than the one of their group. */
+const GLYPH_OF_KIND: Readonly<Record<string, ReactNode>> = {
   Transformer2W: transformerGlyph,
-  PV: generatorGlyph,
-  Slack: generatorGlyph,
-  GENROU: machineGlyph,
-  GENCLS: machineGlyph,
   ESD1: batteryGlyph,
-  PQ: loadGlyph,
-  ZIP: loadGlyph,
-  Shunt: shuntGlyph,
+};
+
+const GLYPH_OF_GROUP: Readonly<Record<string, ReactNode>> = {
+  ACNode: busGlyph,
+  ACLine: lineGlyph,
+  StaticGen: generatorGlyph,
+  SynGen: machineGlyph,
+  StaticLoad: loadGlyph,
+  DynLoad: loadGlyph,
+  StaticShunt: shuntGlyph,
+  Motor: motorGlyph,
+  DCTopology: busGlyph,
 };

@@ -35,6 +35,7 @@ export const LIMITS_TOPOLOGY: TopologySummary = {
 
 export function limitsPflow(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-limits'),
     converged: true,
     iterations: 4,

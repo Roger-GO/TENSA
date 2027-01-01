@@ -6,9 +6,9 @@
  * - Required-field validation gates submit.
  * - idx prefill from next-available logic.
  * - Duplicate-idx client-side rejection.
- * - Defaults injection (kind-pick prefill, e.g., transformer tap=1.05).
+ * - Defaults injection (kind-pick prefill, e.g., transformer tap=1).
  * - Cancel + dirty-change tracking.
- * - Optional fields collapse under "Show advanced".
+ * - Optional fields collapse under "More parameters".
  * - A model with help (the ESD1 battery) gets a note, a line under the fields it
  *   explains, and a warning under a rating that is not the system base.
  * - A controller's idx is prefilled and checked against the controllers the
@@ -81,6 +81,15 @@ const SCHEMA: TopologySchema = {
       { name: 'name', kind: 'string', required: true },
       { name: 'bus', kind: 'bus_idx', required: true },
       { name: 'p0', kind: 'number', required: true, unit: 'pu' },
+      { name: 'pmax', kind: 'number', required: false, unit: 'pu' },
+      {
+        name: 'cost_c1',
+        kind: 'number',
+        required: false,
+        unit: '$/MWh',
+        label: 'Energy cost',
+        group: 'operation',
+      },
     ],
     TGOV1: [
       { name: 'idx', kind: 'string', required: true },
@@ -374,7 +383,7 @@ describe('<ElementForm />', () => {
       ),
     );
     // Optional fields land under the advanced disclosure; expand it.
-    await userEvent.click(screen.getByText(/Show advanced/i));
+    await userEvent.click(screen.getByText(/^More parameters \(/));
     const tapInput = screen.getByTestId('field-tap').querySelector('input') as HTMLInputElement;
     expect(tapInput.value).toBe('1.05');
   });
@@ -507,7 +516,7 @@ describe('<ElementForm /> for a model with help (the ESD1 battery)', () => {
     renderBatteryForm();
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent('Keep Sn equal to the system base (100 MVA).');
-    expect(note).toHaveTextContent('add a PV generator there first');
+    expect(note).toHaveTextContent('add a generator there first');
     expect(note).toHaveTextContent('pIG_y');
   });
 
@@ -746,18 +755,18 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
   it('names the generators on each bus, and the bus and the user of each generator', () => {
     renderBatteryForm();
     expect(optionTexts('bus-idx-select')).toEqual([
-      '1 — BUS1 (generator: Slack 1 used by GENROU_1)',
-      '2 — BUS2 (generator: PV 2 used by GENROU_2)',
-      '3 — BUS3 (generator: PV_B)',
-      '4 — BUS4 (generators: PV 6, PV 7)',
-      '5 — BUS5',
+      '1: BUS1 (generator: Slack 1 used by GENROU_1)',
+      '2: BUS2 (generator: PV 2 used by GENROU_2)',
+      '3: BUS3 (generator: PV_B)',
+      '4: BUS4 (generators: PV 6, PV 7)',
+      '5: BUS5',
     ]);
     expect(optionTexts('gen-idx-select')).toEqual([
-      'PV-2 — G2 (bus 2, used by GENROU_2)',
-      'PV-PV_B — PV_B (bus 3)',
-      'PV-6 — G6 (bus 4)',
-      'PV-7 — G7 (bus 4)',
-      'Slack-1 — G1 (bus 1, used by GENROU_1)',
+      'PV-2: G2 (bus 2, used by GENROU_2)',
+      'PV-PV_B: PV_B (bus 3)',
+      'PV-6: G6 (bus 4)',
+      'PV-7: G7 (bus 4)',
+      'Slack-1: G1 (bus 1, used by GENROU_1)',
     ]);
     expect(screen.getByTestId('field-help-bus')).toHaveTextContent(
       'picking the generator below sets the bus',
@@ -777,11 +786,11 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
       ),
     );
     expect(optionTexts('bus-idx-select')).toEqual([
-      '1 — BUS1',
-      '2 — BUS2',
-      '3 — BUS3',
-      '4 — BUS4',
-      '5 — BUS5',
+      '1: BUS1',
+      '2: BUS2',
+      '3: BUS3',
+      '4: BUS4',
+      '5: BUS5',
     ]);
   });
 
@@ -830,8 +839,8 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
     await user.selectOptions(busSelect(), '5');
     expect(genSelect().value).toBe('');
     const warning = screen.getByTestId('field-warning-bus');
-    expect(warning).toHaveTextContent('Bus 5 has no PV or Slack generator.');
-    expect(warning).toHaveTextContent('Add one there first (Kind: PV generator)');
+    expect(warning).toHaveTextContent('Bus 5 has no generator.');
+    expect(warning).toHaveTextContent('Add one there first (Kind: Generator)');
     // The line about the earlier pick has gone with it.
     expect(screen.queryByTestId('field-note-bus')).toBeNull();
   });
@@ -863,7 +872,7 @@ describe('<ElementForm /> ties the bus and the static generator of a device', ()
         />,
       ),
     );
-    expect(optionTexts('bus-idx-select')[2]).toBe('3 — BUS3 (generator: PV_B)');
+    expect(optionTexts('bus-idx-select')[2]).toBe('3: BUS3 (generator: PV_B)');
     await user.selectOptions(genSelect(), '1');
     expect(busSelect().value).toBe('1');
     expect(screen.getByTestId('field-note-bus')).toHaveTextContent('Set to bus 1');
@@ -1486,9 +1495,7 @@ describe('<ElementForm /> opened on a bus', () => {
     view.unmount();
     renderOn('ESD1', '5');
     expect(busSelect().value).toBe('5');
-    expect(screen.getByTestId('field-warning-bus')).toHaveTextContent(
-      'Bus 5 has no PV or Slack generator.',
-    );
+    expect(screen.getByTestId('field-warning-bus')).toHaveTextContent('Bus 5 has no generator.');
   });
 });
 
@@ -1520,7 +1527,7 @@ describe('<ElementForm /> offers the generator a device lacks', () => {
     expect(screen.queryByTestId('field-action-add-generator')).toBeNull();
 
     await user.selectOptions(busSelect(), '5');
-    const button = screen.getByRole('button', { name: 'Add a PV generator on bus 5' });
+    const button = screen.getByRole('button', { name: 'Add a generator on bus 5' });
     expect(button).toHaveAttribute('data-testid', 'field-action-add-generator');
     await user.click(button);
     expect(onAddGenerator).toHaveBeenCalledWith('5');
@@ -1760,6 +1767,22 @@ describe('<ElementForm /> rates a device for the bus it is on', () => {
   }
   const bus = () => screen.getByTestId('bus-idx-select') as HTMLSelectElement;
 
+  it('takes "Required" away from a field that the form fills in itself', async () => {
+    const user = userEvent.setup();
+    renderLoad();
+    await user.click(screen.getByRole('button', { name: /add pq/i }));
+    expect(inputOf('Vn')).toHaveAttribute('aria-invalid', 'true');
+    await user.selectOptions(bus(), '7');
+    expect(inputOf('Vn').value).toBe('230');
+    expect(inputOf('Vn')).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByTestId('form-problems')?.textContent ?? '').not.toContain('Vn');
+    // What is still empty keeps its mark.
+    await user.selectOptions(bus(), '');
+    await user.clear(inputOf('Vn'));
+    await user.click(screen.getByRole('button', { name: /add pq/i }));
+    expect(inputOf('Vn')).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('fills Vn from the bus that is picked, says so, and follows the next pick', async () => {
     const user = userEvent.setup();
     renderLoad();
@@ -1862,5 +1885,30 @@ describe('<ElementForm /> rates a device for the bus it is on', () => {
     );
     await waitFor(() => expect(inputOf('owner')).toHaveFocus());
     expect(screen.getByTestId('form-advanced-disclosure')).toHaveAttribute('open');
+  });
+
+  it('keeps the costs of a unit in a part of their own, under their names', async () => {
+    const onSubmit = vi.fn();
+    render(
+      withQueryClient(
+        <ElementForm
+          model="PV"
+          saving={false}
+          serverError={null}
+          onSubmit={onSubmit}
+          onCancel={() => {}}
+          defaultParams={{ bus: '1', p0: 0.4 }}
+        />,
+      ),
+    );
+    const costs = screen.getByTestId('form-operation-disclosure');
+    expect(costs).not.toHaveAttribute('open');
+    expect(costs).toHaveTextContent('Energy cost');
+    expect(screen.getByTestId('form-advanced-disclosure')).not.toHaveTextContent('Energy cost');
+    const user = userEvent.setup();
+    await user.click(screen.getByText(/Costs and ramp rates/));
+    await user.type(inputOf('cost_c1'), '12.5');
+    await user.click(screen.getByRole('button', { name: /^Add/ }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ cost_c1: 12.5, p0: 0.4 }));
   });
 });

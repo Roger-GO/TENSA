@@ -6,8 +6,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
 
-class DispatchRequest(BaseModel):
+
+class DispatchRequest(RunsInAnEngine):
     """The body of ``POST /sessions/{id}/dispatch``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -22,8 +24,27 @@ class DispatchRequest(BaseModel):
     duals: bool = Field(
         default=False,
         description=(
-            "Read the dual variables back and list them in the answer. The "
-            "copper plate model has none; dc and ptdf may."
+            "Read the dual variables back and list them in the answer, with the "
+            "price of energy they give: at every bus for dc and ac, one price "
+            "for the whole system for copper_plate."
+        ),
+    )
+    v_min_pu: float | None = Field(
+        default=None,
+        ge=0.0,
+        allow_inf_nan=False,
+        description=(
+            "The lowest voltage, in per unit, at the buses the case gives no "
+            "lower limit; read with the ac network model only."
+        ),
+    )
+    v_max_pu: float | None = Field(
+        default=None,
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "The highest voltage, in per unit, at the buses the case gives no "
+            "upper limit; read with the ac network model only."
         ),
     )
 
@@ -113,11 +134,10 @@ class DispatchSlackSchema(BaseModel):
     value: float = Field(description="The slack's value, in MW.")
 
 
-class DispatchResponse(BaseModel):
-    """The result of a one-period economic dispatch of a Sienna session."""
+class DispatchResponse(RanInAnEngine):
+    """The result of a one-period economic dispatch."""
 
     status: str = Field(description="completed when the dispatch solved.")
-    engine: str = Field(description="The engine that ran the dispatch: sienna.")
     network_model: str = Field(description="The network model the dispatch used.")
     objective_per_h: float = Field(
         description=(
@@ -178,6 +198,22 @@ class DispatchResponse(BaseModel):
     )
     duals: list[DispatchDualSchema] = Field(
         description="The dual variables, when the request asked for them; empty otherwise."
+    )
+    prices_usd_mwh: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "The price of one more MWh at each bus, in $/MWh, keyed by the neutral "
+            "key (bus:<number>); empty unless the request asked for the duals and "
+            "the network model has them."
+        ),
+    )
+    flows_mw: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "The active flow of each branch, in MW, keyed by the neutral key; "
+            "present only for the dc network model (the ac one has the flows at "
+            "both ends in branches)."
+        ),
     )
     slacks: list[DispatchSlackSchema] = Field(
         description="Every slack variable whose value is past 1e-6 MW; empty when all are zero."

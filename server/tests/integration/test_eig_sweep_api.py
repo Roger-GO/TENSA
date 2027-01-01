@@ -19,7 +19,9 @@ import httpx
 import pytest
 
 from tensa.api.app import make_app
+from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.session import SessionManager
+from tensa.engines.andes.own_numbers import take_out
 
 
 def _ieee14_dir() -> Path:
@@ -84,7 +86,8 @@ async def _sweep(
 
 def _fresh_eigenvalues(edits: dict[tuple[str, str, str], float]) -> list[complex]:
     """``EIG.mu`` of IEEE 14 read afresh, each ``(model, idx, param)`` of
-    ``edits`` written before ``setup()``."""
+    ``edits`` written before ``setup()``, with the lines' impedances as the file has them:
+    ANDES adds 1e-8 pu to each, which TENSA takes out."""
     import andes
 
     case = _ieee14_dir()
@@ -99,8 +102,10 @@ def _fresh_eigenvalues(edits: dict[tuple[str, str, str], float]) -> list[complex
         position = list(ss.models[model].idx.v).index(idx)
         getattr(ss.models[model], param).v[position] = value
     assert ss.setup()
+    take_out(ss)
     ss.PFlow.run()
     assert ss.PFlow.converged
+    use_exact_reduction(ss.EIG)
     ss.EIG.run()
     return [complex(z) for z in ss.EIG.mu]
 
@@ -228,7 +233,6 @@ async def test_a_sweep_after_an_eigenvalue_analysis_leaves_its_result_alone(
         client, sid, {"model": "GENROU", "idx": "GENROU_1", "param": "M", "values": [2.0, 30.0]}
     )
     assert swept.status_code == 200, swept.text
-    assert swept.json()["tds_initialized"] is True  # the analysis before did that
 
     matrix_after = await client.get(f"/api/sessions/{sid}/eig/state-matrix.mat")
     assert matrix_after.status_code == 200
@@ -332,13 +336,13 @@ async def test_200_values_are_accepted_by_the_body(client: httpx.AsyncClient) ->
 
 
 @pytest.mark.integration
-async def test_without_a_power_flow_the_sweep_is_a_409(client: httpx.AsyncClient) -> None:
+async def test_the_sweep_solves_the_power_flow_first(client: httpx.AsyncClient) -> None:
     sid = await _session(client, pflow=False)
     resp = await _sweep(
         client, sid, {"model": "GENROU", "idx": "GENROU_1", "param": "M", "values": [1.0]}
     )
-    assert resp.status_code == 409, resp.text
-    # Nothing was set up: the case still takes disturbances.
+    assert resp.status_code == 200, resp.text
+    # The case still takes disturbances.
     fault = await client.post(
         f"/api/sessions/{sid}/disturbances",
         json={"disturbances": [{"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}]},

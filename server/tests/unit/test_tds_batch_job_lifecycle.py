@@ -129,7 +129,7 @@ def test_a_batch_run_refused_for_a_busy_session_is_not_told_it_is_in_its_own_way
         holder.join(timeout=5.0)
 
     assert refused.value.current_job is None
-    assert str(refused.value) == "session is busy with an in-flight operation"
+    assert str(refused.value) == "the session is busy with another request; send this again once that has ended"
     record = _only_record(mgr)
     assert record.status == "failed"
     assert record.problem is not None
@@ -161,4 +161,4 @@ def test_a_batch_run_refused_for_a_busy_session_names_the_job_that_holds_it() ->
 
     assert refused.value.current_job is not None
     assert refused.value.current_job.id == pflow
-    assert f"in-flight pflow operation (job {pflow})" in str(refused.value)
+    assert f"busy with pflow (job {pflow})" in str(refused.value)

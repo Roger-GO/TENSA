@@ -26,14 +26,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from tensa.api._run_as_job import _run_as_job
-from tensa.api.error_mapping import map_worker_error
+from tensa.api.calculation import calculate_as_job
 from tensa.api.schemas import ProblemDetails
-from tensa.core.session import (
-    SessionExpiredError,
-    SessionManager,
-    WorkerError,
-)
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 
 router = APIRouter()
 
@@ -41,7 +37,7 @@ router = APIRouter()
 # ---- request / response schemas -------------------------------------------
 
 
-class SeGenerateMeasurementsRequest(BaseModel):
+class SeGenerateMeasurementsRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/se/measurements/generate``.
 
     Only optional knob is the noise seed — pinning the seed makes runs
@@ -66,7 +62,7 @@ class SeGenerateMeasurementsRequest(BaseModel):
     )
 
 
-class SeRunRequest(BaseModel):
+class SeRunRequest(RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/se``.
 
     Every field is optional and applies to this run only; a body that
@@ -182,7 +178,7 @@ class ChiSquaredTest(BaseModel):
     )
 
 
-class SeMeasurementsGeneratedResponse(BaseModel):
+class SeMeasurementsGeneratedResponse(RanInAnEngine):
     """Wire shape of ``POST /sessions/{id}/se/measurements/generate``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -211,7 +207,7 @@ class SeMeasurementsGeneratedResponse(BaseModel):
     )
 
 
-class SeResultResponse(BaseModel):
+class SeResultResponse(RanInAnEngine):
     """Wire shape of ``POST /sessions/{id}/se``.
 
     Field semantics mirror :class:`tensa.core.se_result.SeResult`
@@ -310,35 +306,8 @@ class SeResultResponse(BaseModel):
 # ---- helpers --------------------------------------------------------------
 
 
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``SePrerequisiteError`` → 409, ``SeUnderDeterminedError`` → 422,
-    ``SeNonConvergentError`` → 422, ``SetupFailedError`` → 422), recovery, and the
-    body shape. This route only appends the documented "reload to recover" hint to
-    ``SetupFailedError``.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 def _generate_payload_to_response(
-    payload: object, job_id: str | None = None
+    payload: object, engine: str, job_id: str | None = None
 ) -> SeMeasurementsGeneratedResponse:
     """Coerce a worker payload dict into a typed response model."""
     if not isinstance(payload, dict):
@@ -350,13 +319,14 @@ def _generate_payload_to_response(
             ),
         )
     return SeMeasurementsGeneratedResponse(
+        engine=engine,
         count=int(payload.get("count", 0)),
         job_id=job_id,
     )
 
 
 def _se_payload_to_response(
-    payload: object, job_id: str | None = None
+    payload: object, engine: str, job_id: str | None = None
 ) -> SeResultResponse:
     """Coerce a worker payload dict into a typed SeResultResponse."""
     if not isinstance(payload, dict):
@@ -368,6 +338,7 @@ def _se_payload_to_response(
             ),
         )
     return SeResultResponse(
+        engine=engine,
         converged=bool(payload.get("converged", False)),
         iterations=int(payload.get("iterations", 0)),
         mismatch=float(payload.get("mismatch", 0.0)),
@@ -401,9 +372,8 @@ def _se_payload_to_response(
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case loaded OR the session has no converged PFlow result. "
-                "Run /pflow first; ``SE.init`` only logs an error and would "
-                "otherwise return False with no actionable detail."
+                "No case loaded, or the power flow of the case, which is solved first, does "
+                "not converge."
             ),
         },
         422: {
@@ -428,26 +398,20 @@ async def generate_se_measurements(
     object so a subsequent ``/se`` call doesn't have to regenerate
     noise (lets the user re-run SE against a stable measurement set).
     """
-    mgr = _manager(request)
-    args: dict[str, object] = {}
+    args: dict[str, object] = {**body.start()}
     if body.noise_seed is not None:
         args["noise_seed"] = body.noise_seed
-    try:
-        async with _run_as_job(
-            mgr, session_id, "se-measurements", request_summary=body.model_dump()
-        ) as job_id:
-            payload = await mgr.invoke(
-                session_id, "generate_measurements_from_pflow", args
-            )
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    ran, job_id = await calculate_as_job(
+        request,
+        session_id,
+        "se-measurements",
+        "generate_measurements_from_pflow",
+        args,
+        summary=body.model_dump(),
+        engine=body.engine,
+    )
 
-    return _generate_payload_to_response(payload, job_id)
+    return _generate_payload_to_response(ran.payload, ran.engine, job_id)
 
 
 @router.post(
@@ -461,9 +425,9 @@ async def generate_se_measurements(
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case loaded OR the session has no converged PFlow result OR "
-                "the substrate has no cached measurement set yet (call "
-                "/se/measurements/generate first)."
+                "No case loaded, the power flow of the case does not converge, or there is "
+                "no set of measurements of the case as it stands: call "
+                "/se/measurements/generate first, and again after an edit."
             ),
         },
         422: {
@@ -499,7 +463,6 @@ async def run_se(
     - Estimator non-convergent within ``config.max_iter``.
     - An invalid run option (``SeOptionError``).
     """
-    mgr = _manager(request)
     args: dict[str, object] = {}
     if body.algorithm is not None:
         args["algorithm"] = body.algorithm
@@ -509,17 +472,8 @@ async def run_se(
         args["max_iter"] = body.max_iter
     if body.noise_seed is not None:
         args["noise_seed"] = body.noise_seed
-    try:
-        async with _run_as_job(
-            mgr, session_id, "se", request_summary=body.model_dump()
-        ) as job_id:
-            payload = await mgr.invoke(session_id, "run_se", args)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    ran, job_id = await calculate_as_job(
+        request, session_id, "se", "run_se", args, summary=body.model_dump(), engine=body.engine
+    )
 
-    return _se_payload_to_response(payload, job_id)
+    return _se_payload_to_response(ran.payload, ran.engine, job_id)

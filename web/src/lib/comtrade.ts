@@ -12,7 +12,7 @@ import type { ComtradeExportRequest } from '@/api/types';
 import { ExportRefusedError } from '@/components/export/exportError';
 import { slugify } from '@/components/export/exportFilename';
 import { runLabel, shortRunId } from '@/lib/runLabel';
-import { parseColumnName } from '@/store/plot';
+import { neutralQuantityUnit, parseColumnName } from '@/store/plot';
 import type { RunRecord } from '@/store/runs';
 
 /** The substrate's bound on one export, channels times samples (``api/schemas/comtrade.py``). */
@@ -40,7 +40,10 @@ const MAX_TEXT_CHARS = 200;
  */
 export function simulatedUnit(columnName: string): string | undefined {
   const parsed = parseColumnName(columnName);
-  if (parsed === null) return undefined;
+  if (parsed === null) {
+    // A relative angle has a shared name and a unit, though no chart lists it.
+    return neutralQuantityUnit(columnName.slice(0, columnName.indexOf('|'))) ?? undefined;
+  }
   switch (parsed.group) {
     case 'bus_v':
       return parsed.field === 'a' ? 'rad' : 'pu';

@@ -60,6 +60,19 @@ afterEach(() => {
 });
 
 describe('AppShell — structural contract', () => {
+  it.each([
+    ['with Shift held for it', true],
+    ['on a layout that gives it alone', false],
+  ])('opens the list of shortcuts on ?, %s', (_, shiftKey) => {
+    useShortcutCheatsheetStore.setState({ open: false });
+    render(<AppShell />);
+    fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey });
+    expect(useShortcutCheatsheetStore.getState().open).toBe(true);
+    useShortcutCheatsheetStore.setState({ open: false });
+    fireEvent.keyDown(document.body, { key: '/', code: 'Slash' });
+    expect(useShortcutCheatsheetStore.getState().open).toBe(false);
+  });
+
   it('mounts the top bar landmark with the expected testid', () => {
     render(<AppShell />);
     const banner = screen.getByRole('banner', { name: /top bar/i });
@@ -313,7 +326,7 @@ describe('AppShell — layout state persistence', () => {
     useLayoutStore.setState({ bottomDrawerHeightPct: 40, bottomDrawerCollapsed: false });
     render(<AppShell />);
     expect(share('app-shell-bottom-drawer-panel')).toBe(40);
-    expect(share('app-shell-top-row-panel')).toBe(60);
+    expect(share('app-shell-top-row-panel')).toBe(56);
   });
 
   it('opens a drawer the store keeps shut at its tab strip', () => {
@@ -337,7 +350,7 @@ describe('AppShell — layout state persistence', () => {
           ...DEFAULT_LAYOUT,
           bottomDrawerCollapsed: true,
           bottomDrawerHeightPct: 50,
-          activeBottomDrawerTab: 'analysis',
+          activeBottomDrawerTab: 'generators',
         },
         version: 0,
       }),
@@ -345,7 +358,7 @@ describe('AppShell — layout state persistence', () => {
     await useLayoutStore.persist.rehydrate();
     expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(true);
     expect(useLayoutStore.getState().bottomDrawerHeightPct).toBe(50);
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('analysis');
+    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('generators');
   });
 
   it('falls back to defaults when localStorage holds malformed JSON', async () => {
@@ -419,8 +432,8 @@ describe('AppShell — the panels after the results view', () => {
     render(<AppShell />);
     expect(shareOf('app-shell-bottom-drawer-panel')).toBe(30);
     // Dragged up two steps of the keyboard, which the store keeps.
-    step('Resize bottom drawer', 'ArrowUp');
-    step('Resize bottom drawer', 'ArrowUp');
+    step('Resize System bar', 'ArrowUp');
+    step('Resize System bar', 'ArrowUp');
     expect(shareOf('app-shell-bottom-drawer-panel')).toBe(40);
     expect(useLayoutStore.getState().bottomDrawerHeightPct).toBe(40);
 
@@ -494,7 +507,7 @@ describe('AppShell — the width a hidden panel opens to', () => {
     layOutPanels();
     render(<AppShell />);
     step('Resize left sidebar', 'ArrowRight');
-    step('Resize canvas and inspector', 'ArrowLeft');
+    step('Resize right sidebar', 'ArrowLeft');
     expect(useLayoutStore.getState().leftSidebarWidthPct).toBe(25);
     expect(useLayoutStore.getState().rightInspectorWidthPct).toBe(30);
     // Hidden, they are no width to come back to.
@@ -547,19 +560,33 @@ describe('AppShell — the width a hidden panel opens to', () => {
 
 describe('AppShell — dividers between the panels', () => {
   it('can each be reached by the keyboard, and say what they resize and which way', () => {
+    useLayoutStore.setState({ resultsCollapsed: false });
     render(<AppShell />);
     const dividers = screen.getAllByRole('separator');
     expect(dividers.map((d) => d.getAttribute('aria-label'))).toEqual([
       'Resize left sidebar',
-      'Resize canvas and inspector',
-      'Resize bottom drawer',
+      'Resize Results bar',
+      'Resize System bar',
+      'Resize right sidebar',
     ]);
     expect(dividers.map((d) => d.getAttribute('aria-orientation'))).toEqual([
       'vertical',
-      'vertical',
       'horizontal',
+      'horizontal',
+      'vertical',
     ]);
     for (const divider of dividers) expect(divider.tabIndex).toBe(0);
+  });
+
+  it('leave the Results bar at its tabs, which open it, while it is shut', async () => {
+    layOutPanels();
+    useLayoutStore.setState({ resultsCollapsed: true });
+    render(<AppShell />);
+    const divider = screen.getByRole('separator', { name: 'Resize Results bar' });
+    expect(divider).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => useLayoutStore.getState().toggleResults());
+    expect(divider).not.toHaveAttribute('aria-disabled');
+    expect(shareOf('app-shell-results-drawer-panel')).toBeGreaterThan(bottomDrawerSizes(0).strip);
   });
 });
 

@@ -15,8 +15,6 @@ import andes
 import pytest
 from andes.core.param import ExtParam, NumParam
 
-from tensa.core.clone_writers import load_clone_write_index
-from tensa.core.edit_log import reference_params
 from tensa.core.errors import ElementValidationError
 from tensa.core.esd1 import (
     CHECKED_PARAMS,
@@ -33,6 +31,7 @@ from tensa.core.wrapper import (
     _CONTROLLER_MODEL_NAMES,
     _PARAMS_BY_MODEL,
 )
+from tensa.engines.andes.references import reference_params
 
 pytestmark = pytest.mark.unit
 
@@ -67,7 +66,8 @@ def test_esd1_params_are_andes_own_in_its_order(system: andes.System) -> None:
         if name in ("idx", "name", "u") or isinstance(param, ExtParam):
             continue
         expected.append(name)
-    assert [p.name for p in _PARAMS_BY_MODEL["ESD1"]] == expected
+    # The status is the one the data file adds, after the hand table's.
+    assert [p.name for p in _PARAMS_BY_MODEL["ESD1"]] == [*expected, "u"]
 
 
 def test_esd1_numbers_are_numbers_and_links_are_pickers(system: andes.System) -> None:
@@ -96,7 +96,7 @@ def test_esd1_units_are_the_ones_andes_gives() -> None:
     units = {p.name: p.unit for p in _PARAMS_BY_MODEL["ESD1"]}
     assert units["Sn"] == "MVA"
     assert units["En"] == "MWh"
-    assert units["pmx"] == "pu"
+    assert units["pmx"] == "pu, device base"
     assert units["fn"] == units["ft0"] == "Hz"
     assert units["SOCinit"] is None
 
@@ -111,17 +111,6 @@ def test_the_power_set_points_can_be_altered_in_a_run(system: andes.System) -> N
     assert _ALTERABLE_SERVICES["ESD1"] == ("pref0", "Pext0")
     for name in _ALTERABLE_SERVICES["ESD1"]:
         assert name in system.ESD1.services
-
-
-def test_the_clone_index_can_edit_every_esd1_number_in_an_xlsx_and_none_in_a_dyr() -> None:
-    entry = load_clone_write_index()["models"]["ESD1"]
-    numbers = {p.name for p in _PARAMS_BY_MODEL["ESD1"] if p.kind == "number"}
-    assert entry["xlsx"] == {"sheet": "ESD1", "idx_column": "idx"}
-    # PSS/E has no record for the model, so a .dyr never holds one.
-    assert entry["dyr"] is None
-    assert set(entry["params"]) == numbers
-    for name, ops in entry["params"].items():
-        assert ops == {"xlsx": {"column": name}, "dyr": None}
 
 
 # ---- the values a run cannot use ------------------------------------------------------

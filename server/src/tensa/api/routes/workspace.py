@@ -68,7 +68,9 @@ router = APIRouter()
 
 log = logging.getLogger("tensa.workspace")
 
-_ALLOWED_EXTENSIONS: frozenset[str] = frozenset({".xlsx", ".raw", ".dyr", ".json", ".m"})
+_ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
+    {".xlsx", ".raw", ".dyr", ".json", ".m", ".veragrid", ".gridcal"}
+)
 
 # Layout sidecar body cap, and what a sidecar's name adds to its case's
 # (``ieee14.raw.layout.json``); both belong to the layout module.
@@ -101,7 +103,9 @@ def _workspace(request: Request) -> Path:
 def _format_for(path: Path) -> str | None:
     """Return the lister ``format`` field for a file, or None to drop it."""
     suffix = path.suffix.lower().lstrip(".")
-    if suffix in {"xlsx", "raw", "dyr", "json", "m"}:
+    if suffix == "gridcal":  # what VeraGrid's files were called before
+        return "veragrid"
+    if suffix in {"xlsx", "raw", "dyr", "json", "m", "veragrid"}:
         return suffix
     return None
 
@@ -163,7 +167,11 @@ async def list_files(
             detail=str(exc),
         ) from exc
     files: list[WorkspaceFile] = []
+    listed = set(paths)
     for p in paths:
+        # What PowerSystems writes beside a system file is part of it and no case.
+        if p.with_name(p.name.removesuffix("_metadata.json") + ".json") in listed - {p}:
+            continue
         try:
             stat = p.stat()
         except OSError:

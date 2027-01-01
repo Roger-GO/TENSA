@@ -73,7 +73,8 @@ function reachableFromEntry(includeDynamic: boolean, start: string = ENTRY): Rea
 
 /** Modules that must stay out of the entry chunk. */
 const LAZY_MODULES = [
-  'components/data-grid/AnalysisTab.tsx',
+  'components/analyses/AnalysisPanel.tsx',
+  'components/plots/PlotPanelContent.tsx',
   'components/data-grid/DataGrid.tsx',
   'components/data-grid/BusesGrid.tsx',
   'components/data-grid/LinesGrid.tsx',
@@ -101,7 +102,6 @@ const LAZY_MODULES = [
   // The Components tab of the left sidebar, fetched the first time its tab is
   // shown; what a drop target reads of it is in `componentDnd.ts`.
   'components/shell/ComponentLibrary.tsx',
-  'components/case/SaveAsCustomCaseDialog.tsx',
   'components/snapshot/SaveSnapshotDialog.tsx',
   'components/snapshot/LoadSnapshotDialog.tsx',
   'components/bundle/BundleExportDialog.tsx',
@@ -123,6 +123,13 @@ const LAZY_MODULES = [
   'components/elements/AddElementPanel.tsx',
   'components/elements/ElementForm.tsx',
   'components/elements/elementHelp.ts',
+  // What only some visits show: the coach of the first one, the results over
+  // the whole window, and the words for a run with frequency controllers.
+  'components/shell/FirstRunCoach.tsx',
+  'components/shell/ResultsView.tsx',
+  'lib/tdsControllers.ts',
+  // Judging a power flow against its limits, which the first one that is solved asks for.
+  'lib/violations.ts',
   // The drawer's Activity and Messages tabs.
   'components/shell/ActivityPanel.tsx',
   'components/messages/MessagesPanel.tsx',
@@ -133,7 +140,6 @@ const LAZY_MODULES = [
   'components/ybus/YbusDialog.tsx',
   'components/networkMatrix/NetworkMatrixDialog.tsx',
   'components/models/ModelDocDialog.tsx',
-  'components/shell/SwitchEngineConfirmDialog.tsx',
   'components/tds/TdsInitResultDialog.tsx',
   'components/disturbance/AddEventDialog.tsx',
   'components/disturbance/DisturbanceForm.tsx',

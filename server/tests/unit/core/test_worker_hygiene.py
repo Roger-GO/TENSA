@@ -366,6 +366,7 @@ def test_the_time_zone_database_is_routine_wherever_the_interpreter_keeps_its_ow
     (database / "Etc").mkdir(parents=True)
     (database / "Etc" / "UTC").write_bytes(b"TZif")
     monkeypatch.setattr(zoneinfo, "TZPATH", (str(database),))
+    monkeypatch.setattr(worker, "_matplotlib_folders", lambda: ())
     assert worker._routine_trees() == (_root(database),)
     assert _routine(database / "Etc" / "UTC", trees=worker._routine_trees())
     assert not _routine(layout["other"] / "x.dat", trees=worker._routine_trees())
@@ -385,7 +386,23 @@ def test_a_system_with_no_time_zone_database_has_no_routine_tree(
 ) -> None:
     """Windows has none (``zoneinfo.TZPATH`` is empty there, and ``tzdata`` is in site-packages)."""
     monkeypatch.setattr(zoneinfo, "TZPATH", ())
+    monkeypatch.setattr(worker, "_matplotlib_folders", lambda: ())
     assert worker._routine_trees() == ()
+
+
+def test_the_font_list_of_matplotlib_is_a_routine_open_where_it_keeps_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pandapower and VeraGrid import matplotlib, which reads the list and writes it the first
+    time. The folder is where the library itself says it is."""
+    monkeypatch.setattr(zoneinfo, "TZPATH", ())
+    matplotlib = pytest.importorskip("matplotlib")
+    chosen = worker._normalized_path(matplotlib.get_cachedir())
+    assert any(
+        chosen == tree or chosen.startswith(tree + os.sep) for tree in worker._routine_trees()
+    )
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+    assert worker._routine_trees() == (worker._normalized_path(str(tmp_path / "mpl")),)
 
 
 def test_the_local_time_zone_file_is_a_routine_open_on_posix() -> None:

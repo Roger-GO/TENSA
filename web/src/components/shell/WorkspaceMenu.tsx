@@ -32,14 +32,24 @@ import { useEffect, useState } from 'react';
 import { TopBarMenu, TopBarMenuItem, TopBarMenuSeparator } from './TopBarMenu';
 import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
-import { BundleImportDialog } from '@/components/bundle/BundleImportDialog';
 import { useMenuCommands, subscribePaletteDialog } from '@/lib/commands';
+
+const BundleImportDialog = lazyNamed(
+  () => import('@/components/bundle/BundleImportDialog'),
+  'BundleImportDialog',
+  'overlay',
+);
 
 // The save, PMU and profile-import dialogs are separate chunks, fetched the
 // first time each opens.
 const SaveSystemDialog = lazyNamed(
   () => import('@/components/case/SaveSystemDialog'),
   'SaveSystemDialog',
+  'overlay',
+);
+const ExportCaseDialog = lazyNamed(
+  () => import('@/components/case/ExportCaseDialog'),
+  'ExportCaseDialog',
   'overlay',
 );
 const PmuPlacementDialog = lazyNamed(
@@ -61,29 +71,16 @@ const TESTID_BY_ID: Record<string, string> = {
   'workspace.import-profile': 'topbar-menu-workspace-import-profile',
   'workspace.save': 'topbar-menu-workspace-save',
   'workspace.save-system': 'topbar-menu-workspace-save-system',
+  'workspace.export-case': 'topbar-menu-workspace-export-case',
   'workspace.save-snapshot': 'topbar-menu-workspace-save-snapshot',
   'workspace.load-snapshot': 'topbar-menu-workspace-load-snapshot',
   'workspace.import-bundle': 'topbar-menu-workspace-import-bundle',
   'workspace.report': 'topbar-menu-workspace-report',
-  'clone.save-as': 'topbar-menu-workspace-clone-save-as',
 };
 
 export function WorkspaceMenu() {
   const commands = useMenuCommands();
   const workspaceCommands = commands.filter((c) => c.group === 'workspace');
-  // Save parameter edits as case is declared in the Edit group, because it follows the
-  // edits made in Edit mode, but it is a save, and the Workspace menu is where a
-  // first-time user looks for one. It is listed here too, after Save system as, greyed
-  // out with its reason until there are edits to save.
-  const saveEdits = commands.find((c) => c.id === 'clone.save-as');
-  if (saveEdits !== undefined) {
-    const saveSystemAt = workspaceCommands.findIndex((c) => c.id === 'workspace.save-system');
-    workspaceCommands.splice(
-      saveSystemAt >= 0 ? saveSystemAt + 1 : workspaceCommands.length,
-      0,
-      saveEdits,
-    );
-  }
 
   // Local dialog ownership for the Save-system / Bundle-import /
   // PMU / Profile flows. These dialogs were previously embedded as
@@ -94,6 +91,7 @@ export function WorkspaceMenu() {
   const [pmuOpen, setPmuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [importBundleOpen, setImportBundleOpen] = useState(false);
 
   useEffect(() => {
@@ -101,6 +99,7 @@ export function WorkspaceMenu() {
       if (key === 'pmu') setPmuOpen(true);
       if (key === 'profile') setProfileOpen(true);
       if (key === 'save-system') setSaveOpen(true);
+      if (key === 'export-case') setExportOpen(true);
       if (key === 'import-bundle') setImportBundleOpen(true);
     });
   }, []);
@@ -137,10 +136,26 @@ export function WorkspaceMenu() {
           ];
         })}
       </TopBarMenu>
-      <LazyMount when={saveOpen} onLoadFailed={() => setSaveOpen(false)}>
-        <SaveSystemDialog open={saveOpen} onOpenChange={setSaveOpen} />
+      <LazyMount
+        when={saveOpen || exportOpen}
+        onLoadFailed={() => {
+          setSaveOpen(false);
+          setExportOpen(false);
+        }}
+      >
+        <SaveSystemDialog
+          open={saveOpen}
+          onOpenChange={setSaveOpen}
+          onExport={() => {
+            setSaveOpen(false);
+            setExportOpen(true);
+          }}
+        />
+        <ExportCaseDialog open={exportOpen} onOpenChange={setExportOpen} />
       </LazyMount>
-      <BundleImportDialog open={importBundleOpen} onOpenChange={setImportBundleOpen} />
+      <LazyMount when={importBundleOpen} onLoadFailed={() => setImportBundleOpen(false)}>
+        <BundleImportDialog open={importBundleOpen} onOpenChange={setImportBundleOpen} />
+      </LazyMount>
       <LazyMount when={pmuOpen} onLoadFailed={() => setPmuOpen(false)}>
         <PmuPlacementDialog open={pmuOpen} onOpenChange={setPmuOpen} />
       </LazyMount>

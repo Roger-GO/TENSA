@@ -6,6 +6,7 @@ import { selectedUnitMember, type UnitMemberInfo } from '@/lib/generatingUnits';
 import { useCaseStore } from '@/store/case';
 import { usePflowStore } from '@/store/pflow';
 import { useSldStore } from '@/store/sld';
+import { unitBoxSize } from '../graph';
 import { getGeneratorLimitState } from '../overlay';
 import { qLimitMarker, qLimitMarkerLabel } from '../qLimit';
 import { VoltageMarker } from '../VoltageMarker';
@@ -75,7 +76,10 @@ export const GeneratorNode = memo(function GeneratorNode({ data, selected }: Nod
   const chainSide = d.unit?.side ?? 'above';
   const glyph = (
     <img
-      src={iconForModel(d.symbolKind ?? d.kind)}
+      src={iconForModel(
+        d.symbolKind ?? d.kind,
+        d.symbolKind === undefined ? d.group : d.symbolGroup,
+      )}
       alt=""
       aria-hidden="true"
       className="h-6 w-6 object-contain"
@@ -91,6 +95,7 @@ export const GeneratorNode = memo(function GeneratorNode({ data, selected }: Nod
       data-q-limit={flagged ? limitState : undefined}
       data-pending-dependent={isPendingDependent ? 'true' : undefined}
       data-unit-expanded={d.unit ? String(d.unit.expanded) : undefined}
+      style={{ width: unitBoxSize(name, members).width }}
       className={cn(
         'relative flex flex-col items-center gap-0.5 px-1.5 py-0.5',
         'bg-background text-foreground',
@@ -129,7 +134,9 @@ export const GeneratorNode = memo(function GeneratorNode({ data, selected }: Nod
       ) : (
         glyph
       )}
-      <span className="text-foreground font-mono text-[9px] leading-none">{name}</span>
+      <span className="text-foreground font-mono text-[9px] leading-none whitespace-nowrap">
+        {name}
+      </span>
       {d.unit ? <UnitToggle unitIdx={d.idx} name={name} expanded={d.unit.expanded} /> : null}
       {flagged ? (
         <VoltageMarker

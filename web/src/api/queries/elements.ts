@@ -1,4 +1,4 @@
-/** Editing the system before it is set up: add, change, delete, and Undo and Redo of those. */
+/** Editing the open case: add, change, delete, and Undo and Redo of those. */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
@@ -15,6 +15,7 @@ import type {
 import { useCaseStore } from '@/store/case';
 import { deletedElementKey, disturbancesActingOn, useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
+import { disturbedCase } from '@/lib/disturbances';
 import { describeChanged } from '@/lib/editSteps';
 import { elementsGone, findTopologyEntry } from '@/lib/topology';
 import { UNDO } from '@/lib/undoWording';
@@ -38,7 +39,7 @@ export function useAddElement(): UseMutationResult<ElementCreated, Error, AddEle
     mutationFn: async ({ sessionId, body }: AddElementVars) => {
       return await andesClient.post<ElementCreated>(
         `/sessions/${encodeURIComponent(sessionId)}/elements`,
-        { body, timeoutMs: TIMEOUTS.workspace },
+        { body, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
     onMutate: ({ body }) => ({ jobId: registerJob('element-add', { model: body.model }) }),
@@ -66,7 +67,7 @@ export interface EditElementVars {
 
 /**
  * `PUT /sessions/{id}/elements/{model}/{idx}`. Edits one or more
- * parameters on an existing pre-setup element. Returns the updated
+ * parameters of an element of the open case, at any time. Returns the updated
  * `TopologyEntry`; invalidates topology so the SLD label updates.
  */
 export function useEditElement(): UseMutationResult<TopologyEntry, Error, EditElementVars> {
@@ -76,7 +77,7 @@ export function useEditElement(): UseMutationResult<TopologyEntry, Error, EditEl
       const body: EditElementRequest = { params };
       return await andesClient.put<TopologyEntry>(
         `/sessions/${encodeURIComponent(sessionId)}/elements/${encodeURIComponent(model)}/${encodeURIComponent(idx)}`,
-        { body, timeoutMs: TIMEOUTS.workspace },
+        { body, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
     onMutate: ({ model, idx, params }) => ({
@@ -130,7 +131,7 @@ export function useEditElements(): UseMutationResult<TopologyEntry[], Error, Edi
           made.push(
             await andesClient.put<TopologyEntry>(
               `/sessions/${session}/elements/${encodeURIComponent(model)}/${encodeURIComponent(idx)}`,
-              { body, timeoutMs: TIMEOUTS.workspace },
+              { body, timeoutMs: TIMEOUTS.caseLoad },
             ),
           );
           journal.record({ op: 'edit', model, idx, params: { ...params } });
@@ -191,7 +192,7 @@ export interface DeleteElementVars {
 
 /**
  * ``DELETE /sessions/{id}/elements/{model}/{idx}``. Removes an element of the
- * pre-setup system, whether the case file brought it or it was added since.
+ * open case, whether the case file brought it or it was added since.
  * Returns the post-delete topology with what went (``deleted``,
  * ``disturbances``), so the SLD updates without an extra GET round-trip.
  *
@@ -236,12 +237,15 @@ export function useDeleteElement(): UseMutationResult<
         );
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
       const { deleted = [], disturbances: _removed, ...topology } = data;
+      // Read before it is replaced: it still has the elements the disturbances name.
+      const about = disturbedCase(useCaseStore.getState().topology);
       queryClient.setQueryData(queryKeys.topology(sessionId), topology);
       useCaseStore.getState().setTopology(topology);
       const timeline = useDisturbanceStore.getState();
       const acting = disturbancesActingOn(
         timeline.disturbances,
         deleted.map((entry) => ({ model: entry.kind, idx: entry.idx })),
+        about,
       );
       timeline.removeWith(
         deletedElementKey(model, idx),
@@ -327,10 +331,14 @@ export function useRedoEdit(): UseMutationResult<TopologySummary, Error, Session
       const redone = data.undo;
       if (redone?.op === 'delete' && redone.idx != null) {
         const timeline = useDisturbanceStore.getState();
-        const acting = disturbancesActingOn(timeline.disturbances, [
-          { model: redone.model, idx: redone.idx },
-          ...(before === undefined ? [] : elementsGone(before, data)),
-        ]);
+        const acting = disturbancesActingOn(
+          timeline.disturbances,
+          [
+            { model: redone.model, idx: redone.idx },
+            ...(before === undefined ? [] : elementsGone(before, data)),
+          ],
+          disturbedCase(before ?? null),
+        );
         timeline.removeAgainWith(
           deletedElementKey(redone.model, redone.idx),
           acting.map((d) => d.id),

@@ -43,6 +43,7 @@ import { useReactFlow } from '@xyflow/react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/Input';
 import { useSldStore, subscribeOpenSldSearch } from '@/store/sld';
+import { midSentence } from '@/lib/midSentence';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { withShortcut } from '@/lib/shortcutFormatter';
 import { cn } from '@/lib/cn';
@@ -182,7 +183,14 @@ export const SldNodeSearch = forwardRef<SldNodeSearchHandle>(function SldNodeSea
       // diagram is where it is found.
       if (n.type === DRAFT_NODE_TYPE) continue;
       const data = n.data as
-        { idx?: string; name?: string; kind?: string; unit?: UnitNodeData } | undefined;
+        | {
+            idx?: string;
+            name?: string;
+            kind?: string;
+            group?: string | null;
+            unit?: UnitNodeData;
+          }
+        | undefined;
       const idx = String(data?.idx ?? n.id);
       const name = data?.name ?? '';
       const model = data?.kind ?? '';
@@ -195,7 +203,7 @@ export const SldNodeSearch = forwardRef<SldNodeSearchHandle>(function SldNodeSea
         name,
         type: n.type ?? 'bus',
         model,
-        category: categoryOfNode(n.type, data?.kind),
+        category: categoryOfNode(n.type, data?.kind, data?.group),
         text: searchText(idx, name, model),
         x,
         y,
@@ -422,7 +430,7 @@ export const SldNodeSearch = forwardRef<SldNodeSearchHandle>(function SldNodeSea
                   <p>
                     Type part of a name, an idx or a model, or a kind such as{' '}
                     {joinWords(
-                      present.slice(0, 3).map((c) => SEARCH_CATEGORIES[c].label.toLowerCase()),
+                      present.slice(0, 3).map((c) => midSentence(SEARCH_CATEGORIES[c].label)),
                       'or',
                     )}
                     .

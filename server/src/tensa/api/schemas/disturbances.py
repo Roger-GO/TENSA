@@ -1,8 +1,8 @@
-"""Disturbances (a fault, a toggle, an alter): ``POST /sessions/{id}/disturbances``."""
+"""Disturbances: ``POST /sessions/{id}/disturbances``."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,6 +10,20 @@ from pydantic import BaseModel, ConfigDict, Field
 # They are Pydantic v2 models already, so they slot into FastAPI request bodies
 # directly.
 from tensa.core.disturbance import AlterSpec, FaultSpec, ToggleSpec
+from tensa.engines.study_doc import Disturbance
+
+#: A disturbance as a client gives one: of an element by its model and idx, or one of a study
+#: document, by the key of the element.
+GivenDisturbance = Annotated[
+    FaultSpec | ToggleSpec | AlterSpec | Disturbance, Field(discriminator="kind")
+]
+
+
+def worker_form(given: FaultSpec | ToggleSpec | AlterSpec | Disturbance) -> dict[str, Any]:
+    """A disturbance as the worker and a snapshot take it: that of a study document by itself."""
+    if isinstance(given, Disturbance):
+        return {"neutral": given.model_dump(mode="json", exclude_none=True)}
+    return given.model_dump()
 
 
 class AddDisturbancesRequest(BaseModel):
@@ -17,18 +31,19 @@ class AddDisturbancesRequest(BaseModel):
 
     Accepts a list so a caller can register multiple disturbances in one
     request — useful for the v0.2 timeline editor that wants to commit a
-    full study scenario at once. ANDES rejects all post-setup ``add()`` calls,
-    so this endpoint is gated on pre-setup state (returns 409 otherwise with
-    a hint to call ``/reload``).
+    full study scenario at once. They act in the
+    next run, whether or not something has run already.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    disturbances: list[FaultSpec | ToggleSpec | AlterSpec] = Field(
+    disturbances: list[GivenDisturbance] = Field(
         ...,
         description=(
-            "List of disturbance specifications. Discriminated by the "
-            "``kind`` field (``fault``, ``toggle``, ``alter``)."
+            "What happens in the next run, told apart by ``kind``. ``fault``, ``toggle`` and "
+            "``alter`` name an element by its model and idx. The kinds of a study document "
+            "(``bus_fault``, ``branch_trip``, ``branch_close``, ``gen_trip``, ``load_step``, "
+            "``setpoint``, ``set``) name it by its key, with powers in MW and MVAr."
         ),
         min_length=1,
     )
@@ -37,14 +52,11 @@ class AddDisturbancesRequest(BaseModel):
 class DisturbanceAck(BaseModel):
     """One entry in the response to ``POST /sessions/{id}/disturbances``."""
 
-    kind: Literal["fault", "toggle", "alter"] = Field(
-        ..., description="Discriminator from the original spec."
-    )
+    kind: str = Field(..., description="The ``kind`` it was sent with.")
     idx: int | str = Field(
         ...,
         description=(
-            "ANDES idx assigned to the created disturbance device. Use this "
-            "to reference the disturbance in subsequent operations."
+            "The idx the disturbance goes by."
         ),
     )
 

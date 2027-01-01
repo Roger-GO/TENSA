@@ -5,7 +5,7 @@
  * never outlives the topology entry it was made on.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -35,22 +35,16 @@ vi.mock('@/api/client', async () => {
   return {
     ...actual,
     andesClient: {
-      // The one read these tests let through: what a controller's copy differs in.
       get: vi.fn(() => Promise.resolve({ params: {} })),
       post: vi.fn(),
-      put: (
-        path: string,
-        opts: { body?: { params?: Record<string, unknown>; value?: unknown } },
-      ) => {
+      put: (path: string, opts: { body?: { params?: Record<string, unknown> } }) => {
         putSpy(path, opts.body);
-        if (path.includes('/case/clone/')) {
-          return Promise.resolve({ new_value: opts.body?.value, undo_depth: 1, redo_depth: 0 });
-        }
         return Promise.resolve({
           idx: 1,
           name: 'BUS1',
           kind: 'Bus',
-          params: { Vn: 138, vmax: 1.1, vmin: 0.9, ...opts.body?.params },
+          params: { Vn: 138, vmax: 1.1, vmin: 0.9 },
+          fields: opts.body?.params,
         });
       },
     },
@@ -58,14 +52,23 @@ vi.mock('@/api/client', async () => {
 });
 
 let mockTopology: TopologySummary | null = null;
-const resetMutate = vi.fn();
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
   return {
     ...actual,
-    useCurrentTopology: () => mockTopology,
+    useCurrentTopology: () => mockTopology && withFields(mockTopology),
     useTopologySchema: () => ({
       data: {
+        kinds: {
+          ESAC6A: {
+            group: 'Exciter',
+            info: null,
+            engines: ['sienna', 'veragrid'],
+            andes_runs_it_as: 'SEXS',
+          },
+        },
+        fields: TOPOLOGY_SCHEMA.fields,
+        given_as: TOPOLOGY_SCHEMA.given_as,
         models: {
           Bus: [
             { name: 'Vn', kind: 'number', required: true, unit: 'kV' },
@@ -76,14 +79,43 @@ vi.mock('@/api/queries', async () => {
             { name: 'r', kind: 'number', required: true },
             { name: 'rate_a', kind: 'number', required: false, unit: 'MVA' },
           ],
+          ESAC6A: [{ name: 'Ka', kind: 'number', required: true }],
+          EXST1: [{ name: 'KA', kind: 'number', required: false }],
           PQ: [{ name: 'p0', kind: 'number', required: false, unit: 'pu' }],
+          Motor5: [
+            { name: 'Sn', kind: 'number', required: false, unit: 'MVA', default: 100 },
+            {
+              name: 'gammap',
+              kind: 'number',
+              required: false,
+              default: 1,
+              more: true,
+              info: 'P ratio of linked static gen',
+            },
+          ],
+          PV: [
+            { name: 'p0', kind: 'number', required: true, unit: 'pu' },
+            { name: 'pmax', kind: 'number', required: false, unit: 'pu' },
+            {
+              name: 'cost_c1',
+              kind: 'number',
+              required: false,
+              unit: '$/MWh',
+              label: 'Energy cost',
+              group: 'operation',
+            },
+          ],
         },
       },
     }),
-    useResetRun: () => ({ mutate: resetMutate, isPending: false }),
   };
 });
 
+import { CONSTANTS_TEXT } from '@/lib/kindEngines';
+import { selectionOf } from '@/lib/topology';
+import { OTHER_MODELS } from '../../helpers/otherModels';
+import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
+import { withFields } from '../../helpers/withFields';
 import { ElementFormFields } from '@/components/inspector/ElementFormFields';
 
 function withQueryClient(ui: ReactNode) {
@@ -111,6 +143,7 @@ function topology(state: 'pre-setup' | 'committed' = 'pre-setup'): TopologySumma
 
 function solved(voltages: Record<string, number>): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-1'),
     converged: true,
     iterations: 3,
@@ -121,14 +154,13 @@ function solved(voltages: Record<string, number>): PflowResult {
   };
 }
 
-function select(kind: 'bus' | 'line' | 'load', idx: string) {
+function select(kind: 'bus' | 'line' | 'transformer' | 'load' | 'generator', idx: string) {
   useCaseStore.setState({ selectedElement: { kind, idx } });
 }
 
 describe('<ElementFormFields />', () => {
   beforeEach(() => {
     putSpy.mockClear();
-    resetMutate.mockClear();
     toastMock.success.mockClear();
     toastMock.info.mockClear();
     toastMock.error.mockClear();
@@ -138,7 +170,6 @@ describe('<ElementFormFields />', () => {
       selection: { primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] },
       layoutSidecar: null,
       selectedElement: null,
-      editMode: 'run',
     });
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     useUnitsStore.setState({ mode: 'pu' });
@@ -151,10 +182,6 @@ describe('<ElementFormFields />', () => {
     useCaseStore.setState({
       selection: null,
       selectedElement: null,
-      editMode: 'run',
-      cloneInitialized: false,
-      cloneUndoDepth: 0,
-      cloneRedoDepth: 0,
     });
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     useUnitsStore.setState({ mode: 'pu' });
@@ -165,19 +192,19 @@ describe('<ElementFormFields />', () => {
       select('bus', '1');
       render(withQueryClient(<ElementFormFields />));
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
-        'vmin and vmax are the limits this bus is judged on. Click the pencil beside one to change it.',
+        'The bus is judged on its two voltage limits. Click the pencil beside one to change it.',
       );
-      expect(screen.getByTestId('edit-vmin')).toBeInTheDocument();
-      expect(screen.getByTestId('edit-vmax')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-v_min_pu')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-v_max_pu')).toBeInTheDocument();
     });
 
-    it('tells a line what rate_a is for while the case has not been run', () => {
+    it('tells a line what its flow limit is for while the case has not been run', () => {
       select('line', 'L1');
       render(withQueryClient(<ElementFormFields />));
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
-        'rate_a is the rating the loading is judged on, and 0 means none. Click the pencil beside a value to change it.',
+        'The loading is judged on the flow limit. Click the pencil beside a value to change it.',
       );
-      expect(screen.getByTestId('edit-rate_a')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-rate_a_mva')).toBeInTheDocument();
     });
 
     it('gives another element the plain hint', () => {
@@ -186,89 +213,32 @@ describe('<ElementFormFields />', () => {
       expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
         'Click the pencil beside a value to change it.',
       );
-      expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('rate_a');
+      expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('limit');
     });
 
-    it('does not offer a hint once a run has locked the case', () => {
+    it('offers the same after a run, and waits for one that is under way', () => {
       mockTopology = topology('committed');
       select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
-      expect(screen.queryByTestId('inspector-edit-hint')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('edit-vmin')).not.toBeInTheDocument();
-    });
+      const { rerender } = render(withQueryClient(<ElementFormFields />));
+      expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent('Click the pencil');
+      expect(screen.getByTestId('edit-v_min_pu')).toBeInTheDocument();
 
-    it('explains the lock and what resetting costs, and the button resets the run', async () => {
-      const user = userEvent.setup();
-      mockTopology = topology('committed');
-      select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
-      const banner = screen.getByTestId('inspector-reset-banner');
-      // What every place locked by a run says. Nothing was edited since the
-      // case was opened, so it does not say that a reset loses anything.
-      expect(banner).toHaveTextContent(
-        'A run has fixed the system. Reset run lets you edit again; the result stays in Analysis > Compare and in Run history.',
+      act(() => usePflowStore.setState({ isRunning: true }));
+      rerender(withQueryClient(<ElementFormFields />));
+      expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
+        'Wait for the power flow to finish.',
       );
-      expect(banner).not.toHaveTextContent('not saved yet');
-      await user.click(within(banner).getByRole('button', { name: 'Reset run' }));
-      // The reset the top bar and the tables make: it releases the run as well.
-      expect(resetMutate).toHaveBeenCalledWith('test-session-id', expect.anything());
-    });
-
-    it('answers the reset with a toast, since the banner is gone once it has worked', async () => {
-      const user = userEvent.setup();
-      mockTopology = topology('committed');
-      select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
-      await user.click(
-        within(screen.getByTestId('inspector-reset-banner')).getByRole('button', {
-          name: 'Reset run',
-        }),
-      );
-      const outcome = resetMutate.mock.calls[0]?.[1] as {
-        onSuccess: () => void;
-        onError: (err: Error) => void;
-      };
-      act(() => outcome.onSuccess());
-      expect(toastMock.info).toHaveBeenCalledWith('Run reset', {
-        description: 'The results are cleared and the values can be changed again.',
-      });
-      // And a reset that failed is not silent either.
-      act(() => outcome.onError(new Error('worker is gone')));
-      expect(toastMock.error).toHaveBeenCalledWith('Reset run', {
-        description: 'Could not reset: worker is gone',
-      });
+      expect(screen.queryByTestId('edit-v_min_pu')).not.toBeInTheDocument();
     });
   });
 
-  it('points a locked controller at Edit mode as well as at Reset run', () => {
-    mockTopology = {
-      ...topology('committed'),
-      controllers: [{ idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { Ka: 200 } }],
-    };
-    useCaseStore.setState({
-      selectedElement: {
-        kind: 'controller',
-        idx: 'EXST1_1',
-        subKind: 'exciter',
-        modelClass: 'EXST1',
-      },
-    });
-    render(withQueryClient(<ElementFormFields />));
-    const banner = screen.getByTestId('inspector-reset-banner');
-    expect(banner).toHaveTextContent(
-      'Edit mode, above, changes controller parameters without a reset.',
-    );
-    expect(banner).toHaveTextContent('Reset run lets you edit again');
-  });
-
-  it('confirms a controller value changed in Edit mode with a toast that names it', async () => {
+  it('changes a controller after a run like any other element, and marks what was changed', async () => {
     const user = userEvent.setup();
     mockTopology = {
       ...topology('committed'),
-      controllers: [{ idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { Ka: 200 } }],
+      controllers: [{ idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { KA: 200 } }],
     };
     useCaseStore.setState({
-      editMode: 'edit',
       selectedElement: {
         kind: 'controller',
         idx: 'EXST1_1',
@@ -277,19 +247,21 @@ describe('<ElementFormFields />', () => {
       },
     });
     render(withQueryClient(<ElementFormFields />));
-    const input = screen.getByTestId('clone-edit-input-Ka');
+    expect(screen.queryByTestId('inspector-edited-KA')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('edit-KA'));
+    const input = screen.getByTestId('edit-input-KA').querySelector('input')!;
     await user.clear(input);
     await user.type(input, '150{Enter}');
-    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
-    expect(putSpy.mock.calls[0]?.[0]).toContain('/case/clone/params/EXST1/EXST1_1/Ka');
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/elements/EXST1/EXST1_1'), {
+        params: { KA: 150 },
+      }),
+    );
+    expect(await screen.findByTestId('inspector-edited-KA')).toBeInTheDocument();
     expect(toastMock.success).toHaveBeenCalledWith(
-      'Changed Ka of EXST1 EXST1_1',
+      'Changed KA of EXST1 EXST1_1',
       expect.objectContaining({
-        // Edit mode writes to the copy of the case, and the notice says so.
-        description: expect.stringMatching(
-          /^Undo \(Ctrl\+Z or Edit > Undo\) takes it back\. It is kept in a copy of the case, .* the file you opened is not changed\./,
-        ),
+        description: expect.stringMatching(/^Undo \(Ctrl\+Z or Edit > Undo\) takes it back\./),
       }),
     );
   });
@@ -407,9 +379,7 @@ describe('<ElementFormFields />', () => {
       usePflowStore.setState({ lastRun: solvedLine({ rate_a: null, loading_pct: null }) });
       select('line', 'L1');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.getByTestId('inspector-line-loading')).toHaveTextContent(
-        'no rating (rate_a is 0)',
-      );
+      expect(screen.getByTestId('inspector-line-loading')).toHaveTextContent('no rating');
       expect(screen.queryByTestId('inspector-line-loading-check')).not.toBeInTheDocument();
     });
 
@@ -453,31 +423,31 @@ describe('<ElementFormFields />', () => {
         'bus was changed since the case was opened. Undo (Ctrl+Z or Edit > Undo) takes the change back.',
       );
       // What was not changed has no mark.
-      expect(screen.queryByTestId('inspector-edited-p0')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-edited-p_mw')).not.toBeInTheDocument();
     });
 
     it('is not marked once the change is taken back, nor on another element', () => {
       const journal = useEditJournalStore.getState();
-      journal.record({ op: 'edit', model: 'PQ', idx: 'PQ1', params: { p0: 0.7 } });
+      journal.record({ op: 'edit', model: 'PQ', idx: 'PQ1', params: { p_mw: 70 } });
       select('bus', '1');
       const view = render(withQueryClient(<ElementFormFields />));
       expect(screen.queryByTestId(/^inspector-edited-/)).not.toBeInTheDocument();
       view.unmount();
       select('load', 'PQ1');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.getByTestId('inspector-edited-p0')).toBeInTheDocument();
+      expect(screen.getByTestId('inspector-edited-p_mw')).toBeInTheDocument();
       act(() => useEditJournalStore.getState().record({ op: 'undo' }));
-      expect(screen.queryByTestId('inspector-edited-p0')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-edited-p_mw')).not.toBeInTheDocument();
     });
   });
 
   describe('an edit mirrored on screen', () => {
     async function editVmin(user: ReturnType<typeof userEvent.setup>, value: string) {
-      await user.click(screen.getByTestId('edit-vmin'));
-      const input = screen.getByTestId('edit-input-vmin').querySelector('input');
+      await user.click(screen.getByTestId('edit-v_min_pu'));
+      const input = screen.getByTestId('edit-input-v_min_pu').querySelector('input');
       await user.clear(input!);
       await user.type(input!, value);
-      await user.click(screen.getByLabelText('Save vmin'));
+      await user.click(screen.getByLabelText('Save Lower voltage limit'));
       await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     }
 
@@ -487,7 +457,7 @@ describe('<ElementFormFields />', () => {
       render(withQueryClient(<ElementFormFields />));
       await editVmin(user, '1.05');
       await waitFor(() => expect(screen.getByText('1.05')).toBeInTheDocument());
-      expect(putSpy.mock.calls[0]?.[1]).toEqual({ params: { vmin: 1.05 } });
+      expect(putSpy.mock.calls[0]?.[1]).toEqual({ params: { v_min_pu: 1.05 } });
     });
 
     it('gives way to the case once a reload replaces the topology', async () => {
@@ -520,34 +490,155 @@ describe('<ElementFormFields />', () => {
     });
   });
 
-  describe('a power set in per unit of the system base', () => {
-    // With the display units on Actual the Inspector still edits p0 in per
-    // unit, and showed what that is in MW only in the form that adds a load.
-    it('shows what p0 comes to in MW beside it, at rest, whatever the display units', () => {
+  describe('an element of the network', () => {
+    it('is shown in the words and the units of its form, whatever the display units', () => {
       mockTopology = { ...topology(), base_mva: 100 };
       useUnitsStore.setState({ mode: 'actual' });
       select('load', 'PQ1');
       render(withQueryClient(<ElementFormFields />));
-      expect(screen.getByTestId('inspector-equivalent-p0')).toHaveTextContent('= 50 MW');
-      // The bus the load is on is no power, and has no such line.
-      expect(screen.queryByTestId('inspector-equivalent-bus')).toBeNull();
-      // And the hint says which unit is typed.
-      expect(screen.getByTestId('inspector-edit-hint')).toHaveTextContent(
-        'set in per unit of the system base, whatever the display units',
-      );
-    });
-
-    it('has no MW to show for a case that gives no system base, or for another element', () => {
-      select('load', 'PQ1');
-      const view = render(withQueryClient(<ElementFormFields />));
-      expect(screen.queryByTestId('inspector-equivalent-p0')).toBeNull();
-      view.unmount();
-
-      mockTopology = { ...topology(), base_mva: 100 };
-      select('bus', '1');
-      render(withQueryClient(<ElementFormFields />));
+      const rows = screen.getByTestId('inspector-properties');
+      expect(rows).toHaveTextContent('Active power50MW');
+      expect(rows).toHaveTextContent('Reactive powernot givenMVAr');
+      expect(rows).not.toHaveTextContent('p0');
+      // A power that is typed in MW needs no second number beside it.
       expect(screen.queryByTestId(/^inspector-equivalent-/)).toBeNull();
-      expect(screen.getByTestId('inspector-edit-hint')).not.toHaveTextContent('system base');
     });
+
+    it('has the names of the engine for what the case has no field for, behind a button', async () => {
+      const bus = { idx: 7, name: 'B7', kind: 'Bus', params: { Vn: 20, xcoord: 3 } };
+      mockTopology = { ...topology(), buses: [bus] };
+      select('bus', '7');
+      render(withQueryClient(<ElementFormFields />));
+      const rows = screen.getByTestId('inspector-properties');
+      expect(rows).toHaveTextContent('Base voltage20kV');
+      expect(rows).not.toHaveTextContent('xcoord');
+      await userEvent.setup().click(screen.getByRole('button', { name: /^More \(\d+\)/ }));
+      expect(rows).toHaveTextContent('xcoord3');
+    });
+  });
+
+  it('writes a field of a transformer as one, whose ratio is not the one of the engine', async () => {
+    const params = { bus1: 1, bus2: 2, r: 0, x: 0.1, tap: 1.02, trans: 1, Vn1: 66, Vn2: 138 };
+    mockTopology = {
+      ...topology(),
+      transformers: [{ idx: 'T1', name: 'T1', kind: 'Line', params }],
+    };
+    select('transformer', 'T1');
+    render(withQueryClient(<ElementFormFields />));
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('edit-tap'));
+    const input = screen.getByTestId('edit-input-tap').querySelector('input')!;
+    await user.clear(input);
+    await user.type(input, '1.05{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/elements/Transformer/T1'), {
+        params: { tap: 1.05 },
+      }),
+    );
+    // It is marked as changed, though the case holds the transformer as a line.
+    expect(await screen.findByTestId('inspector-edited-tap')).toBeInTheDocument();
+  });
+
+  it('has a row for a cost the unit was not given, to give it one', async () => {
+    const unit = { idx: 'G1', name: 'G1', kind: 'PV', params: { bus: 1, p0: 0.5 } };
+    mockTopology = { ...topology(), generators: [unit] };
+    select('generator', 'G1');
+    const { unmount } = render(withQueryClient(<ElementFormFields />));
+    const rows = screen.getByTestId('inspector-properties');
+    expect(rows).toHaveTextContent('Cost of a MWhnot given$/MWh');
+    // Any other value the unit lacks is ANDES's to report.
+    expect(rows).not.toHaveTextContent('pmax');
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Edit Cost of a MWh'));
+    await user.type(screen.getByTestId('edit-input-cost_c1').querySelector('input')!, '21{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/PV/G1'), {
+        params: { cost_c1: 21 },
+      }),
+    );
+    unmount();
+    // While a run is under way there is nothing to give it with.
+    usePflowStore.setState({ isRunning: true });
+    render(withQueryClient(<ElementFormFields />));
+    expect(screen.queryByLabelText('Edit Cost of a MWh')).not.toBeInTheDocument();
+    usePflowStore.setState({ isRunning: false });
+  });
+});
+
+describe('<ElementFormFields /> on a device the diagram does not draw', () => {
+  const motor = (params: Record<string, number>): TopologySummary => ({
+    ...topology(),
+    others: [{ idx: 'M1', name: 'Pump', kind: 'Motor5', group: 'Motor', params }],
+  });
+  const selectMotor = () => {
+    putSpy.mockClear();
+    useSessionStore.setState({ sessionId: parseSessionId('test-session-id') });
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('case.xlsx'), addfiles: [] },
+      selectedElement: { kind: 'controller', subKind: 'other', modelClass: 'Motor5', idx: 'M1' },
+    });
+  };
+
+  it('keeps a seldom set parameter at its default behind More parameters', async () => {
+    const user = userEvent.setup();
+    mockTopology = motor({ Sn: 5, gammap: 1 });
+    selectMotor();
+    render(withQueryClient(<ElementFormFields />));
+    expect(screen.getByText('Sn')).toBeInTheDocument();
+    expect(screen.queryByText('gammap')).toBeNull();
+    await user.click(screen.getByTestId('inspector-more-params'));
+    expect(screen.getByText('gammap')).toBeInTheDocument();
+  });
+
+  it('shows one that is not at its default from the start', () => {
+    mockTopology = motor({ Sn: 5, gammap: 0.5 });
+    selectMotor();
+    render(withQueryClient(<ElementFormFields />));
+    expect(screen.getByText('gammap')).toBeInTheDocument();
+    expect(screen.queryByTestId('inspector-more-params')).toBeNull();
+  });
+
+  it('changes a motor in the case itself', async () => {
+    const user = userEvent.setup();
+    mockTopology = motor({ Sn: 5, gammap: 1 });
+    selectMotor();
+    render(withQueryClient(<ElementFormFields />));
+    await user.click(screen.getByTestId('edit-Sn'));
+    const input = screen.getByTestId('edit-input-Sn').querySelector('input')!;
+    await user.clear(input);
+    await user.type(input, '7{Enter}');
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(expect.stringContaining('/elements/Motor5/M1'), {
+        params: { Sn: 7 },
+      }),
+    );
+  });
+});
+
+describe('<ElementFormFields /> on a model not every engine has', () => {
+  const select = (modelClass: string, idx: string) => {
+    mockTopology = OTHER_MODELS;
+    useSessionStore.setState({ sessionId: parseSessionId('test-session-id') });
+    useCaseStore.setState({
+      selection: { primaryPath: parseWorkspacePath('case.raw'), addfiles: [] },
+      selectedElement: selectionOf({ kind: modelClass, idx }, OTHER_MODELS),
+    });
+    render(withQueryClient(<ElementFormFields />));
+  };
+
+  it('says which engines run it, in the words of the Add element form', () => {
+    select('ESAC6A', 'E1');
+    expect(screen.getByTestId('inspector-engines')).toHaveTextContent(
+      'Runs in Sienna and VeraGrid. ANDES runs it as SEXS.',
+    );
+  });
+
+  it('shows constants without names as the file has them, read only, and says why', () => {
+    select('CGEN1', 'C1');
+    // The schema has no word of this model, so nothing is claimed of its engines.
+    expect(screen.queryByTestId('inspector-engines')).toBeNull();
+    expect(screen.getByTestId('inspector-constants')).toHaveTextContent('6.5; 0.06; 0.2');
+    expect(screen.getByTestId('inspector-constants-note')).toHaveTextContent(CONSTANTS_TEXT);
+    expect(screen.queryByTestId('edit-constants')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 """Unit tests for the Sienna warm-up: it runs at most once per worker, runs a
 small case through load, topology and power flow on a throwaway state, never
-fails the worker, and leaves an ANDES session untouched."""
+fails the worker, and is no part of warming ANDES."""
 
 from __future__ import annotations
 
@@ -13,77 +13,29 @@ import pytest
 
 from tensa.engines.sienna import runtime as sienna_runtime_module
 from tensa.engines.sienna.state import SiennaState
-
-
-class FakeBridge:
-    """Records the calls the warm-up makes, in order."""
-
-    def __init__(self, calls: list[str]) -> None:
-        self.calls = calls
-        self._started = False
-
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self.calls.append("start")
-        self._started = True
-
-    def load_case(self, raw: Path, dyr: Any, scratch: Path, v_setpoints: Any, corrections: Any) -> Any:
-        self.calls.append(f"load_case:{raw.name}")
-        return {"case": raw.stem}
-
-    def report(self, session: Any) -> dict[str, Any]:
-        self.calls.append("report")
-        return {"unsupported": [], "notes": []}
-
-    def topology(self, session: Any) -> dict[str, Any]:
-        self.calls.append("topology")
-        return {"buses": [], "lines": [], "transformers": [], "generators": [], "loads": [], "shunts": []}
-
-    def pflow(self, session: Any, tolerance: Any = None, max_iterations: Any = None) -> dict[str, Any]:
-        self.calls.append("pflow")
-        return {"converged": True, "notes": [], "buses": [], "branches": [], "injectors": []}
-
-    def versions(self) -> dict[str, Any]:
-        self.calls.append("versions")
-        return {"julia": "1.13.4"}
+from tests._sienna import StandInBridge
 
 
 @pytest.fixture
-def kundur_present(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point ``_andes_cases_dir`` at a folder holding a ``kundur/kundur.raw``."""
-    cases = tmp_path / "cases"
-    folder = cases / "kundur"
-    folder.mkdir(parents=True)
-    raw = folder / "kundur.raw"
-    raw.write_bytes(b"fake raw")
-    monkeypatch.setattr(
-        "tensa.core.examples._andes_cases_dir", lambda: cases
-    )
-    return raw
+def bridge(monkeypatch: pytest.MonkeyPatch) -> StandInBridge:
+    """The bridge the warm-up starts."""
+    made = StandInBridge()
+    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: made)
+    return made
 
 
-def test_warm_up_loads_topologises_and_solves(
-    monkeypatch: pytest.MonkeyPatch, kundur_present: Path
-) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(
-        sienna_runtime_module, "JuliaBridge", lambda: FakeBridge(calls)
-    )
+def test_warm_up_loads_topologises_and_solves(bridge: StandInBridge) -> None:
     sienna_runtime_module._warm_up()  # noqa: SLF001
-    assert calls[0] == "start"
-    assert "load_case:kundur.raw" in calls
-    assert "topology" in calls
-    assert "pflow" in calls
+    assert bridge.started
     # The order a user's first requests make: load, topology, power flow.
-    assert calls.index("load_case:kundur.raw") < calls.index("topology") < calls.index("pflow")
+    calls = [name for name, _, _ in bridge.calls]
+    assert calls.index("build_case") < calls.index("topology") < calls.index("pflow")
+    (case,) = bridge.documents()
+    assert (len(case["buses"]), len(case["lines"]), len(case["generators"]), len(case["loads"])) == (2, 1, 1, 1)
 
 
 def test_warm_up_says_nothing_of_its_case_to_the_user(
     monkeypatch: pytest.MonkeyPatch,
-    kundur_present: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The notice logger is what the worker's capture hands to the first reply,
@@ -91,20 +43,19 @@ def test_warm_up_says_nothing_of_its_case_to_the_user(
     again afterwards for the user's own case."""
     from tensa.core.messages import NOTICE_LOGGER
 
-    calls: list[str] = []
-
-    class NotingBridge(FakeBridge):
+    class NotingBridge(StandInBridge):
         def report(self, session: Any) -> dict[str, Any]:
-            self.calls.append("report")
+            super().report(session)
             return {
                 "unsupported": [],
                 "notes": [{"level": "warning", "text": "a note about the warm-up case"}],
             }
 
-    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: NotingBridge(calls))
+    bridge = NotingBridge()
+    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: bridge)
     with caplog.at_level(logging.DEBUG, logger=NOTICE_LOGGER):
         sienna_runtime_module._warm_up()  # noqa: SLF001
-        assert "load_case:kundur.raw" in calls
+        assert bridge.called("pflow")
         assert [r for r in caplog.records if r.name == NOTICE_LOGGER] == []
         assert logging.getLogger(NOTICE_LOGGER).disabled is False
         logging.getLogger(NOTICE_LOGGER).warning("the user's own case")
@@ -124,18 +75,23 @@ def test_the_warm_up_line_goes_to_the_logger_the_capture_hands_on() -> None:
     assert NOTICE_LOGGER in CAPTURED_LOGGERS
     source = inspect.getsource(worker.worker_main)
     assert "The Sienna engine was started and warmed up in" in source
-    assert "logging.getLogger(NOTICE_LOGGER).info(" in source
+    assert "_notices.info(" in source
+    assert worker._notices.name == NOTICE_LOGGER  # noqa: SLF001
     assert 'logging.getLogger("tensa.worker").info(' not in source
 
 
-def test_warm_up_without_the_case_only_starts_julia(
-    monkeypatch: pytest.MonkeyPatch,
+def test_the_warm_up_reads_no_case_file(
+    monkeypatch: pytest.MonkeyPatch, bridge: StandInBridge
 ) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: FakeBridge(calls))
-    monkeypatch.setattr("tensa.core.examples._andes_cases_dir", lambda: None)
+    """Its case is a document it makes, so it needs no other engine and no file of one."""
+
+    def read(*_: Any) -> None:
+        raise AssertionError("a file was read")
+
+    monkeypatch.setattr("tensa.engines.open_file.read_case_file", read)
+    monkeypatch.setattr("tensa.core.examples._andes_cases_dir", read)
     sienna_runtime_module._warm_up()  # noqa: SLF001
-    assert calls == ["start"]
+    assert bridge.called("pflow")
 
 
 def test_warm_up_failure_is_swallowed(
@@ -157,18 +113,16 @@ def test_warm_up_failure_is_swallowed(
 def test_warmup_failure_after_start_is_swallowed(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    kundur_present: Path,
 ) -> None:
-    calls: list[str] = []
-
-    class BadPflow(FakeBridge):
-        def pflow(self, session: Any, tolerance: Any = None, max_iterations: Any = None) -> dict[str, Any]:
+    class BadPflow(StandInBridge):
+        def pflow(self, session: Any, **options: Any) -> dict[str, Any]:
             raise RuntimeError("no solve")
 
-    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: BadPflow(calls))
+    bridge = BadPflow()
+    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: bridge)
     with caplog.at_level(logging.WARNING, logger="tensa.sienna"):
         sienna_runtime_module._warm_up()  # noqa: SLF001
-    assert calls[0] == "start"
+    assert bridge.started
     assert any(
         "could not warm Julia ahead of the first op" in r.getMessage()
         for r in caplog.records
@@ -176,7 +130,7 @@ def test_warmup_failure_after_start_is_swallowed(
 
 
 def test_warm_up_releases_the_session(
-    monkeypatch: pytest.MonkeyPatch, kundur_present: Path
+    monkeypatch: pytest.MonkeyPatch, bridge: StandInBridge
 ) -> None:
     """The Julia session the warm-up opened is gone with its directory: the
     state the warm-up used holds no case once it returns."""
@@ -188,8 +142,6 @@ def test_warm_up_releases_the_session(
             states.append(self)  # before super().__init__ may raise is fine here
             super().__init__(*args, **kwargs)
 
-    calls: list[str] = []
-    monkeypatch.setattr(sienna_runtime_module, "JuliaBridge", lambda: FakeBridge(calls))
     monkeypatch.setattr(sienna_runtime_module, "SiennaState", NotingState)
     sienna_runtime_module._warm_up()  # noqa: SLF001
     assert len(states) == 1
@@ -199,7 +151,7 @@ def test_warm_up_releases_the_session(
     assert not Path(states[0]._workspace).exists()  # noqa: SLF001
 
 
-def test_andes_session_imports_no_julia() -> None:
+def test_warming_andes_imports_no_julia() -> None:
     """Creating an ANDES runtime and warming it up imports neither juliacall
     nor the Sienna bridge."""
     from tensa.core.worker import andes_runtime
@@ -213,12 +165,18 @@ def test_andes_session_imports_no_julia() -> None:
 
 
 def test_state_versions_are_cached() -> None:
-    calls: list[str] = []
-    bridge = FakeBridge(calls)
+    class Counting(StandInBridge):
+        asked = 0
+
+        def versions(self) -> dict[str, Any]:
+            self.asked += 1
+            return {"julia": "1.13.4"}
+
+    bridge = Counting()
     state = SiennaState(None, None, None, bridge=bridge)
     first = state.versions()
     second = state.versions()
-    assert calls.count("versions") == 1
+    assert bridge.asked == 1
     assert first == {"julia": "1.13.4"}
     assert second == first
     # A copy, not the cached dict itself.
@@ -229,11 +187,11 @@ def test_state_versions_are_cached() -> None:
 def test_state_versions_survive_a_bridge_failure(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    class NoVersions(FakeBridge):
+    class NoVersions(StandInBridge):
         def versions(self) -> dict[str, Any]:
             raise RuntimeError("x")
 
-    state = SiennaState(None, None, None, bridge=NoVersions([]))
+    state = SiennaState(None, None, None, bridge=NoVersions())
     with caplog.at_level(logging.WARNING, logger="tensa.sienna"):
         assert state.versions() == {}
     assert any("could not read the Sienna versions" in r.getMessage() for r in caplog.records)

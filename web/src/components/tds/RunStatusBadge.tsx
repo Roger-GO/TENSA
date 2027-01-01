@@ -1,6 +1,7 @@
 import { useRunsStore } from '@/store/runs';
 import type { RunRecord } from '@/store/runs';
 import { cn } from '@/lib/cn';
+import { outOfStepText } from '@/lib/outOfStep';
 
 /**
  * RunStatusBadge — small pill in the top bar reporting the active TDS
@@ -45,7 +46,7 @@ interface BadgeAppearance {
 
 /** Where a finished run is played back, and what the diagram does while it plays. */
 const PLAYBACK_HINT =
-  'Open Analysis, then Plot, in the bottom drawer to play this run back. The diagram checks each bus against its voltage limits as it plays.';
+  'Open Plot in the Results bar to play this run back. The diagram checks each bus against its voltage limits as it plays.';
 
 function pickAppearance(run: RunRecord): BadgeAppearance {
   if (run.connection === 'reconnecting') {
@@ -79,7 +80,7 @@ function pickAppearance(run: RunRecord): BadgeAppearance {
       };
     case 'aborted':
       return {
-        label: `Aborted at t=${run.tCurrent.toFixed(2)}`,
+        label: `Stopped at t=${run.tCurrent.toFixed(2)}`,
         tone: 'border-warning/40 bg-warning/10 text-foreground',
         pulse: false,
       };
@@ -89,6 +90,14 @@ function pickAppearance(run: RunRecord): BadgeAppearance {
       // early (e.g. numerical instability at t=6.34 of a 10 s run).
       // Telling the user "Done" there is a lie — call it out as halted
       // with a warning tone + the reason in the tooltip when we have it.
+      if (run.converged === false && typeof run.outOfStep === 'object' && run.outOfStep !== null) {
+        return {
+          label: `Lost step at t=${run.outOfStep.t.toFixed(2)}`,
+          tone: 'border-warning/40 bg-warning/10 text-foreground',
+          pulse: false,
+          title: outOfStepText(run.outOfStep, true),
+        };
+      }
       if (run.converged === false) {
         return {
           label: `Halted at t=${run.tCurrent.toFixed(2)}`,
@@ -96,7 +105,7 @@ function pickAppearance(run: RunRecord): BadgeAppearance {
           pulse: false,
           title:
             run.errorReason ??
-            `Simulation halted before tf=${run.tf} — the solver did not converge.`,
+            `Simulation halted before tf=${run.tf}: the solver did not converge.`,
         };
       }
       return {

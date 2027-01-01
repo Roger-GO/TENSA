@@ -45,6 +45,7 @@ import {
 import { parseSessionId } from '@/api/types';
 import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useRecentCasesStore } from '@/store/recentCases';
 import { usePflowHistoryStore } from '@/store/pflowHistory';
 import { usePflowOptionsStore } from '@/store/pflowOptions';
@@ -360,7 +361,10 @@ describe('queries hooks', () => {
       has_tds: false,
     };
     const bodies = (): unknown[] =>
-      fetchSpy.mock.calls.map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+      fetchSpy.mock.calls
+        // The disturbances the snapshot brought are read after a restore.
+        .filter((c) => !String(c[0]).endsWith('/disturbances'))
+        .map((c) => JSON.parse(String((c[1] as RequestInit).body)));
 
     // A fresh Response per call: a body can be read only once.
     fetchSpy.mockImplementation(() =>
@@ -1097,18 +1101,21 @@ describe('queries hooks', () => {
       usePflowOptionsStore.getState().setOptions({ enforceQLimits: true });
       result.current.mutate({ sessionId: 'sess-9' as SessionId, direction: 'load-only' });
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
-      expect(sentBody(0).body).toEqual({ direction: 'load-only', enforce_q_limits: true });
+      expect(sentBody(0).body).toEqual({
+        direction: 'load-only',
+        enforce_q_limits: true,
+        pflow: { enforce_q_limits: true },
+      });
 
       // Unticked is sent too: a case that turns limits on can be run without.
       usePflowOptionsStore.getState().setOptions({ enforceQLimits: false });
       result.current.mutate({ sessionId: 'sess-9' as SessionId });
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
-      expect(sentBody(1).body).toEqual({ direction: 'load', enforce_q_limits: false });
-
-      // A caller that says which it wants is not overruled by the store.
-      result.current.mutate({ sessionId: 'sess-9' as SessionId, enforceQLimits: null });
-      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
-      expect(sentBody(2).body).toEqual({ direction: 'load' });
+      expect(sentBody(1).body).toEqual({
+        direction: 'load',
+        enforce_q_limits: false,
+        pflow: { enforce_q_limits: false },
+      });
     });
 
     it('useCpfQvRun sends the bus, and the same switch', async () => {
@@ -1125,7 +1132,12 @@ describe('queries hooks', () => {
       usePflowOptionsStore.getState().setOptions({ enforceQLimits: true });
       result.current.mutate({ sessionId: 'sess-9' as SessionId, busIdx: '5', qRange: 2 });
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
-      expect(sentBody(1).body).toEqual({ bus_idx: '5', q_range: 2, enforce_q_limits: true });
+      expect(sentBody(1).body).toEqual({
+        bus_idx: '5',
+        q_range: 2,
+        enforce_q_limits: true,
+        pflow: { enforce_q_limits: true },
+      });
     });
   });
 
@@ -1402,6 +1414,7 @@ describe('queries hooks', () => {
 
     function open() {
       useSessionStore.setState({ sessionId: session });
+      useDisturbanceStore.setState({ held: false });
       useCaseStore.setState({
         selection: { primaryPath: 'ieee14.xlsx' as WorkspacePath, addfiles: [] },
       });

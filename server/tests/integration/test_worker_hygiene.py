@@ -2,7 +2,7 @@
 
 - A worker ignores Ctrl+C (SIGINT) and stays up and responsive.
 - A worker that dies in native code leaves the Python stack of its threads on stderr.
-- The clone scratch dir records the server (pid, pid space, start time), so a later
+- The scratch dir of a session records the server (pid, pid space, start time), so a later
   server can tell it was abandoned, and closing the session removes it.
 - A worker's ordinary work, a power flow, a report and the bundle of an edited case, prints
   no out-of-workspace warning: its libraries, its own scratch directories and TENSA's own
@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from tensa.api.case_export import export_case
 from tensa.core.session import SessionManager
 from tensa.core.session_dirs import (
     OWNER_MARKER_NAME,
@@ -29,6 +30,7 @@ from tensa.core.session_dirs import (
     process_start_time,
     read_owner_marker,
 )
+from tensa.engines.export_formats import export_format
 from tests._crash import without_core_dump
 
 pytestmark = pytest.mark.integration
@@ -54,7 +56,7 @@ async def test_a_worker_ignores_sigint_and_keeps_serving(manager: SessionManager
     sid = await manager.create_session()
     # A first round trip proves the worker has finished importing and is serving
     # (SIGINT is ignored from the moment worker_main starts).
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}
 
     proc = manager._sessions[sid].process
     assert proc.pid is not None
@@ -62,10 +64,10 @@ async def test_a_worker_ignores_sigint_and_keeps_serving(manager: SessionManager
     await asyncio.sleep(0.5)
 
     assert proc.is_alive(), f"worker died on SIGINT (exit code {proc.exitcode})"
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}
 
 
-async def test_the_clone_dir_records_the_server_as_its_owner(
+async def test_the_scratch_dir_records_the_server_as_its_owner(
     manager: SessionManager, tmp_path: Path
 ) -> None:
     import andes
@@ -75,20 +77,19 @@ async def test_the_clone_dir_records_the_server_as_its_owner(
     shutil.copy2(raw, case)
     sid = await manager.create_session()
     await manager.invoke(sid, "load_case", {"path": str(case)})
-    await manager.invoke(sid, "init_clone", {})
-
     session_root = tmp_path / "ws" / SESSIONS_DIRNAME / sid
-    # The worker wrote the marker, but it names this process (the server), with
-    # the pid space and start time a later server needs to tell it from a stranger
+    copy = case.with_name("copy.m")
+    await export_case(manager, sid, tmp_path / "ws", export_format("matpower"), [copy])
+    assert copy.is_file()
+    assert [path.name for path in session_root.iterdir()] == [OWNER_MARKER_NAME]
+
+    # The marker names this process (the server), with the pid space and start time a later server needs to tell it from a stranger
     # that happens to have the same pid.
     marker = read_owner_marker(session_root)
     assert marker is not None
     assert marker.pid == os.getpid()
     assert marker.space == pid_space()
     assert marker.start == process_start_time(os.getpid())
-    # It sits beside ``clone/``, so resetting the clone does not delete it.
-    assert (session_root / OWNER_MARKER_NAME).is_file()
-    await manager.invoke(sid, "reset_clone", {})
     assert (session_root / OWNER_MARKER_NAME).is_file()
 
     await manager.close_session(sid)
@@ -106,7 +107,7 @@ async def test_a_worker_that_crashes_natively_prints_its_stack(
     monkeypatch.delenv("PYTHONFAULTHANDLER", raising=False)  # the worker must enable it itself
     sid = await manager.create_session()
     # A round trip proves the worker is serving, so ``worker_main`` has run its setup.
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}
 
     proc = manager._sessions[sid].process
     assert proc.pid is not None

@@ -1,6 +1,6 @@
 """The Sienna environment's package versions, read from its Manifest without Julia.
 
-``GET /engines`` reports what a Sienna session would run with (spec section 7).
+``GET /engines`` reports what Sienna would run with (spec section 7).
 The answer is in the project folder's ``Manifest.toml``: one ``[[deps.<name>]]``
 table per package with a ``version`` string, and the ``julia_version`` the
 environment was resolved for near the top. Reading it costs nothing and never

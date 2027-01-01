@@ -4,22 +4,17 @@
  * disturbances it lists, read-only, the events the case defines.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { ScheduledDisturbances } from '@/components/disturbance/ScheduledDisturbances';
-import {
-  __setUuidFactoryForTests,
-  blankFaultSpec,
-  blankToggleSpec,
-  useDisturbanceStore,
-} from '@/store/disturbance';
+import { __setUuidFactoryForTests, useDisturbanceStore } from '@/store/disturbance';
+import { blankFault } from '@/lib/disturbances';
 import { useCaseStore } from '@/store/case';
-import { useLayoutStore } from '@/store/layout';
 import { useUiStore } from '@/store/ui';
-import type { CaseEvent, TopologySummary } from '@/api/types';
+import type { CaseEvent, DisturbanceSpec, TopologySummary } from '@/api/types';
 
 let MOCK_TOPOLOGY: TopologySummary | null = null;
 
@@ -28,6 +23,7 @@ vi.mock('@/api/queries', async () => {
   return {
     ...actual,
     useCurrentTopology: () => MOCK_TOPOLOGY,
+    useTopologySchema: () => ({ data: undefined }),
     useAlterableParams: () => ({ data: { model: '', params: [] }, isLoading: false }),
   };
 });
@@ -52,17 +48,17 @@ beforeEach(() => {
   __setUuidFactoryForTests(() => `id-${++counter}`);
   useDisturbanceStore.setState({ disturbances: [], dirty: false, committed: false });
   useUiStore.getState().resetTdsConfig();
-  // Kundur numbers its buses 1 to 10 and names them differently: idx 7 is bus "3".
+  // A case can name its buses by other numbers than it counts them by: idx 7 is bus "3".
   MOCK_TOPOLOGY = {
     state: 'pre-setup',
     buses: [
-      { idx: '1', name: '1', kind: 'Bus', params: {} },
-      { idx: '7', name: '3', kind: 'Bus', params: {} },
+      { idx: '1', name: '1', kind: 'Bus', key: 'bus:1', params: {} },
+      { idx: '7', name: '3', kind: 'Bus', key: 'bus:7', params: {} },
     ],
-    lines: [],
+    lines: [{ idx: 'Line_8', name: 'Line_8', kind: 'Line', key: 'branch:1-7-1', params: {} }],
     transformers: [],
     generators: [],
-    loads: [],
+    loads: [{ idx: 'PQ_1', name: 'PQ_1', kind: 'PQ', key: 'load:7-1', params: {} }],
     shunts: [],
   };
   useCaseStore.setState({ topology: MOCK_TOPOLOGY });
@@ -75,17 +71,15 @@ afterEach(() => {
 });
 
 describe('<ScheduledDisturbances />', () => {
-  it('says that no fault is set, and what that means for the run', () => {
+  it('says that nothing is scheduled, and what that means for the run', () => {
     render(withQueryClient(<ScheduledDisturbances />));
     const empty = screen.getByTestId('scheduled-disturbances-empty');
     expect(empty).toHaveTextContent(
-      /No fault is set.*Neither this list nor the case schedules.*nothing to disturb the system/s,
+      /Nothing is scheduled, here or in the case, so nothing disturbs a time-domain run/,
     );
-    // It makes no claim about the curves: only that nothing is scheduled.
-    expect(empty).not.toHaveTextContent(/flat/);
     // The diagram's menu is the other way to a fault, and nothing else says so.
-    expect(empty).toHaveTextContent(/right-click a bus on the diagram and choose Fault here/);
-    expect(screen.getByRole('button', { name: 'Add fault' })).toBeInTheDocument();
+    expect(empty).toHaveTextContent(/right-click a bus or a line on the diagram/);
+    expect(screen.getByRole('button', { name: 'Add disturbance' })).toBeInTheDocument();
     expect(screen.queryByTestId('scheduled-disturbances-list')).toBeNull();
   });
 
@@ -93,13 +87,13 @@ describe('<ScheduledDisturbances />', () => {
     const user = userEvent.setup();
     render(withQueryClient(<ScheduledDisturbances />));
 
-    await user.click(screen.getByRole('button', { name: 'Add fault' }));
+    await user.click(screen.getByRole('button', { name: 'Add disturbance' }));
     // The dialog is a chunk of its own, fetched when it is first opened.
     const dialog = await screen.findByTestId('add-event-dialog', undefined, {
       timeout: COLD_LOAD_MS,
     });
     // A fault, by default, with the times a first fault wants already in.
-    expect(within(dialog).getByTestId('fault-spec-form')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('fault-form')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Fault applied at (s)')).toHaveValue('1');
     expect(within(dialog).getByLabelText('Fault cleared at (s)')).toHaveValue('1.1');
     // It cannot be saved before a bus is picked.
@@ -111,103 +105,48 @@ describe('<ScheduledDisturbances />', () => {
     expect(screen.queryByTestId('add-event-dialog')).toBeNull();
     const stored = useDisturbanceStore.getState().disturbances;
     expect(stored).toHaveLength(1);
-    expect(stored[0]?.spec).toMatchObject({ kind: 'fault', bus_idx: 7, tf: 1, tc: 1.1 });
+    expect(stored[0]?.spec).toMatchObject({
+      kind: 'bus_fault',
+      bus: 'bus:7',
+      t_on: 1,
+      t_clear: 1.1,
+    });
     const list = screen.getByTestId('scheduled-disturbances-list');
     expect(within(list).getByText('Fault on bus 3 (idx 7)')).toBeInTheDocument();
     expect(within(list).getByText('Applied at 1 s, cleared at 1.1 s')).toBeInTheDocument();
     expect(screen.queryByTestId('scheduled-disturbances-empty')).toBeNull();
-    expect(screen.getByText('Applied the next time you run TDS.')).toBeInTheDocument();
-  });
-
-  it('says when the run ends, with or without a disturbance, and follows the TDS tab', () => {
-    render(withQueryClient(<ScheduledDisturbances />));
-    const line = screen.getByTestId('scheduled-disturbances-run-end');
-    expect(line).toHaveTextContent('A TDS run ends at 10 s.');
-
-    act(() => useUiStore.getState().setTdsConfig({ tf: 2 }));
-    expect(line).toHaveTextContent('A TDS run ends at 2 s.');
-
-    act(() => {
-      useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: '7' });
-    });
-    expect(screen.getByText('Applied the next time you run TDS.')).toBeInTheDocument();
-    expect(screen.getByTestId('scheduled-disturbances-run-end')).toHaveTextContent(
-      'A TDS run ends at 2 s.',
-    );
-  });
-
-  it('says so when the end time field is empty or not a time, and prints neither', () => {
-    useUiStore.getState().setTdsConfig({ tf: Number.NaN });
-    render(withQueryClient(<ScheduledDisturbances />));
-    const line = screen.getByTestId('scheduled-disturbances-run-end');
-    expect(line).toHaveTextContent('A TDS run has no valid end time.');
-    expect(line).not.toHaveTextContent('NaN');
-
-    act(() => useUiStore.getState().setTdsConfig({ tf: -1 }));
-    expect(line).toHaveTextContent('A TDS run has no valid end time.');
-    expect(line).not.toHaveTextContent('-1');
-    // The way to the field that needs fixing is still there.
-    expect(screen.getByRole('button', { name: 'Change the end time' })).toBeInTheDocument();
-  });
-
-  it('opens the TDS tab, where the end time is set, from the line that states it', async () => {
-    const user = userEvent.setup();
-    useLayoutStore.setState({
-      activeBottomDrawerTab: 'buses',
-      activeAnalysisSubTab: 'plot',
-      bottomDrawerCollapsed: true,
-    });
-    try {
-      render(withQueryClient(<ScheduledDisturbances />));
-
-      await user.click(screen.getByRole('button', { name: 'Change the end time' }));
-
-      const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('tds');
-      expect(layout.bottomDrawerCollapsed).toBe(false);
-    } finally {
-      useLayoutStore.setState({
-        activeBottomDrawerTab: 'buses',
-        activeAnalysisSubTab: 'plot',
-        bottomDrawerCollapsed: false,
-      });
-    }
+    expect(screen.getByText('Applied in the next time-domain run.')).toBeInTheDocument();
   });
 
   it('names a bus once, when its name is its idx', () => {
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: '1' });
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:1'));
     render(withQueryClient(<ScheduledDisturbances />));
     expect(screen.getByText('Fault on bus 1')).toBeInTheDocument();
   });
 
-  it('falls back to the idx for a bus the topology does not list', () => {
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: '99' });
+  it('falls back to the key for a bus the topology does not list', () => {
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:99'));
     render(withQueryClient(<ScheduledDisturbances />));
-    expect(screen.getByText('Fault on bus 99')).toBeInTheDocument();
+    expect(screen.getByText('Fault on bus:99')).toBeInTheDocument();
   });
 
   it('lists the disturbances in time order, whatever kind they are', () => {
     const later = useDisturbanceStore
       .getState()
-      .addDisturbance({ ...blankToggleSpec(), model: 'Line', dev_idx: '4', t: 2.5 });
-    const earlier = useDisturbanceStore
-      .getState()
-      .addDisturbance({ ...blankFaultSpec(), bus_idx: '7', tf: 1.0, tc: 1.1 });
+      .addDisturbance({ kind: 'branch_trip', target: 'branch:1-7-1', t: 2.5 });
+    const earlier = useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
     render(withQueryClient(<ScheduledDisturbances />));
     const rows = within(screen.getByTestId('scheduled-disturbances-list')).getAllByRole('listitem');
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual([
       `scheduled-disturbance-${earlier.id}`,
       `scheduled-disturbance-${later.id}`,
     ]);
-    expect(rows[1]).toHaveTextContent('Toggle Line 4');
+    expect(rows[1]).toHaveTextContent('Trip of line Line_8');
   });
 
   it('opens a disturbance for editing, and saves the change in place', async () => {
     const user = userEvent.setup();
-    const created = useDisturbanceStore
-      .getState()
-      .addDisturbance({ ...blankFaultSpec(), bus_idx: '7', tf: 1.0, tc: 1.1 });
+    const created = useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
     render(withQueryClient(<ScheduledDisturbances />));
 
     await user.click(screen.getByTestId(`scheduled-disturbance-edit-${created.id}`));
@@ -223,15 +162,13 @@ describe('<ScheduledDisturbances />', () => {
     const stored = useDisturbanceStore.getState().disturbances;
     expect(stored).toHaveLength(1);
     expect(stored[0]?.id).toBe(created.id);
-    expect(stored[0]?.spec).toMatchObject({ kind: 'fault', tc: 1.3 });
+    expect(stored[0]?.spec).toMatchObject({ kind: 'bus_fault', t_clear: 1.3 });
     expect(screen.getByText('Applied at 1 s, cleared at 1.3 s')).toBeInTheDocument();
   });
 
-  it('deletes a disturbance, and goes back to saying that no fault is set', async () => {
+  it('deletes a disturbance, and goes back to saying that nothing is scheduled', async () => {
     const user = userEvent.setup();
-    const created = useDisturbanceStore
-      .getState()
-      .addDisturbance({ ...blankFaultSpec(), bus_idx: '7' });
+    const created = useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
     render(withQueryClient(<ScheduledDisturbances />));
 
     await user.click(screen.getByTestId(`scheduled-disturbance-delete-${created.id}`));
@@ -242,7 +179,7 @@ describe('<ScheduledDisturbances />', () => {
 
   it('offers another disturbance once there is one', async () => {
     const user = userEvent.setup();
-    useDisturbanceStore.getState().addDisturbance({ ...blankFaultSpec(), bus_idx: '7' });
+    useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
     render(withQueryClient(<ScheduledDisturbances />));
 
     await user.click(screen.getByRole('button', { name: 'Add disturbance' }));
@@ -255,13 +192,17 @@ describe('<ScheduledDisturbances />', () => {
   });
 
   describe('events the case defines', () => {
-    const kundurTrip: CaseEvent = {
+    /** What the server says of an event beside the device the file holds. */
+    const told = (disturbance: DisturbanceSpec) =>
+      ({ disturbance }) as unknown as Pick<CaseEvent, 'disturbance'>;
+    const caseTrip: CaseEvent = {
       source: 'case',
       kind: 'toggle',
       name: 'Toggler_1',
       t: 2,
       model: 'Line',
       dev_idx: 'Line_8',
+      ...told({ kind: 'branch_trip', target: 'branch:1-7-1', t: 2 }),
     };
 
     function withEvents(events: CaseEvent[]) {
@@ -269,30 +210,28 @@ describe('<ScheduledDisturbances />', () => {
     }
 
     it('lists the line trip the case file sets, read-only, instead of saying nothing is set', () => {
-      withEvents([kundurTrip]);
+      withEvents([caseTrip]);
       render(withQueryClient(<ScheduledDisturbances />));
 
       expect(screen.queryByTestId('scheduled-disturbances-empty')).toBeNull();
       const row = screen.getByTestId('scheduled-case-event-0');
-      expect(row).toHaveTextContent('Toggle Line Line_8');
+      expect(row).toHaveTextContent('Trip of line Line_8');
       expect(row).toHaveTextContent('At 2 s');
       expect(row).toHaveTextContent('Set by the case (Toggler_1)');
       // The user cannot edit or delete what the file defines.
       expect(within(row).queryByRole('button')).toBeNull();
-      expect(screen.getByText('Applied the next time you run TDS.')).toBeInTheDocument();
+      expect(screen.getByText('Applied in the next time-domain run.')).toBeInTheDocument();
     });
 
-    it('still offers Add fault while only the case sets events', () => {
-      withEvents([kundurTrip]);
+    it('still offers Add disturbance while only the case sets events', () => {
+      withEvents([caseTrip]);
       render(withQueryClient(<ScheduledDisturbances />));
-      expect(screen.getByRole('button', { name: 'Add fault' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add disturbance' })).toBeInTheDocument();
     });
 
     it('shows the case events and the user own ones together, in time order', () => {
-      withEvents([kundurTrip]);
-      const early = useDisturbanceStore
-        .getState()
-        .addDisturbance({ ...blankFaultSpec(), bus_idx: '7', tf: 1.0, tc: 1.1 });
+      withEvents([caseTrip]);
+      const early = useDisturbanceStore.getState().addDisturbance(blankFault('bus:7'));
       render(withQueryClient(<ScheduledDisturbances />));
 
       const rows = within(screen.getByTestId('scheduled-disturbances-list')).getAllByRole(
@@ -315,8 +254,18 @@ describe('<ScheduledDisturbances />', () => {
           tc: null,
           model: 'Bus',
           dev_idx: 7,
+          // The study document has no fault that stays, so it is given a late end.
+          ...told({ kind: 'bus_fault', bus: 'bus:7', t_on: 1, t_clear: 1e6, r_pu: 0, x_pu: 0 }),
         },
-        { source: 'case', kind: 'fault', t: 3, tc: 3.1, model: 'Bus', dev_idx: 1 },
+        {
+          source: 'case',
+          kind: 'fault',
+          t: 3,
+          tc: 3.1,
+          model: 'Bus',
+          dev_idx: 1,
+          ...told({ kind: 'bus_fault', bus: 'bus:1', t_on: 3, t_clear: 3.1, r_pu: 0, x_pu: 0 }),
+        },
       ]);
       render(withQueryClient(<ScheduledDisturbances />));
 
@@ -331,31 +280,25 @@ describe('<ScheduledDisturbances />', () => {
       expect(second).not.toHaveTextContent('(');
     });
 
-    it('says what an alteration of the case changes', () => {
+    it('tells a change of both powers of a load once, though the case holds it as two', () => {
+      const step = told({ kind: 'load_step', target: 'load:7-1', t: 2.5, p_mw: 90, q_mvar: 30 });
+      const half = { source: 'case', kind: 'alter', name: null, t: 2.5, model: 'PQ' } as const;
       withEvents([
-        {
-          source: 'case',
-          kind: 'alter',
-          name: 'Alter_1',
-          t: 2.5,
-          model: 'PQ',
-          dev_idx: 'PQ_1',
-          src: 'Ppf',
-          method: '*',
-          amount: 1.2,
-        },
+        { ...half, dev_idx: 'PQ_1', src: 'Ppf', ...step },
+        { ...half, dev_idx: 'PQ_1', src: 'Qpf', ...step },
       ]);
       render(withQueryClient(<ScheduledDisturbances />));
       const row = screen.getByTestId('scheduled-case-event-0');
-      expect(row).toHaveTextContent('Alter PQ PQ_1: Ppf * 1.2');
+      expect(row).toHaveTextContent('Load PQ_1 changed to 90 MW and 30 MVAr');
       expect(row).toHaveTextContent('At 2.5 s');
+      expect(screen.queryByTestId('scheduled-case-event-1')).toBeNull();
     });
 
-    it('says a replayed disturbance came from the bundle or snapshot', () => {
+    it('says that a replayed disturbance came from the bundle or snapshot', () => {
       withEvents([{ source: 'restored', kind: 'fault', t: 1, tc: 1.1, model: 'Bus', dev_idx: 7 }]);
       render(withQueryClient(<ScheduledDisturbances />));
       const row = screen.getByTestId('scheduled-case-event-0');
-      expect(row).toHaveTextContent('Fault on bus 3 (idx 7)');
+      expect(row).toHaveTextContent('At 1 s');
       expect(row).toHaveTextContent('Replayed from a bundle or snapshot');
     });
   });

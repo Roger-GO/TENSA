@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 
 from tensa.api.app import make_app
+from tensa.core.messages import MessageLog
 from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
 from tensa.engines.ops import engines_with_op
 
@@ -48,8 +49,8 @@ def _seed_session(client: httpx.AsyncClient, session_id: str, engine: str) -> No
     """Put a session record of ``engine`` into the app's manager, with no
     worker behind it (the tests monkeypatch ``invoke`` before it is called).
 
-    The route reads only ``.engine`` off the record once ``invoke`` has
-    answered, so a stand-in with that attribute is enough; the manager's own
+    A calculation reads whether the session is closed and which engine its process
+    is, and writes which one ran, so a stand-in with those is enough; the manager's own
     record type is built only by the real spawn path. The fixture clears the
     seeded records before shutdown, which would close them as real sessions.
     """
@@ -60,6 +61,9 @@ def _seed_session(client: httpx.AsyncClient, session_id: str, engine: str) -> No
         def __init__(self, sid: str, engine_name: str) -> None:
             self.session_id = sid
             self.engine = engine_name
+            self.closed = False
+            self.ran: dict[str, str] = {}
+            self.messages = MessageLog()
 
     manager._sessions[session_id] = _Record(session_id, engine)  # type: ignore[assignment]
 
@@ -75,7 +79,7 @@ def _stub_invoke(
     manager: SessionManager = app.state.session_manager
     calls: list[tuple[str, str, dict[str, Any]]] = []
 
-    async def invoke(session_id: str, op: str, args: dict[str, Any]) -> Any:
+    async def invoke(session_id: str, op: str, args: dict[str, Any], **_waits: Any) -> Any:
         calls.append((session_id, op, args))
         if error is not None:
             raise error
@@ -136,6 +140,7 @@ async def test_capabilities_carry_models(
     Read from the data layer (``EngineCapabilities`` has no ``models`` field
     yet, so the HTTP answer drops it until the schema unit adds one)."""
     from tensa.engines import all_engine_capabilities
+    from tensa.engines.ops import ENGINE_NAMES
     from tensa.engines.sienna import environment
 
     monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: None)
@@ -148,10 +153,10 @@ async def test_capabilities_carry_models(
     assert sienna_models["TGOV1"] == "known-difference:tgov1-torque"
     # GENROU agreed in its audit (model_audits.json).
     assert sienna_models["GENROU"] == "exact"
-    # The route still answers 200 with both engines listed.
+    # The route still answers 200 with every engine listed.
     resp = await client.get("/api/engines")
     assert resp.status_code == 200, resp.text
-    assert [e["name"] for e in resp.json()["engines"]] == ["andes", "sienna"]
+    assert [e["name"] for e in resp.json()["engines"]] == list(ENGINE_NAMES)
 
 
 def test_ops_table_lists_fidelity_for_both_engines() -> None:

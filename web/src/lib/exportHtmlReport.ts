@@ -4,7 +4,7 @@
  * ``lib/htmlReport.ts`` turns data into the document; this module finds the
  * data: the stores hold the results the UI shows (the last power flow, the two
  * kept power flows being compared, the time-domain runs and what the plot has
- * picked of them, the eigenvalues), and the server gives its version and ANDES's
+ * picked of them, the eigenvalues, the analyses run on chosen engines), and the server gives its version and ANDES's
  * own plain-text reports for the appendix. What the server cannot give (there is
  * no session, or it has no result for a routine) is left out and the rest is
  * still written.
@@ -18,6 +18,7 @@ import type { VersionInfo } from '@/api/types';
 import { downloadBlob } from '@/components/export/downloadBlob';
 import { buildFilename, makeTimestamp } from '@/components/export/exportFilename';
 import { plotRunId, resolveOverlayRuns } from '@/components/plots/overlayRuns';
+import { reportAnalyses } from '@/lib/analysisReport';
 import { elementNamesOf } from '@/lib/elementNames';
 import {
   buildHtmlReport,
@@ -33,6 +34,7 @@ import {
 import { baseName, stemOf } from '@/lib/paths';
 import { comparePflow } from '@/lib/pflowCompare';
 import { displayedSeries } from '@/lib/responseMetrics';
+import { endedOutOfStep, outOfStepText } from '@/lib/outOfStep';
 import { runLabel } from '@/lib/runLabel';
 import type { UnitMode } from '@/lib/units';
 import { collectViolations } from '@/lib/violations';
@@ -55,9 +57,12 @@ const ANDES_REPORT_TITLE: Record<ReportRoutine, string> = {
 };
 
 /** How a run ended, in a word or two. */
-export function runOutcome(run: Pick<RunRecord, 'state' | 'converged'>): string {
+export function runOutcome(run: Pick<RunRecord, 'state' | 'converged' | 'outOfStep'>): string {
+  if (typeof run.outOfStep === 'object' && run.outOfStep !== null) {
+    return outOfStepText(run.outOfStep, endedOutOfStep(run));
+  }
   if (run.state === 'starting' || run.state === 'streaming') return 'still running';
-  if (run.state === 'aborted') return 'aborted';
+  if (run.state === 'aborted') return 'stopped';
   if (run.state === 'error') return 'error';
   return run.converged === false ? 'halted early' : 'done';
 }
@@ -110,7 +115,7 @@ export function reportChartsOf(
 /**
  * The power flow a report gives. The pflow slice holds the last result on the
  * open case, but after a time-domain run that is the operating point the run
- * ended at (``loadOperatingPointIntoStore``), and after a reload it is nothing.
+ * ended at (``loadRunEndIntoStore``), and after a reload it is nothing.
  * The last power flow that was really solved is then the newest of the kept
  * ones, with the names it was kept with; its limits are checked only when it is
  * of the open case, whose limits they are. With no power flow at all, the
@@ -202,6 +207,7 @@ export function collectReportData(
     comparison,
     runs,
     eig: useAnalyzeStore.getState().eigResult,
+    analyses: reportAnalyses(),
   };
 }
 

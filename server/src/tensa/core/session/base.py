@@ -7,7 +7,10 @@ import multiprocessing as mp
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from tensa.core.session.side import SideSession
 
 from tensa.core.jobs import _JobRegistry
 from tensa.core.messages import MessageLog
@@ -25,8 +28,23 @@ class _Session:
     ctrl: Any  # multiprocessing.connection.Connection (no Generic in 3.12 stdlib)
     data: Any
     abort_event: Any  # multiprocessing.synchronize.Event
+    # The engine whose process this is. The one that holds the case of a session is that of
+    # ANDES; every other belongs to a session as a side session.
     engine: str = "andes"
+    # The session that owns this worker, or None for one that holds a case.
+    owner_id: str | None = None
+    # The operation of an engine with a process of its own that is running on the case, for
+    # which the session is as busy as for one in the process of the case (``calculate``), and
+    # the side session it runs in once it has begun.
+    occupied: str | None = None
+    running_beside: str | None = None
+    # Whether a stop was asked for before the run began there.
+    stop_asked: bool = False
+    # The engine that did each operation last, for what is read of a run afterwards.
+    ran: dict[str, str] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
+    # The op the worker is answering, for whoever finds the lock taken (``invoke``).
+    answering: str | None = None
     seq: int = 0
     last_active: float = field(default_factory=time.monotonic)
     # How many requests are waiting for the worker's reply. The idle reaper leaves
@@ -52,7 +70,7 @@ class _Session:
     sweep_iter_total: int = 0
     # v3.1 Unit 1: per-session job registry. Mirrors every routine
     # invocation so the activity panel (Unit 11) can render in-flight +
-    # historical jobs across all kinds (PF/EIG/CPF/SE/sweep/clone-edit/...).
+    # historical jobs across all kinds (PF/EIG/CPF/SE/sweep/...).
     # Population is wired in Unit 5 (per-routine route migration); Unit 1
     # only instantiates the per-session container.
     job_registry: _JobRegistry = field(default_factory=_JobRegistry)
@@ -69,6 +87,10 @@ class _Session:
     # attached it to its replies (see ``tensa.core.messages``). Filled by
     # ``_absorb_log`` wherever a reply is read; read by ``GET /sessions/{id}/messages``.
     messages: MessageLog = field(default_factory=MessageLog)
+    # One run of the analyses at a time reads the case and writes it for the engines, on
+    # this session's worker; the engines then run side by side. Without it a second run
+    # sent in that time would be refused as if the session were busy.
+    case_writing: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class SessionManagerBase:
@@ -87,10 +109,12 @@ class SessionManagerBase:
         spawn_method: str = "spawn",
         workspace: str | None = None,
         sweep_workers: int | None = None,
+        max_side_sessions: int = 8,
     ) -> None:
         if sweep_workers is not None and sweep_workers < 1:
             raise ValueError(f"sweep_workers must be at least 1, got {sweep_workers}")
         self._max_sessions = max_sessions
+        self._max_side_sessions = max_side_sessions
         self._idle_timeout = idle_timeout
         self._workspace = workspace  # for the worker's strict-fs audit hook
         # The most sub-workers one sweep may spread its iterations over (see
@@ -99,6 +123,12 @@ class SessionManagerBase:
         self._sweep_workers = default_sweep_workers() if sweep_workers is None else sweep_workers
         self._sessions: dict[str, _Session] = {}
         self._registry_lock = threading.Lock()
+        # Side handles and their creation locks are keyed by session id and engine.
+        # ``_side_starting`` reserves cap slots while subprocesses are spawning.
+        self._side_sessions: dict[tuple[str, str], SideSession] = {}
+        self._side_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._side_starting = 0
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._reaper_task: asyncio.Task[None] | None = None
         # v3.1 Unit 5a: job-liveness sweeper task (KTD-18). Started alongside
         # the reaper in ``start`` and cancelled in ``shutdown``.
@@ -145,7 +175,18 @@ class SessionManagerBase:
         """
         if sess is not None and sess.death_reason is not None:
             return SessionExpiredError(sess.death_reason)
-        return SessionExpiredError(f"session {session_id!r} is not active")
+        return SessionExpiredError(
+            f"session {session_id!r} is not active: it was closed, or the server was started "
+            "again. Create a session and load the case again."
+        )
+
+    def _running_worker(self, sess: _Session) -> _Session:
+        """The worker that runs something for a session: the one beside it that an engine is
+        running in, or its own."""
+        if sess.running_beside is None:
+            return sess
+        with self._registry_lock:
+            return self._sessions.get(sess.running_beside, sess)
 
     def _require_session(self, session_id: str) -> _Session:
         """Return the live ``_Session`` or raise ``SessionExpiredError``."""

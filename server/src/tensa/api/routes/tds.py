@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from tensa.api._run_as_job import busy_with_another
+from tensa.api.calculation import calculate, choose_engine, session_manager
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     AbortResponse,
@@ -35,7 +36,7 @@ from tensa.api.schemas import (
     TdsTraces,
     TdsTraceSeries,
 )
-from tensa.core.errors import SetupFailedError
+from tensa.api.schemas.engine_choice import EngineQuery
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -46,34 +47,6 @@ from tensa.core.session import (
 )
 
 router = APIRouter()
-
-
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``SetupFailedError`` → 422), recovery, and the body shape. This route
-    only swaps the hint ``SetupFailedError`` ends with (``reload_case()``, the
-    Python API's wording) for the documented "reload to recover" endpoint, so
-    the caller reads one hint, not both.
-    """
-    if exc.category == "SetupFailedError":
-        message = exc.detail.removesuffix(SetupFailedError.RECOVERY_HINT)
-        exc.detail = (
-            f"{message} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
 
 
 @router.post(
@@ -94,10 +67,8 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed (call /reload to recover), or the request names a "
-                "step size or an override ANDES must not be given, or a controller the "
-                "loaded case cannot bind (nothing was written, so there is nothing to "
-                "reload)."
+                "ANDES setup() failed, or the request names a step size or an override "
+                "ANDES must not be given, or a controller the loaded case cannot bind."
             ),
         },
     },
@@ -107,7 +78,8 @@ async def run_tds(
     body: TdsRunRequest,
     request: Request,
 ) -> TdsBatchResult:
-    mgr = _manager(request)
+    mgr = session_manager(request)
+    engine = choose_engine(mgr, session_id, "run_tds", body.engine)
     # Unit 16: forward integrator + tolerance overrides. The wrapper
     # validates ``integrator`` (Literal-bounded by Pydantic) and the
     # override keys (rtol/atol/max_step/min_step). ``tds_config_overrides`` is
@@ -117,6 +89,7 @@ async def run_tds(
         "tf": body.tf,
         "h": body.h,
         "integrator": body.integrator,
+        **body.start(),
     }
     # ``names`` is forwarded only when the body carried it: the schema's
     # default is "engine", and a request without the field must answer byte
@@ -125,13 +98,6 @@ async def run_tds(
     if "names" in body.model_fields_set:
         args["names"] = body.names
     if body.ext_sienna is not None:
-        record = mgr._sessions.get(session_id)  # noqa: SLF001 - the route reads the engine off the session record; the manager exposes no public getter for it
-        engine = getattr(record, "engine", "andes") if record is not None else "andes"
-        if engine != "sienna":
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="ext_sienna is a Sienna option; an ANDES session does not take it",
-            )
         args["ext_sienna"] = body.ext_sienna.model_dump()
     if body.tds_config_overrides is not None:
         args["tds_config_overrides"] = body.tds_config_overrides
@@ -159,7 +125,7 @@ async def run_tds(
         registry.register_job(
             kind="tds-batch",
             can_cancel=True,
-            request_summary=body.model_dump(),
+            request_summary={**body.model_dump(), "engine": engine},
             job_id=run_id,
         )
         _broadcast_job(mgr, session_id, run_id)
@@ -170,10 +136,12 @@ async def run_tds(
     # larger cases or longer horizons it can take minutes. The watchdog in
     # SessionManager handles wedged sessions; this timeout is a backstop.
     try:
-        payload = await mgr.invoke(
+        ran = await mgr.calculate(
             session_id,
             "run_tds",
             args,
+            engine=engine,
+            leave_out_unsupported=body.leave_out_unsupported,
             timeout=300.0,
         )
     except SessionExpiredError as exc:
@@ -188,7 +156,7 @@ async def run_tds(
                 run_id, problem=_job_error_problem("tds-batch", (exc.category, exc.detail))
             )
             _broadcast_job(mgr, session_id, survivor_id)
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
     except Exception as exc:
         # The inline tds-batch lifecycle re-implements register→mark_running→
         # mark_done/failed (instead of ``_run_as_job``) so it can alias
@@ -223,16 +191,20 @@ async def run_tds(
         registry.mark_done(run_id)
         _broadcast_job(mgr, session_id, run_id)
 
+    payload = ran.payload
     traces = payload.get("traces")
     post = payload.get("post")
     controllers = payload.get("controllers")
     return TdsBatchResult(
+        engine=engine,
         run_id=run_id,
         job_id=run_id,
         converged=bool(payload["converged"]),
         final_t=float(payload["final_t"]),
-        callpert_count=int(payload["callpert_count"]),
-        integrator=payload.get("integrator"),
+        message=payload.get("message"),
+        callpert_count=int(payload.get("callpert_count", 0)),
+        integrator=payload.get("integrator", "trapezoidal"),
+        notes=[str(note) for note in payload.get("notes") or []],
         traces=(
             TdsTraces(
                 t=traces["t"],
@@ -276,10 +248,8 @@ async def run_tds(
         422: {
             "model": ProblemDetails,
             "description": (
-                "The power flow did not converge, TDS.init raised, the case has "
-                "no dynamic models, or the System is already initialised, by "
-                "this route, a run or an eigenvalue analysis (the detail says "
-                "which; call POST /api/sessions/{id}/reload to initialise again)."
+                "The power flow did not converge, TDS.init raised, or the case has "
+                "no dynamic models (the detail says which)."
                 " A failed initialisation test is not an error: it answers 200 "
                 "with test_ok false."
             ),
@@ -292,29 +262,26 @@ async def init_tds(
     body: TdsInitRequest = TdsInitRequest(test_init=True),
 ) -> TdsInitResult:
     """Runs ANDES's ``TDS.init()`` and stops before the first step: every
-    dynamic model is initialised from the power flow (which runs first if it
-    has not), and the answer says whether the initialisation test passed and,
+    dynamic model is initialised from the power flow (which is solved first, with
+    the settings in ``pflow``), and the answer says whether the initialisation test passed and,
     when the case did not start from a steady state, which variables were
-    clamped at a limit and which equations kept a residual. The session is left
-    set up and initialised: disturbances and edits are refused until a reload,
-    as after a first run, and the next run carries on from this
-    initialisation. A quick check rather than a run, so no job is recorded."""
-    mgr = _manager(request)
+    clamped at a limit and which equations kept a residual. The next run
+    initialises for itself. A quick check rather than a run, so no job is recorded."""
     try:
-        payload = await mgr.invoke(
+        ran = await calculate(
+            request,
             session_id,
             "init_tds",
-            {"test_init": body.test_init},
+            {"test_init": body.test_init, **body.start()},
+            engine=body.engine,
+            leave_out_unsupported=body.leave_out_unsupported,
             timeout=300.0,
         )
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
+    payload = ran.payload
     return TdsInitResult(
+        engine=ran.engine,
         initialized=bool(payload["initialized"]),
         test_ok=payload["test_ok"],
         test_init=bool(payload["test_init"]),
@@ -372,6 +339,7 @@ async def list_dae_variables(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=1000, description="Page size.")] = 100,
     offset: Annotated[int, Query(ge=0, description="Matches to skip.")] = 0,
+    engine: EngineQuery = None,
 ) -> DaeVariableList:
     """The states and algebraic variables ANDES keeps for the loaded case's
     devices, named as ``dae.x_name`` / ``dae.y_name`` name them, for the
@@ -379,23 +347,20 @@ async def list_dae_variables(
     case to new disturbances. A static generator that a dynamic one replaces
     keeps no algebraic variables in a TDS run and is left out. With no case
     loaded the list is empty (a 200, as for the disturbance list)."""
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(
+        ran = await calculate(
+            request,
             session_id,
             "list_dae_variables",
             {"q": q, "kind": kind, "model": model, "limit": limit, "offset": offset},
+            engine=engine,
         )
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
     return DaeVariableList(
-        total=int(payload["total"]),
-        items=[DaeVariableInfo(**item) for item in payload["items"]],
+        engine=ran.engine,
+        total=int(ran.payload["total"]),
+        items=[DaeVariableInfo(**item) for item in ran.payload["items"]],
     )
 
 
@@ -409,24 +374,20 @@ async def list_dae_variables(
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
     },
 )
-async def list_tds_controllers(session_id: str, request: Request) -> TdsControllerCatalogue:
+async def list_tds_controllers(
+    session_id: str, request: Request, engine: EngineQuery = None
+) -> TdsControllerCatalogue:
     """The kinds of controller a TDS request's ``controllers`` can name (a
     frequency droop, a fast frequency response) and the devices of the loaded
     case each can command, with the ANDES variables to record to watch one at
     work. Needs no setup, so asking does not close the case to new
     disturbances. With no case loaded the list of devices is empty (a 200, as
     for the variable list)."""
-    mgr = _manager(request)
     try:
-        payload = await mgr.invoke(session_id, "list_tds_controllers", {})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "list_tds_controllers", engine=engine)
     except WorkerError as exc:
         raise map_worker_error(exc) from exc
-    return TdsControllerCatalogue(**payload)
+    return TdsControllerCatalogue(engine=ran.engine, **ran.payload)
 
 
 @router.post(
@@ -453,7 +414,7 @@ async def abort_run(
     abort while no TDS is running is a 200 no-op (the event is set but
     never consumed; subsequent runs will see and clear it).
     """
-    mgr = _manager(request)
+    mgr = session_manager(request)
     try:
         await mgr.signal_abort(session_id)
     except SessionExpiredError as exc:

@@ -5,7 +5,7 @@ import { staticGenerators, usedBy } from './genLink';
 /**
  * GenIdxSelect — dropdown of existing STATIC generators (PV/Slack), used by
  * ElementForm for any param marked `kind: 'gen_idx'`: the mandatory `gen` link
- * of a dynamic machine (GENROU/GENCLS) or a battery (ESD1), which references
+ * of a synchronous machine, a converter or a battery, which references
  * the static generator the dynamic model replaces when a time-domain run
  * starts. Each option is `"<kind>-<idx> — <name>"` so the user can pick by
  * either handle, followed by the bus the generator is on and the device that
@@ -13,7 +13,7 @@ import { staticGenerators, usedBy } from './genLink';
  * has to be on that bus, and a generator is not shared by default (`genLink`).
  *
  * Empty state: when the system has no static generators yet, renders a
- * disabled select + an "Add a PV or Slack generator first" hint (a dynamic
+ * disabled select + an "Add a generator first" hint (a dynamic
  * machine cannot exist without a static generator to attach to). Mirrors
  * BusIdxSelect.
  */
@@ -56,7 +56,7 @@ export function GenIdxSelect({
         >
           <option>—</option>
         </select>
-        <p className="text-muted-foreground text-[10px]">Add a PV or Slack generator first.</p>
+        <p className="text-muted-foreground text-[10px]">Add a generator first.</p>
       </div>
     );
   }
@@ -75,8 +75,9 @@ export function GenIdxSelect({
         className,
       )}
     >
-      <option value="" disabled>
-        Pick a generator…
+      {/* A param that can be left out can be emptied again. */}
+      <option value="" disabled={required !== false}>
+        {required === false ? 'None' : 'Pick a generator…'}
       </option>
       {staticGens.map((g) => {
         const where = [g.bus === null ? null : `bus ${g.bus}`, usedBy(g)]
@@ -84,7 +85,7 @@ export function GenIdxSelect({
           .join(', ');
         return (
           <option key={g.idx} value={g.idx}>
-            {g.kind}-{g.idx} — {g.name}
+            {g.kind}-{g.idx}: {g.name}
             {where === '' ? '' : ` (${where})`}
           </option>
         );

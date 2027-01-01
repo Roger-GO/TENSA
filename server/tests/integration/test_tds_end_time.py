@@ -42,10 +42,13 @@ pytestmark = pytest.mark.integration
 
 IEEE39 = "ieee39/ieee39_full.xlsx"
 WECC = "wecc/wecc_full.xlsx"
-# Runs that stop before ``tf`` for a reason that has nothing to do with it: IEEE 14
-# with a generator trip leaves its stability criteria at about 3.53 s, and the SMIB
-# case cannot solve its fault at 0.1 s.
+# Runs that stop before ``tf`` for a reason that has nothing to do with it: the machines of the
+# Kundur case fall out of step at about 1.8 s of a long fault at bus 7, and the SMIB case cannot
+# solve its fault at 0.1 s. IEEE 14 with a generator trip runs on: ANDES by itself ends it at
+# about 3.53 s, for the angle of the machine that is off the network.
 GEN_TRIP = "ieee14/ieee14_gentrip.xlsx"
+KUNDUR = "kundur/kundur_full.xlsx"
+LONG_FAULT = {"kind": "fault", "bus_idx": 7, "tf": 1.0, "tc": 1.8, "xf": 1e-4, "rf": 0.0}
 SMIB = "smib/SMIB.xlsx"
 
 # The runs ANDES ends short of ``tf``, as (case, tf).
@@ -107,26 +110,30 @@ def test_andes_itself_still_ends_these_runs_short_of_tf(case: str, tf: float) ->
 
 
 def test_a_run_is_not_failed_by_the_exit_code_an_earlier_routine_left() -> None:
-    """ANDES adds to ``exit_code`` when a continuation power flow or an eigenvalue pre-check
-    fails and only a power flow sets it back, so a time-domain run that reached its end time
-    cleanly in such a session was reported as not converged."""
+    """ANDES adds to ``exit_code`` when a routine fails and only a power flow sets it back. A run
+    begins on a System of its own, so what an earlier one left does not count against it."""
     w = _wrapper(IEEE39)
-    ss = w._require_loaded()  # noqa: SLF001
-    w.run_pflow()
-    ss.exit_code = 1  # what a failed CPF left behind
+    w.run_tds(tf=0.1)
+    w._require_loaded().exit_code = 1  # noqa: SLF001
     result = w.run_tds(tf=1.0)
 
     assert result.converged is True and result.final_t == 1.0
-    assert ss.exit_code == 0
 
 
 def test_a_run_that_leaves_its_stability_criteria_is_still_reported_as_failed() -> None:
-    w = _wrapper(GEN_TRIP)
+    w = _wrapper(KUNDUR)
+    w.add_disturbance(FaultSpec(bus_idx=7, tf=1.0, tc=1.8, xf=1e-4, rf=0.0))
     result = w.run_tds(tf=10.0)
 
     assert result.converged is False
-    assert 3.4 < result.final_t < 3.7
+    assert 1.7 < result.final_t < 1.9
     assert w._require_loaded().TDS.busted is True  # noqa: SLF001
+
+
+def test_a_generator_that_trips_does_not_end_the_run() -> None:
+    result = _wrapper(GEN_TRIP).run_tds(tf=10.0)
+    assert result.converged is True
+    assert result.final_t == 10.0
 
 
 def test_a_run_that_cannot_solve_its_fault_is_still_reported_as_failed() -> None:
@@ -195,7 +202,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
     holds the cases above."""
     workspace = tmp_path_factory.mktemp("end-time") / "ws"
     workspace.mkdir(mode=0o700)
-    for case in (IEEE39, WECC, GEN_TRIP, SMIB):
+    for case in (IEEE39, WECC, KUNDUR, SMIB):
         shutil.copy2(_cases() / case, workspace / Path(case).name)
     app = make_app(
         workspace=workspace,
@@ -269,24 +276,28 @@ def test_a_streamed_run_to_10_s_with_the_default_step_ends_on_tf(client: TestCli
 
 
 def test_post_tds_reports_a_run_that_left_its_stability_criteria(client: TestClient) -> None:
-    with _session(client, GEN_TRIP) as sid:
+    with _session(client, KUNDUR) as sid:
+        client.post(f"/api/sessions/{sid}/disturbances", json={"disturbances": [LONG_FAULT]})
         response = client.post(f"/api/sessions/{sid}/tds", json={"tf": 10.0})
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["converged"] is False
-    assert 3.4 < body["final_t"] < 3.7
+    assert "fell out of step" in body["message"]
+    assert 1.7 < body["final_t"] < 1.9
 
 
 def test_a_streamed_run_reports_one_that_left_its_stability_criteria(
     client: TestClient,
 ) -> None:
-    with _session(client, GEN_TRIP) as sid:
+    with _session(client, KUNDUR) as sid:
+        client.post(f"/api/sessions/{sid}/disturbances", json={"disturbances": [LONG_FAULT]})
         done = _streamed(client, sid, {"tf": 10.0, "vars": ["bus_v"]})
 
     assert done["type"] == "done", done
     assert done["converged"] is False
-    assert 3.4 < done["final_t"] < 3.7
+    assert "fell out of step" in done["message"]
+    assert 1.7 < done["final_t"] < 1.9
 
 
 def test_post_tds_reports_a_run_that_cannot_solve_its_fault(client: TestClient) -> None:

@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from tensa.core.eig_result import EigResult
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.eig import (
     _ZERO_EIGENVALUE_TOL,
@@ -29,6 +30,8 @@ from tensa.core.wrapper.eig import (
     _settle_zero,
     _zero_tolerance,
 )
+from tensa.engines.case_doc import CaseDocument
+from tensa.engines.language.held import open_case
 
 pytestmark = pytest.mark.unit
 
@@ -67,15 +70,41 @@ def test_a_zero_eigenvalue_is_not_poorly_damped() -> None:
     assert _compute_damping_ratio(complex(float("nan"), 1.0)) == 0.0
 
 
+class _Routine(SimpleNamespace):
+    """ANDES's eigenvalue routine as far as the wrapper calls it."""
+
+    def calc_As(self, dense: bool = True) -> None:
+        """Not asked for: ``run`` answers what the test gives it."""
+
+
 def _system(mu: list[complex], **eig: Any) -> SimpleNamespace:
     """What ``run_eig`` reads of a System whose routine has returned ``mu``."""
+    units = SimpleNamespace(idx=SimpleNamespace(v=[]), q=SimpleNamespace(v=[]))
     return SimpleNamespace(
         is_setup=True,
         PFlow=SimpleNamespace(converged=True),
-        TDS=SimpleNamespace(initialized=True),
-        EIG=SimpleNamespace(run=lambda: True, mu=mu, **eig),
-        dae=SimpleNamespace(x_name=[f"x{i}" for i in range(len(mu))]),
+        TDS=SimpleNamespace(
+            initialized=False, init=lambda: True, itm_step=lambda: True, test_ok=True
+        ),
+        config=SimpleNamespace(mva=100.0),
+        PV=units,
+        Slack=units,
+        EIG=_Routine(run=lambda: True, mu=mu, **eig),
+        dae=SimpleNamespace(t=0.0, x_name=[f"x{i}" for i in range(len(mu))]),
+        PQ=SimpleNamespace(config=SimpleNamespace()),
+        ZIP=SimpleNamespace(n=0),
+        models={},
     )
+
+
+def _result(system: SimpleNamespace) -> EigResult:
+    """``run_eig`` over a stand-in: its power flow is solved, so none is run."""
+    wrapper = Wrapper()
+    # A case is open, which has no loads.
+    wrapper._held = open_case(CaseDocument(name="made up", base_mva=100.0), {})
+    wrapper._ss = system  # type: ignore[assignment]
+    wrapper.run_pflow = lambda *_, **__: SimpleNamespace(converged=True)  # type: ignore[assignment,method-assign,return-value]
+    return wrapper.run_eig()
 
 
 def test_the_tolerance_is_the_one_andes_counts_its_zeros_by() -> None:
@@ -92,9 +121,7 @@ OSCILLATING = [complex(-1.5037, 5.9612), complex(-1.5037, -5.9612), complex(-0.4
 
 @pytest.mark.parametrize("zero", NOISE, ids=["negative", "positive", "complex"])
 def test_the_result_is_the_same_whatever_the_sign_of_the_noise(zero: complex) -> None:
-    wrapper = Wrapper()
-    wrapper._ss = _system([*OSCILLATING, zero], config=SimpleNamespace(tol=1e-6))  # type: ignore[assignment]
-    result = wrapper.run_eig()
+    result = _result(_system([*OSCILLATING, zero], config=SimpleNamespace(tol=1e-6)))
 
     assert result.mode_count == 4
     assert (result.eigenvalues[3].real, result.eigenvalues[3].imag) == (0.0, 0.0)
@@ -110,9 +137,7 @@ def test_the_result_is_the_same_whatever_the_sign_of_the_noise(zero: complex) ->
 
 
 def test_a_mode_that_does_grow_is_still_reported_as_growing() -> None:
-    wrapper = Wrapper()
-    wrapper._ss = _system([complex(1.033, 0.0), complex(2e-6, 0.0)])  # type: ignore[assignment]
-    result = wrapper.run_eig()
+    result = _result(_system([complex(1.033, 0.0), complex(2e-6, 0.0)]))
     assert [z.real for z in result.eigenvalues] == [1.033, 2e-6]
     assert result.damping_ratios == [-1.0, -1.0]
 
@@ -160,9 +185,7 @@ def test_the_result_of_an_undamped_system_is_the_same_whatever_the_sign_of_the_n
     sign: float,
 ) -> None:
     mu = [complex(sign * z.real, z.imag) for z in UNDAMPED]
-    wrapper = Wrapper()
-    wrapper._ss = _system([*mu, complex(2.7e-16, 2.1e-7), complex(2.7e-16, -2.1e-7)])  # type: ignore[assignment]
-    result = wrapper.run_eig()
+    result = _result(_system([*mu, complex(2.7e-16, 2.1e-7), complex(2.7e-16, -2.1e-7)]))
 
     assert result.mode_count == 6
     # Four modes on the axis and the two zeros of the angle reference.

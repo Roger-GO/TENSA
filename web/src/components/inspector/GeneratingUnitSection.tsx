@@ -115,7 +115,7 @@ function UnitRow({
       data-role={member.role}
       // Announce the role the glyph conveys visually, e.g.
       // "Exciter: EXST1 EXST1_1" (the glyph itself is aria-hidden).
-      aria-label={`${unitRoleLabel(member.role)}: ${member.kind} ${member.idx}`}
+      aria-label={`${unitRoleLabel(member)}: ${member.kind} ${member.idx}`}
       aria-current={shown ? 'true' : undefined}
       disabled={shown}
       onClick={onPick}
@@ -132,7 +132,7 @@ function UnitRow({
       <span className="text-muted-foreground flex items-center" aria-hidden="true">
         {member.role === 'generator' || member.role === 'machine' ? (
           <img
-            src={iconForModel(member.kind)}
+            src={iconForModel(member.kind, member.group)}
             alt=""
             className="h-3.5 w-3.5 object-contain"
             draggable={false}

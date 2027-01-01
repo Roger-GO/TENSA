@@ -44,6 +44,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
  */
 export type JobKind =
   // routines
+  | 'analysis'
   | 'pflow'
   | 'tds-batch'
   | 'tds-stream'
@@ -73,14 +74,7 @@ export type JobKind =
   | 'pmu-delete'
   | 'profile-upload'
   | 'profile-add'
-  | 'profile-delete'
-  // clone-on-write (Phase 6)
-  | 'clone-init'
-  | 'clone-edit'
-  | 'clone-undo'
-  | 'clone-redo'
-  | 'clone-save-as'
-  | 'clone-reset';
+  | 'profile-delete';
 
 /** Lifecycle state. Mirrors ``tensa.core.jobs.JobStatus``. */
 export type JobStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -163,15 +157,17 @@ export const MAX_TERMINAL = 100;
 export const LOCAL_ID_PREFIX = 'local:';
 
 /**
- * Long-running STREAMING kinds that legitimately stay in-flight for the whole
- * run (a TDS integration or a parameter sweep can run far longer than any
+ * Long-running kinds that legitimately stay in-flight for the whole run (a TDS
+ * integration, a parameter sweep or an analysis on chosen engines can run far longer than any
  * fixed timeout) and so are EXCLUDED from the staleness sweep. Their terminal
- * state arrives over the dedicated TDS / sweep streams, not the invoke path.
+ * state arrives over the dedicated TDS / sweep streams, or with the answer of
+ * the analysis.
  * Everything NOT in this set is an invoke-backed op whose terminal event must
  * arrive promptly — if it hasn't by ``STALE_INFLIGHT_THRESHOLD_S`` the sweep
  * marks it failed (see ``sweepStaleJobs``).
  */
 export const STREAMING_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
+  'analysis',
   'tds-stream',
   'tds-batch',
   'sweep',
@@ -343,7 +339,8 @@ function mergeEnvelope(envelope: JobEventEnvelope, existing?: JobRecord): JobRec
     status: envelope.status,
     started_at: envelope.started_at ?? now,
     updated_at: envelope.updated_at ?? now,
-    can_cancel: envelope.can_cancel ?? false,
+    // A transition does not say it; an analysis can be stopped while it runs.
+    can_cancel: envelope.can_cancel ?? envelope.kind === 'analysis',
     request_summary: envelope.request_summary ?? {},
     repeated_count: envelope.repeated_count ?? 0,
   };

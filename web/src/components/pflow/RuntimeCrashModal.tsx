@@ -115,7 +115,7 @@ export function RuntimeCrashModal({ className }: RuntimeCrashModalProps) {
       error={{
         title: 'Something went wrong on the server.',
         detail:
-          'The substrate worker reported an unexpected error. Reloading the page usually clears it; if it persists, copy the error report and file an issue.',
+          'The server reported an unexpected error. Reloading the page usually clears it; if it persists, copy the error report and file an issue.',
         recovery: null,
       }}
       extras={detailDisclosure}

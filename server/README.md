@@ -1,8 +1,8 @@
 # TENSA
 
-TENSA (Transients, Eigenvalues & Network Simulation Application) is an interactive, web-based workbench for power system modeling, simulation, and analysis, built on the [ANDES](https://github.com/CURENT/andes) simulator. You build a system in the browser, run power flow and dynamic studies with one click, watch time-domain results stream in while the run is still going, and drive the same operations from a documented HTTP and WebSocket API. It runs on your machine.
+TENSA (Transients, Eigenvalues & Network Simulation Application) is an interactive, web-based workbench for power system modeling, simulation, and analysis. Four engines do the computation: [ANDES](https://github.com/CURENT/andes), [Sienna](https://github.com/Sienna-Platform), [pandapower](https://github.com/e2nIEE/pandapower) and [VeraGrid](https://github.com/SanPen/VeraGrid). You build a system in the browser, run power flow and dynamic studies with one click, watch time-domain results stream in while the run is still going, and drive the same operations from a documented HTTP and WebSocket API. It runs on your machine.
 
-This package is the TENSA server, and it ships with the web UI already built, so `pip install tensa` is all you need. The API is independently usable: agents, SDKs, and curl can drive ANDES through it without the UI.
+This package is the TENSA server, and it ships with the web UI already built, so `pip install tensa` is all you need to run ANDES. `pip install "tensa[pandapower,veragrid]"` adds two more engines, and the [install guide](https://roger-go.github.io/TENSA/install/) says how to set up Sienna. The API is independently usable: agents, SDKs, and curl can drive every engine through it without the UI.
 
 Requires Python 3.12 or newer. Windows on ARM is not supported, because `kvxopt` (through ANDES) and `pyarrow` publish no wheels for it.
 
@@ -168,7 +168,7 @@ pytest                   # all of the above
 
 `tests/acceptance/walkthrough.sh` exercises the full end-to-end flow with curl alone, no UI. `tests/acceptance/test_walkthrough.py` starts a server and runs it, and CI runs it in the `acceptance` job.
 
-`ANDES_VERSIONS.md` lists the fourteen API contracts the server depends on and the verification matrix per ANDES version.
+`ANDES_VERSIONS.md` lists the twenty-six API contracts the server depends on and the verification matrix per ANDES version.
 
 ## Getting help
 

@@ -1,101 +1,56 @@
 /**
- * Controller classification (v3.1 Unit 18).
+ * What a controller is, in one of a few words.
  *
- * The substrate's ``TopologySummary.controllers`` bucket carries dynamic
- * control devices — exciters, governors, power-system stabilisers, renewable-
- * energy controllers, measurement devices, and time-series profiles — each
- * tagged only with its ANDES model-class name (e.g. ``EXST1``, ``IEEEG1``,
- * ``REECA1``). The inspector (Unit 18), the SLD glyph (Unit 19), and the
- * attached-controllers drill-down (Unit 20) each need a coarse *sub-kind* to
- * pick an icon and to scope per-kind accordion-state persistence, so this
- * module maps a model class onto one of a small set of categories.
+ * The `controllers` of a topology are every device that acts on another:
+ * exciters, governors, stabilisers, converters and their controls,
+ * measurements and time series. The Inspector, the diagram and the tables each
+ * need a coarse *sub-kind* of one to pick a glyph, a chip and a heading, and
+ * this module reads it off the group of the model (`Exciter`, `TurbineGov`,
+ * `PSS`, `RenGen`, ...), which the server gives with every element and the
+ * topology schema for every kind that can be added (`modelGroups.ts`). A model
+ * is never classed by its name, so one the page has not heard of is shown as
+ * what it is.
  *
- * The mapping is deliberately frontend-side and **cosmetic**: ``subKind`` only
- * drives the glyph + the localStorage key for accordion open-state. It does
- * NOT affect which parameters render — those come from the entry's own
- * ``params`` dict keyed by the real ``entry.kind``. A misclassification is a
- * wrong icon, never a wrong value.
- *
- * ANDES groups every model authoritatively (``Exciter`` / ``TurbineGov`` /
- * ``PSS`` / ``RenGen`` / …). If the substrate ever exposes that group on the
- * topology entry, prefer it over this static table — the table only exists
- * because the topology wire shape carries ``kind`` (class name), not group.
+ * The sub-kind says how a controller is shown, and never which parameters:
+ * those come from the entry itself.
  */
+import { groupOf } from '@/lib/modelGroups';
 
 export type ControllerSubKind =
   'exciter' | 'governor' | 'pss' | 'renewable' | 'measurement' | 'profile' | 'other';
 
-// Synchronous-machine AVR / exciter classes (ANDES ``Exciter`` group).
-const EXCITER_CLASSES: ReadonlySet<string> = new Set([
-  'IEEEX1',
-  'IEEET1',
-  'IEEET3',
-  'EXDC2',
-  'ESDC1A',
-  'ESDC2A',
-  'EXST1',
-  'ESST1A',
-  'ESST3A',
-  'ESST4B',
-  'ESAC1A',
-  'ESAC4A',
-  'EXAC1',
-  'EXAC2',
-  'EXAC4',
-  'AC8B',
-  'SEXS',
-  'SEXSA',
-]);
-
-// Turbine-governor classes (ANDES ``TurbineGov`` group).
-const GOVERNOR_CLASSES: ReadonlySet<string> = new Set([
-  'TGOV1',
-  'TGOV1N',
-  'TGOV1DB',
-  'TG2',
-  'IEEEG1',
-  'IEEEG1DB',
-  'IEESGO',
-  'GAST',
-  'GAST2A',
-  'HYGOV',
-  'HYGOVDB',
-]);
-
-// Power-system-stabiliser classes (ANDES ``PSS`` group).
-const PSS_CLASSES: ReadonlySet<string> = new Set(['IEEEST', 'ST2CUT', 'STAB1']);
-
-// Measurement / frequency devices (ANDES ``Measurement`` group + PMU).
-const MEASUREMENT_CLASSES: ReadonlySet<string> = new Set([
-  'BusFreq',
-  'BusROCOF',
-  'PMU',
-  'FreqMeasurement',
-  'Coupling',
-]);
-
-// Renewable controllers span several ANDES groups (RenGen / RenExciter /
-// RenPlant / RenTorque / RenAerodynamics / RenPitch / RenGovernor) that share
-// a stable ``RE*`` / ``WT*`` naming convention, plus the distributed-
-// generation pair PVD1 / ESD1.
-const RENEWABLE_PREFIX = /^(REG|REE|REP|REC|WT)/;
-const RENEWABLE_EXACT: ReadonlySet<string> = new Set(['PVD1', 'ESD1']);
+// What each group is. A group that is missing here is 'other'.
+const SUB_KIND_OF_GROUP: Readonly<Record<string, ControllerSubKind>> = {
+  Exciter: 'exciter',
+  TurbineGov: 'governor',
+  PSS: 'pss',
+  RenGen: 'renewable',
+  RenExciter: 'renewable',
+  RenPlant: 'renewable',
+  RenGovernor: 'renewable',
+  RenAerodynamics: 'renewable',
+  RenPitch: 'renewable',
+  RenTorque: 'renewable',
+  RenMechanical: 'renewable',
+  DG: 'renewable',
+  DGProtection: 'renewable',
+  PhasorMeasurement: 'measurement',
+  FreqMeasurement: 'measurement',
+  PLL: 'measurement',
+  DataSeries: 'profile',
+};
 
 /**
- * Classify an ANDES controller model class into a coarse
- * {@link ControllerSubKind}. Unknown classes fall back to ``'other'``
- * (rendered with a generic glyph).
+ * The {@link ControllerSubKind} of a model. `group` is the group the server
+ * gives with the element, or the schema with the kind; without one only the
+ * common kinds are known, and any other is `'other'` (the plain glyph).
  */
-export function subKindForControllerClass(modelClass: string): ControllerSubKind {
-  if (modelClass === 'TimeSeries') return 'profile';
-  if (EXCITER_CLASSES.has(modelClass)) return 'exciter';
-  if (GOVERNOR_CLASSES.has(modelClass)) return 'governor';
-  if (PSS_CLASSES.has(modelClass)) return 'pss';
-  if (MEASUREMENT_CLASSES.has(modelClass)) return 'measurement';
-  if (RENEWABLE_PREFIX.test(modelClass) || RENEWABLE_EXACT.has(modelClass)) {
-    return 'renewable';
-  }
-  return 'other';
+export function subKindForControllerClass(
+  modelClass: string,
+  group?: string | null,
+): ControllerSubKind {
+  const known = groupOf({ kind: modelClass, group });
+  return known === null ? 'other' : (SUB_KIND_OF_GROUP[known] ?? 'other');
 }
 
 export interface ControllerSummary {
@@ -108,7 +63,9 @@ export interface ControllerSummary {
  * badge (Unit 24) — derived client-side from the existing `controllers`
  * bucket rather than a dedicated substrate field.
  */
-export function summarizeControllers(controllers: readonly { kind: string }[]): ControllerSummary {
+export function summarizeControllers(
+  controllers: readonly { kind: string; group?: string | null }[],
+): ControllerSummary {
   const bySubKind: Record<ControllerSubKind, number> = {
     exciter: 0,
     governor: 0,
@@ -119,7 +76,7 @@ export function summarizeControllers(controllers: readonly { kind: string }[]): 
     other: 0,
   };
   for (const c of controllers) {
-    bySubKind[subKindForControllerClass(c.kind)] += 1;
+    bySubKind[subKindForControllerClass(c.kind, c.group)] += 1;
   }
   return { total: controllers.length, bySubKind };
 }
@@ -142,4 +99,28 @@ export function controllerSubKindLabel(subKind: ControllerSubKind): string {
     case 'other':
       return 'Controller';
   }
+}
+
+/** What a device of a group without a sub-kind of its own is called. */
+const NAME_OF_GROUP: Readonly<Record<string, string>> = {
+  ACShort: 'Jumper',
+  Calculation: 'System quantity',
+  Collection: 'Area',
+  DCLink: 'DC device',
+  DCTopology: 'DC node',
+  DynShaft: 'Shaft',
+  Interface: 'Interface',
+  Motor: 'Motor',
+  OverexcitationLimiter: 'Overexcitation limiter',
+  StaticACDC: 'AC/DC converter',
+  SynGen: 'Machine',
+  TurbineLoadController: 'Turbine load controller',
+  UnderexcitationLimiter: 'Underexcitation limiter',
+  VoltComp: 'Voltage compensator',
+};
+
+/** What a selected device is called: by its sub-kind, or by its group where that is `other`. */
+export function deviceLabel(subKind: ControllerSubKind, group?: string | null): string {
+  const named = group === null || group === undefined ? undefined : NAME_OF_GROUP[group];
+  return subKind === 'other' && named !== undefined ? named : controllerSubKindLabel(subKind);
 }

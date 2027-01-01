@@ -3,14 +3,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tensa.core.errors import NoCaseLoadedError, SiennaError
+from tensa.core.errors import ElementValidationError, NoCaseLoadedError, SiennaError
 from tensa.engines.keys import KeyBook, KeyEntry
+from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.dispatch import (
     NO_COST_DATA_MESSAGE,
     DispatchRequestError,
@@ -19,6 +21,7 @@ from tensa.engines.sienna.dispatch import (
     dispatch_result,
 )
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge, document_of, open_session, with_cost
 
 pytestmark = pytest.mark.unit
 
@@ -289,34 +292,34 @@ def test_dispatch_result_unmatched_names_have_no_key() -> None:
     assert result.keys["branch"] == {}
 
 
-class FakeBridge:
+class FakeBridge(StandInBridge):
     """A bridge with a recorded dispatch payload; records its calls."""
 
     def __init__(self, payload: dict[str, Any] | None = None, error: Exception | None = None) -> None:
+        super().__init__()
         self.payload = payload if payload is not None else _payload()
         self.error = error
-        self.calls: list[tuple[Any, str, bool]] = []
-        self._started = False
+        self.asked: list[tuple[Any, str, bool]] = []
 
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
-
-    def dispatch(self, session: Any, network_model: str, duals: bool = False) -> dict[str, Any]:
-        self.calls.append((session, network_model, duals))
+    def dispatch(
+        self, session: Any, network_model: str, duals: bool = False, voltage_limits: Any = None
+    ) -> dict[str, Any]:
+        self.asked.append((session, network_model, duals))
+        self.voltage_limits = voltage_limits
         if self.error is not None:
             raise self.error
         return self.payload
 
 
-def _loaded_state(workspace: Path, bridge: FakeBridge) -> SiennaState:
-    state = SiennaState(str(workspace), "b" * 32, 1234, bridge=bridge)
-    state._session = {"case": "two_gen"}  # noqa: SLF001
-    state._key_book = _book()  # noqa: SLF001
-    return state
+def _loaded_state(workspace: Path, bridge: FakeBridge, **buses: dict[str, Any]) -> SiennaState:
+    """Two units with costs and a load; ``buses`` adds fields to a bus by its key."""
+    case = document_of(
+        "ref pv pq", [(1, 3), (2, 3)], [(1, with_cost(10.0)), (2, with_cost(30.0))],
+        [(3, {"p_mw": 150.0, "q_mvar": 30.0})],
+    )
+    for bus in case["buses"]:
+        bus.update(buses.get(f"bus_{bus['number']}", {}))
+    return open_session(workspace, case, bridge)
 
 
 def test_run_dispatch_calls_the_bridge_and_logs_notes(
@@ -328,8 +331,10 @@ def test_run_dispatch_calls_the_bridge_and_logs_notes(
     state = _loaded_state(tmp_path, bridge)
     with caplog.at_level(logging.INFO, logger="tensa.notice"):
         result = state.run_dispatch("copper_plate")
-    assert bridge.calls == [(state._session, "copper_plate", False)]  # noqa: SLF001
-    assert result.generators["generator-1-1"].p_mw == 150.0
+    assert bridge.asked == [(state._system(), "copper_plate", False)]  # noqa: SLF001
+    # The answer goes by the ids of the case, and not by the names in the System.
+    assert result.generators["Slack_1"].p_mw == 150.0
+    assert result.keys["generator"] == {"Slack_1": "gen:1-1", "PV_1": "gen:2-1"}
     messages = [record.getMessage() for record in caplog.records]
     assert "a warning" in messages
     assert "a string note" in messages
@@ -339,14 +344,46 @@ def test_run_dispatch_passes_duals(tmp_path: Path) -> None:
     bridge = FakeBridge()
     state = _loaded_state(tmp_path, bridge)
     state.run_dispatch("dc", duals=True)
-    assert bridge.calls == [(state._session, "dc", True)]  # noqa: SLF001
+    assert bridge.asked == [(state._system(), "dc", True)]  # noqa: SLF001
 
 
-def test_run_dispatch_accepts_ac(tmp_path: Path) -> None:
+# The case limits bus 1 on both sides and bus 3 above only.
+_LIMITS: dict[str, dict[str, Any]] = {
+    "bus_1": {"v_min_pu": 0.95, "v_max_pu": 1.05}, "bus_3": {"v_max_pu": 1.08},
+}
+
+
+def test_an_ac_dispatch_holds_the_case_limits_then_the_request(tmp_path: Path) -> None:
     bridge = FakeBridge()
-    state = _loaded_state(tmp_path, bridge)
-    state.run_dispatch("ac")
-    assert bridge.calls == [(state._session, "ac", False)]  # noqa: SLF001
+    state = _loaded_state(tmp_path, bridge, **_LIMITS)
+    result = state.run_dispatch("ac", v_min_pu=0.9, v_max_pu=1.1)
+    assert bridge.asked == [(state._system(), "ac", False)]  # noqa: SLF001
+    assert bridge.voltage_limits == {1: (0.95, 1.05), 2: (0.9, 1.1), 3: (0.9, 1.08)}
+    assert "no voltage limits for 2 of its 3 buses" in result.notes[0]
+
+
+def test_an_ac_dispatch_with_a_bus_without_limits_is_refused(tmp_path: Path) -> None:
+    bridge = FakeBridge()
+    state = _loaded_state(tmp_path, bridge, **_LIMITS)
+    with pytest.raises(ElementValidationError, match="no voltage limits for bus:2, bus:3"):
+        state.run_dispatch("ac")
+    assert bridge.asked == []
+    # A network model without voltages needs none.
+    state.run_dispatch("dc")
+    assert bridge.voltage_limits is None
+
+
+def test_the_bridge_hands_the_limits_over_by_bus_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge = JuliaBridge()
+    sent: dict[str, Any] = {}
+    monkeypatch.setattr(bridge, "start_ops", lambda: None)
+    monkeypatch.setattr(bridge, "_ts_ops", object(), raising=False)
+    monkeypatch.setattr(bridge, "_call", lambda *_, **kwargs: sent.update(kwargs) or "{}")
+    bridge.dispatch("session", "ac", voltage_limits={7: (0.9, 1.1)})
+    assert json.loads(sent["voltage_limits_json"]) == [[7, 0.9, 1.1]]
+    sent.clear()
+    bridge.dispatch("session", "dc")
+    assert "voltage_limits_json" not in sent
 
 
 def test_run_dispatch_refuses_a_bad_network_model(tmp_path: Path) -> None:
@@ -357,21 +394,16 @@ def test_run_dispatch_refuses_a_bad_network_model(tmp_path: Path) -> None:
     assert str(excinfo.value) == (
         "network_model must be copper_plate, dc, ptdf or ac, got 'sdp'"
     )
-    assert bridge.calls == []
+    assert bridge.asked == []
 
 
-def test_run_dispatch_refuses_a_psse_case(tmp_path: Path) -> None:
-    """PowerSystems gives a .raw case's generators a placeholder cost the
-    Julia check cannot tell from a real one, so the state refuses it."""
+def test_run_dispatch_refuses_a_case_without_costs(tmp_path: Path) -> None:
+    """PowerSystems gives a unit without a cost one of its own, so the state names it first."""
     bridge = FakeBridge()
-    state = _loaded_state(tmp_path, bridge)
-    state._case_path = tmp_path / "kundur.RAW"  # noqa: SLF001
-    with pytest.raises(DispatchRequestError, match=r"^the case has no generator cost data; .*\.raw"):
-        state.run_dispatch("copper_plate")
-    assert bridge.calls == []
-    state._case_path = tmp_path / "case.m"  # noqa: SLF001
-    state.run_dispatch("copper_plate")
-    assert len(bridge.calls) == 1
+    case = document_of("ref pv", [(1, 2)], [(1, with_cost()), (2, {})])
+    with pytest.raises(ElementValidationError, match="gen:2-1"):
+        open_session(tmp_path, case, bridge).run_dispatch("copper_plate")
+    assert bridge.asked == []
 
 
 def test_run_dispatch_with_no_case(tmp_path: Path) -> None:

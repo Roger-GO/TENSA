@@ -22,7 +22,13 @@ from tensa.core.wrapper import Wrapper
 pytestmark = pytest.mark.integration
 
 _KUNDUR_TRIP = CaseEvent(
-    source="case", kind="toggle", t=2.0, name="Toggler_1", model="Line", dev_idx="Line_8"
+    source="case",
+    kind="toggle",
+    t=2.0,
+    name="Toggler_1",
+    model="Line",
+    dev_idx="Line_8",
+    disturbance={"kind": "branch_trip", "target": "branch:8-9-2", "t": 2.0},
 )
 
 
@@ -68,7 +74,8 @@ def test_an_xlsx_lists_each_kind_and_leaves_out_what_cannot_act(tmp_path: Path) 
     ]
     assert events[0].dev_idx == 9 and events[0].model == "Bus"
     assert (events[1].model, events[1].dev_idx, events[1].src) == ("PQ", "PQ_1", "Ppf")
-    assert (events[1].method, events[1].amount) == ("*", 1.2)
+    # The case holds the power a load has after its step: 1.2 times the 0.217 pu of PQ_1.
+    assert (events[1].method, events[1].amount) == ("=", pytest.approx(1.2 * 0.217))
     assert all(e.source == "case" for e in events)
 
 

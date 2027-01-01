@@ -27,9 +27,10 @@ from typing import Any
 import numpy
 import pytest
 
-from tensa.core.errors import EngineUnavailableError, SiennaError
-from tensa.engines.sienna import environment
-from tensa.engines.sienna.bridge import JuliaBridge
+from tensa.core.errors import EngineUnavailableError, JuliaUnavailableError, SiennaError
+from tensa.engines.left_without import KEEPS_DOWN_TO
+from tensa.engines.sienna import compiled, environment
+from tensa.engines.sienna.bridge import JuliaBridge, JuliaHost
 
 # Every variable the bridge sets or removes before the import.
 _SET = (
@@ -77,13 +78,13 @@ class _Main:
                 eig_json=stand_in.fn("eig_json"),
                 tds_init_json=stand_in.fn("tds_init_json"),
                 tds_run_json=stand_in.fn("tds_run_json"),
+                keep_power_down_to=stand_in.power_down_to.append,
             )
             return (stand_in.dyn_include_printed, None)
         stand_in.includes.append(code)
         if stand_in.include_failure is not None:
             return (stand_in.include_printed, stand_in.include_failure)
         self.TensaSienna = types.SimpleNamespace(
-            load_case=stand_in.fn("load_case", lambda: object()),
             report_json=stand_in.fn("report_json"),
             topology_json=stand_in.fn("topology_json"),
             pflow_json=stand_in.fn("pflow_json"),
@@ -110,6 +111,7 @@ class _StandIn:
         self.dyn_include_failure: str | None = None
         self.dyn_guard_answer = False
         self.dyn_includes: list[str] = []
+        self.power_down_to: list[float] = []
         self.calls: dict[str, list[tuple[tuple[Any, ...], dict[str, Any]]]] = {}
         self.answers: dict[str, Any] = {
             "report_json": '{"buses": 10}',
@@ -219,7 +221,7 @@ def test_start_sets_the_environment_before_the_import(stand_in: _StandIn, tmp_pa
         "PYTHON_JULIAPKG_OFFLINE": "yes",
         "PYTHON_JULIACALL_THREADS": "1",
         "PYTHON_JULIACALL_HANDLE_SIGNALS": "no",
-        "JULIA_LOAD_PATH": os.pathsep.join(("@", "@stdlib")),
+        "JULIA_LOAD_PATH": compiled.load_path(),
         **dict.fromkeys(_REMOVED),
     }
 
@@ -252,7 +254,9 @@ def test_start_prints_nothing_and_logs_what_was_printed(
     for line in ("[juliapkg] resolving", "[juliapkg] err line", "[juliapkg] including"):
         assert line in logged
     assert "Precompiling PowerSystems" in logged
-    assert all(r.levelno == logging.DEBUG for r in caplog.records if r.name == "tensa.sienna")
+    # That a module is compiled as it is used is the one thing a user is told.
+    told = [r for r in caplog.records if r.name == "tensa.sienna" and r.levelno > logging.DEBUG]
+    assert all("is compiled as it is used" in r.getMessage() for r in told)
 
 
 def test_start_includes_the_module_once(stand_in: _StandIn, tmp_path: Path) -> None:
@@ -285,6 +289,31 @@ def test_start_with_unavailable_reason_raises_and_never_imports(
     assert caught.value.reason == "Julia was not found"
     assert stand_in.imports == 0
     assert "PYTHON_JULIAPKG_EXE" not in os.environ
+
+
+def test_a_study_of_another_engine_without_julia_does_not_call_the_engine_unavailable(
+    stand_in: _StandIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Studies(JuliaHost):
+        engine = "pandapower"
+
+    reason = "the environment is not set up; run: tensa warm-cache --engine sienna"
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: reason)
+    with pytest.raises(JuliaUnavailableError) as caught:
+        Studies().start()
+    said = str(caught.value)
+    assert said.startswith("this study with pandapower runs on Julia")
+    assert said.endswith(reason)
+    assert "engine is not available" not in said
+    # The Sienna engine is this Julia, so there it is the engine that is missing.
+    with pytest.raises(EngineUnavailableError) as sienna:
+        JuliaBridge().start()
+    assert str(sienna.value) == f"the sienna engine is not available: {reason}"
+    # Neither does a start that fails, or a call before one.
+    monkeypatch.setattr(environment, "sienna_unavailable_reason", lambda: None)
+    stand_in.raise_on_import = RuntimeError("libjulia missing")
+    with pytest.raises(JuliaUnavailableError, match="Julia could not start: libjulia missing"):
+        Studies().start()
 
 
 def test_start_import_failure_is_unavailable_with_first_line(stand_in: _StandIn) -> None:
@@ -347,35 +376,6 @@ def test_a_call_before_start_is_refused(stand_in: _StandIn) -> None:
         JuliaBridge().versions()
 
 
-def test_load_case_passes_paths_keywords_and_json(stand_in: _StandIn, tmp_path: Path) -> None:
-    bridge = _started_bridge()
-    scratch = tmp_path / "scratch"
-    bridge.load_case(
-        Path("cases/kundur.raw"),
-        Path("cases/kundur.dyr"),
-        scratch,
-        {"1": 1.05},
-        {"transformers": [[1, 2, "1", 1.0, 0.0]]},
-    )
-    args, kwargs = stand_in.calls["load_case"][-1]
-    assert args == (str(Path("cases/kundur.raw")), str(Path("cases/kundur.dyr")))
-    assert set(kwargs) == {"scratch", "v_setpoints", "corrections"}
-    assert kwargs["scratch"] == str(scratch)
-    assert isinstance(kwargs["v_setpoints"], str)
-    assert json.loads(kwargs["v_setpoints"]) == {"1": 1.05}
-    assert isinstance(kwargs["corrections"], str)
-    assert json.loads(kwargs["corrections"]) == {"transformers": [[1, 2, "1", 1.0, 0.0]]}
-
-
-def test_load_case_without_dyr_or_mappings_passes_none(stand_in: _StandIn, tmp_path: Path) -> None:
-    bridge = _started_bridge()
-    bridge.load_case(Path("kundur.raw"), None, tmp_path, None, None)
-    args, kwargs = stand_in.calls["load_case"][-1]
-    assert args == ("kundur.raw", None)
-    assert kwargs["v_setpoints"] is None
-    assert kwargs["corrections"] is None
-
-
 def test_pflow_passes_only_the_keywords_given(stand_in: _StandIn) -> None:
     bridge = _started_bridge()
     session = object()
@@ -409,7 +409,7 @@ def test_json_methods_parse_an_object_whose_str_is_json(stand_in: _StandIn) -> N
     ("julia_text", "message"),
     [
         (
-            "ArgumentError: case file not found: nope.raw\nStacktrace:\n [1] load_case",
+            "ArgumentError: case file not found: nope.raw\nStacktrace:\n [1] build_case",
             "case file not found: nope.raw",
         ),
         (
@@ -420,7 +420,7 @@ def test_json_methods_parse_an_object_whose_str_is_json(stand_in: _StandIn) -> N
     ],
     ids=["argument", "errorexception", "other-keeps-prefix"],
 )
-@pytest.mark.parametrize("call", ["load_case", "report", "topology", "pflow", "versions"])
+@pytest.mark.parametrize("call", ["report", "topology", "pflow", "versions"])
 def test_julia_error_becomes_sienna_error(
     stand_in: _StandIn,
     caplog: pytest.LogCaptureFixture,
@@ -428,18 +428,13 @@ def test_julia_error_becomes_sienna_error(
     message: str,
     call: str,
 ) -> None:
-    function = call if call == "load_case" else f"{call}_json"
-    stand_in.raising[function] = stand_in.julia_error(julia_text)
+    stand_in.raising[f"{call}_json"] = stand_in.julia_error(julia_text)
     bridge = _started_bridge()
-    args: dict[str, tuple[Any, ...]] = {
-        "load_case": (Path("nope.raw"), None, Path("s"), None, None),
-        "versions": (),
-    }
     with (
         caplog.at_level(logging.DEBUG, logger="tensa.sienna"),
         pytest.raises(SiennaError) as caught,
     ):
-        getattr(bridge, call)(*args.get(call, (object(),)))
+        getattr(bridge, call)(*(() if call == "versions" else (object(),)))
     assert str(caught.value) == message
     assert isinstance(caught.value.__cause__, stand_in.julia_error)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -452,7 +447,7 @@ def test_scrub_is_applied_to_the_message_and_the_log(
 ) -> None:
     stand_in.raising["report_json"] = stand_in.julia_error(
         "ArgumentError: case file not found: /secret/folder/nope.raw\n"
-        "Stacktrace:\n [1] load_case at /secret/folder/TensaSienna.jl:404"
+        "Stacktrace:\n [1] build_case at /secret/folder/TensaSienna.jl:404"
     )
     bridge = _started_bridge(scrub=lambda text: text.replace("/secret/folder/", ""))
     with (
@@ -535,6 +530,8 @@ def test_start_dynamics_includes_the_second_module_after_the_first(
     assert len(stand_in.dyn_includes) == 1
     assert f'include(raw"{tmp_path / "TensaSienna.jl"}")' in stand_in.includes[0]
     assert f'include(raw"{tmp_path / "TensaSiennaDyn.jl"}")' in stand_in.dyn_includes[0]
+    # The rule for a unit without its models has its number from the one place that states it.
+    assert stand_in.power_down_to == [KEEPS_DOWN_TO]
 
 
 def test_start_dynamics_starts_julia_when_not_started(stand_in: _StandIn) -> None:
@@ -580,7 +577,9 @@ def test_start_dynamics_prints_nothing_and_logs_what_was_printed(
     assert captured.err == ""
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "tensa.sienna")
     assert "Precompiling PowerSimulationsDynamics" in logged
-    assert all(r.levelno == logging.DEBUG for r in caplog.records if r.name == "tensa.sienna")
+    # That a module is compiled as it is used is the one thing a user is told.
+    told = [r for r in caplog.records if r.name == "tensa.sienna" and r.levelno > logging.DEBUG]
+    assert all("is compiled as it is used" in r.getMessage() for r in told)
 
 
 def test_start_dynamics_include_failure_is_unavailable_with_first_line(
@@ -615,7 +614,7 @@ def test_dyn_plan_passes_load_model_and_parses(stand_in: _StandIn) -> None:
     assert bridge.dyn_plan(session) == {"ok": True, "ready": True}
     bridge.dyn_plan(session, "power")
     received = [kwargs for _, kwargs in stand_in.calls["dyn_plan_json"]]
-    assert received == [{"load_model": "impedance"}, {"load_model": "power"}]
+    assert received == [{"load_model": "as-case"}, {"load_model": "power"}]
 
 
 def test_dyn_plan_not_ready_is_returned_not_raised(stand_in: _StandIn) -> None:
@@ -635,8 +634,8 @@ def test_eig_passes_matrix_file_only_when_given(stand_in: _StandIn, tmp_path: Pa
     bridge.eig(session, matrix_file=tmp_path / "m.bin")
     received = [kwargs for _, kwargs in stand_in.calls["eig_json"]]
     assert received == [
-        {"load_model": "impedance"},
-        {"load_model": "impedance", "matrix_file": str(tmp_path / "m.bin")},
+        {"load_model": "as-case"},
+        {"load_model": "as-case", "matrix_file": str(tmp_path / "m.bin")},
     ]
 
 
@@ -654,7 +653,7 @@ def test_tds_run_passes_tf_step_disturbances_as_json(stand_in: _StandIn) -> None
     _, kwargs = stand_in.calls["tds_run_json"][-1]
     assert kwargs["tf"] == 5.0
     assert kwargs["step"] == 0.05
-    assert kwargs["load_model"] == "impedance"
+    assert kwargs["load_model"] == "as-case"
     assert isinstance(kwargs["disturbances"], str)
     assert json.loads(kwargs["disturbances"]) == [disturbance]
     assert "on_step" not in kwargs

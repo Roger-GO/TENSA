@@ -2,7 +2,7 @@
 
 Drives the FastAPI app over an httpx ASGITransport, with a real
 SessionManager and worker subprocesses + IEEE 14 case files copied into the
-test workspace. Verifies the disturbance lifecycle (pre-setup add, 409 after
+test workspace. Verifies the disturbance lifecycle (add before and after
 PF, /reload to recover, re-add) and a basic TDS batch run.
 """
 
@@ -83,7 +83,7 @@ async def test_list_disturbances_without_case_returns_200_empty(
     sid = str(resp.json()["session_id"])
     resp = await client.get(f"/api/sessions/{sid}/disturbances")
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"disturbances": []}
+    assert resp.json() == {"disturbances": [], "neutral": []}
 
 
 @pytest.mark.integration
@@ -124,55 +124,41 @@ async def test_add_multiple_disturbances_in_one_request(
 
 
 @pytest.mark.integration
-async def test_add_disturbance_post_setup_returns_409(
+async def test_a_disturbance_can_be_added_after_a_run_and_all_taken_off(
     client: httpx.AsyncClient,
 ) -> None:
-    sid = await _create_session_and_load(client, "ieee14.raw")
-    # PF triggers setup
-    await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    resp = await client.post(
-        f"/api/sessions/{sid}/disturbances",
-        json={
-            "disturbances": [
-                {"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}
-            ]
-        },
-    )
-    assert resp.status_code == 409, resp.text
-    assert "/reload" in resp.text
+    sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
+    listed = f"/api/sessions/{sid}/disturbances"
+    for bus in (4, 5):
+        resp = await client.post(
+            listed, json={"disturbances": [{"kind": "fault", "bus_idx": bus, "tf": 1.0, "tc": 1.1}]}
+        )
+        assert resp.status_code == 200, resp.text
+        assert (await client.post(f"/api/sessions/{sid}/pflow", json={})).status_code == 200
+    assert [spec["bus_idx"] for spec in (await client.get(listed)).json()["disturbances"]] == [4, 5]
+
+    assert (await client.delete(listed)).status_code == 204
+    assert (await client.get(listed)).json()["disturbances"] == []
+    events = (await client.get(f"/api/sessions/{sid}/topology")).json()["events"]
+    assert [e for e in events if e["source"] == "committed"] == []
 
 
 @pytest.mark.integration
-async def test_add_then_reload_then_re_add_works(
+async def test_a_reload_drops_the_disturbances_and_keeps_the_edits_when_asked(
     client: httpx.AsyncClient,
 ) -> None:
-    """The reload escape hatch: after PF commits setup, /reload returns to
-    pre-setup so disturbances can be added again."""
     sid = await _create_session_and_load(client, "ieee14.raw")
-    await client.post(
-        f"/api/sessions/{sid}/pflow",
-        json={},
-    )
-    # 409 before reload
-    bad = await client.post(
-        f"/api/sessions/{sid}/disturbances",
-        json={"disturbances": [{"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}]},
-    )
-    assert bad.status_code == 409
-    # Reload
-    rl = await client.post(
-        f"/api/sessions/{sid}/reload",
-    )
-    assert rl.status_code == 200
-    # Now add succeeds
-    ok = await client.post(
-        f"/api/sessions/{sid}/disturbances",
-        json={"disturbances": [{"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}]},
-    )
-    assert ok.status_code == 200, ok.text
+    fault = {"disturbances": [{"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}]}
+    load = f"/api/sessions/{sid}/elements/PQ/PQ_1"
+    assert (await client.put(load, json={"params": {"p0": 0.5}})).status_code == 200
+    for query, kept in (("?keep_edits=true", True), ("", False)):
+        assert (await client.post(f"/api/sessions/{sid}/disturbances", json=fault)).status_code == 200
+        reloaded = await client.post(f"/api/sessions/{sid}/reload{query}")
+        assert reloaded.status_code == 200, reloaded.text
+        loads = {str(e["idx"]): e["params"]["p0"] for e in reloaded.json()["loads"]}
+        assert (loads["PQ_1"] == 0.5) is kept
+        listed = (await client.get(f"/api/sessions/{sid}/disturbances")).json()
+        assert listed["disturbances"] == []
 
 
 @pytest.mark.integration

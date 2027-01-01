@@ -56,11 +56,17 @@ __all__ = [
     "MAX_COMPARE_SAMPLES_TOTAL",
     "MAX_COMPARE_SERIES",
     "MAX_COMPARE_TABLE_ROWS",
+    "MAX_MATRIX_DIFFERENCES_OUT",
     "CompareRequest",
     "CompareResponse",
     "EigenvaluePairOut",
     "NotComparableOut",
     "PflowComparisonOut",
+    "MatrixComparisonOut",
+    "MatrixEntryDifferenceOut",
+    "ObjectiveDifferenceOut",
+    "OpfComparisonOut",
+    "ShortCircuitComparisonOut",
     "SeriesDifferenceOut",
     "TableRowDifferenceOut",
     "Tolerances",
@@ -81,6 +87,9 @@ MAX_COMPARE_SAMPLES_TOTAL = 2_000_000
 
 # Buses, branches and modes of the largest case TENSA opens.
 MAX_COMPARE_TABLE_ROWS = 20_000
+
+
+MAX_MATRIX_DIFFERENCES_OUT = 50
 
 
 class Tolerances(BaseModel):
@@ -116,7 +125,8 @@ class Tolerances(BaseModel):
         allow_inf_nan=False,
         description=(
             "The largest distance in the complex plane, in 1/s, at which two "
-            "eigenvalues still count as one mode."
+            "eigenvalues still count as one mode; a tenth of the size of the reference's "
+            "where that is more."
         ),
     )
 
@@ -268,6 +278,109 @@ class PflowComparisonOut(BaseModel):
     unmatched: UnmatchedKeysOut = Field(
         ..., description="Keys present on one side only."
     )
+    not_comparable: list[NotComparableOut] = Field(
+        default_factory=list, description="Values that only one of the two results has."
+    )
+
+
+class ObjectiveDifferenceOut(BaseModel):
+    """The OPF objective compared with a relative tolerance."""
+
+    reference: float = Field(..., description="The objective of the reference, in $/h.")
+    value: float = Field(..., description="The objective of the comparison, in $/h.")
+    diff: float = Field(..., description="Comparison minus reference, in $/h.")
+    relative_diff: float | None = Field(
+        ...,
+        description="The difference as a fraction of the reference; null where the reference is zero.",
+    )
+    within_tolerance: bool = Field(
+        ..., description="Whether the relative difference is within the tolerance."
+    )
+    tolerance: float = Field(..., description="The relative tolerance the difference is held to.")
+
+
+class OpfComparisonOut(BaseModel):
+    """The optimal power flow comparison."""
+
+    rows: list[TableRowDifferenceOut] = Field(..., description="One row per compared value.")
+    unmatched: UnmatchedKeysOut = Field(..., description="Keys present on one side only.")
+    not_comparable: list[NotComparableOut] = Field(
+        default_factory=list, description="Values that only one of the two results has."
+    )
+    objective: ObjectiveDifferenceOut | None = Field(
+        default=None,
+        description="The cost of each side and their difference; null where one has none.",
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What a reader should know before reading the differences.",
+    )
+
+
+class ShortCircuitComparisonOut(BaseModel):
+    """The short-circuit comparison."""
+
+    rows: list[TableRowDifferenceOut] = Field(..., description="One row per compared value.")
+    unmatched: UnmatchedKeysOut = Field(..., description="Keys present on one side only.")
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What a reader should know before reading the differences.",
+    )
+
+
+class MatrixEntryDifferenceOut(BaseModel):
+    """One matrix entry difference."""
+
+    row_key: str = Field(..., description="Key of the row.")
+    col_key: str = Field(..., description="Key of the column.")
+    part: str = Field(
+        ...,
+        description="Which part of the entry it is: the value of a real matrix, or the real or the imaginary part.",
+    )
+    reference: float = Field(..., description="The entry of the reference.")
+    value: float = Field(..., description="The entry of the comparison.")
+    diff: float = Field(..., description="Comparison minus reference.")
+    within_tolerance: bool = Field(
+        ..., description="Whether the difference is within the tolerance."
+    )
+    tolerance: float = Field(..., description="The tolerance the difference is held to.")
+
+
+class MatrixComparisonOut(BaseModel):
+    """The bounded matrix comparison."""
+
+    kind: str = Field(..., description="The matrix that was compared.")
+    differences: list[MatrixEntryDifferenceOut] = Field(
+        ..., description="The entries that differ most, up to a limit; the largest first, in each part."
+    )
+    outside_tolerance: int = Field(
+        ..., description="How many entries are outside the tolerance, those not listed included."
+    )
+    compared_entries: int = Field(..., description="How many entries were compared.")
+    unmatched_rows: UnmatchedKeysOut = Field(..., description="Row keys present on one side only.")
+    unmatched_cols: UnmatchedKeysOut = Field(
+        ..., description="Column keys present on one side only."
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What a reader should know before reading the differences.",
+    )
+
+
+class CoveredOut(BaseModel):
+    """The part of a run that both engines have, when it is less than what was asked."""
+
+    unit: str = Field(..., description="The unit of the times: ``s`` or ``h``.")
+    until: float = Field(..., description="The last instant both have a value at.")
+    asked: float = Field(
+        ..., description="When the run was asked to end; the longer of the two where it is not known."
+    )
+    reference_until: float = Field(..., description="The last instant the reference has a value at.")
+    comparison_until: float = Field(..., description="The last instant the comparison has a value at.")
+    steps: int | None = Field(
+        default=None, description="How many steps of a profile both answered; ``null`` for a run in time."
+    )
+    of_steps: int | None = Field(default=None, description="How many steps the profile has.")
 
 
 class CompareResponse(BaseModel):
@@ -313,5 +426,35 @@ class CompareResponse(BaseModel):
         description=(
             "Per-series problems (times that run backwards, too few samples, no "
             "overlap); one bad series does not fail the request."
+        ),
+    )
+    opf: OpfComparisonOut | None = Field(default=None, description="The OPF comparison, when both sides have one.")
+    short_circuit: ShortCircuitComparisonOut | None = Field(
+        default=None, description="The short-circuit comparison, when both sides have one."
+    )
+    matrix: MatrixComparisonOut | None = Field(
+        default=None, description="The matrix comparison, when both sides have one."
+    )
+    events: list[float] = Field(
+        default_factory=list,
+        description=(
+            "When something is switched in the runs, in seconds, as the ``study`` of the documents "
+            "says. The series are compared without the step each falls in, because what an engine "
+            "has between two samples around a jump is not known."
+        ),
+    )
+    tripped: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "When each unit that trips in the runs goes, in seconds, by its key. Its series are "
+            "compared until then: what a machine does off the network is not a result of the "
+            "case, and each engine gives something else for it."
+        ),
+    )
+    covered: CoveredOut | None = Field(
+        default=None,
+        description=(
+            "Set when the series were compared over less than the run that was asked for, as "
+            "when one engine stopped early: every figure holds up to ``until`` only."
         ),
     )

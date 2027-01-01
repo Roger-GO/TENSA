@@ -8,9 +8,11 @@ import { useSnapshotStore } from '@/store/snapshot';
 import { ProblemDetailsError } from '@/api/client';
 import type { WorkspaceFile } from '@/api/types';
 import { AddCaseFilesButton } from '@/components/case/AddCaseFilesButton';
+import { NewSystemButton } from '@/components/case/NewSystemButton';
 import { ExampleCasesButton } from '@/components/examples/ExampleCasesButton';
 import { CASE_FILE_EXTENSIONS } from '@/lib/caseUpload';
-import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
+import { isPrimaryCase, pairedDynamics, useOpenCase } from '@/lib/openCase';
+import { baseName } from '@/lib/paths';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/cn';
 import { useRecentCasesStore } from '@/store/recentCases';
@@ -32,7 +34,7 @@ import { useUploadNoticeStore } from '@/store/uploadNotice';
  *  - **Workspace files** — every `.raw / .xlsx / .json / .m` file the
  *    substrate's workspace lister returns, minus `.layout.json` sidecars
  *    (same filter as ``WorkspaceFilePicker``). Click a row to load that
- *    case with ``useOpenCase``, which the palette's Open case page uses
+ *    case, and the `.dyr` of its name with a `.raw`, with ``useOpenCase``, which the palette's Open case page uses
  *    too. It parses the workspace path and skips the load for the case
  *    already open, so a click on that one is a no-op rather than a
  *    destructive reload. The group's header has the button that adds
@@ -91,7 +93,8 @@ export function SavedCasesList({ className }: SavedCasesListProps) {
   const recentCases = useRecentCasesStore((s) => s.cases);
   // A recent case is shown while the workspace still holds its file, with the
   // dynamic files that are still there.
-  const present = new Set((filesQuery.data?.files ?? []).map((f) => f.name));
+  const names = (filesQuery.data?.files ?? []).map((f) => f.name);
+  const present = new Set(names);
   const recent = recentCases
     .flatMap((c) => {
       const file = files.find((f) => f.name === c.primaryPath);
@@ -190,7 +193,8 @@ export function SavedCasesList({ className }: SavedCasesListProps) {
           >
             Workspace
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <NewSystemButton />
             <ExampleCasesButton />
             <AddCaseFilesButton />
           </div>
@@ -232,7 +236,7 @@ export function SavedCasesList({ className }: SavedCasesListProps) {
             <EmptyState
               icon={<FolderIcon />}
               title="No case files"
-              description="Drop a .raw / .xlsx / .json / .m file anywhere in this window, use Add files, or add an example case."
+              description="Drop a .xlsx / .raw / .m / .json / .veragrid file anywhere in this window, use Add files, or add an example case."
               action={{ label: 'Browse example cases', onClick: openExampleCases }}
               emptyStateKey="saved-cases-files-empty"
             />
@@ -240,20 +244,23 @@ export function SavedCasesList({ className }: SavedCasesListProps) {
         ) : (
           <>
             <ul className="flex flex-col gap-0.5" role="list" aria-label="Workspace files">
-              {files.map((file) => (
-                <li key={file.name}>
-                  <CaseRow
-                    testId={`saved-cases-row-${file.name}`}
-                    name={file.name}
-                    detail={null}
-                    label={formatLabel(file.format)}
-                    current={isCurrent(file.name)}
-                    loading={loadingPath === file.name}
-                    disabled={loadPending}
-                    onClick={() => openCase(file.name)}
-                  />
-                </li>
-              ))}
+              {files.map((file) => {
+                const pair = pairedDynamics(file.name, names);
+                return (
+                  <li key={file.name}>
+                    <CaseRow
+                      testId={`saved-cases-row-${file.name}`}
+                      name={file.name}
+                      detail={pair.length > 0 ? `with ${pair.map(baseName).join(', ')}` : null}
+                      label={formatLabel(file.format)}
+                      current={isCurrent(file.name)}
+                      loading={loadingPath === file.name}
+                      disabled={loadPending}
+                      onClick={() => openCase(file.name, pair)}
+                    />
+                  </li>
+                );
+              })}
             </ul>
             <p
               data-testid="saved-cases-drop-hint"

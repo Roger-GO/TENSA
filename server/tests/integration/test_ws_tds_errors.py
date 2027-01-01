@@ -110,24 +110,15 @@ def test_ws_start_tds_refuses_an_unknown_override_key_without_a_reload_hint(
 
 
 @pytest.mark.integration
-def test_ws_setup_failure_names_the_endpoint_not_the_python_api(
-    live: tuple[TestClient, str],
-) -> None:
-    """``SetupFailedError`` ends with the Python API's hint (``call reload_case()
-    to recover``). A WebSocket client, and the web UI that shows this reason in
-    a toast, gets what it can do instead, as ``POST /tds`` does for REST."""
+def test_ws_start_tds_takes_another_integrator_after_a_run(live: tuple[TestClient, str]) -> None:
+    """A run needs no reset before the next one, whatever integrator each asks for."""
     client, sid = live
     first = client.post(f"/api/sessions/{sid}/tds", json={"tf": 0.3, "h": 0.01})
     assert first.status_code == 200, first.text
-
-    # The System has stepped, so QNDF cannot take over from the trapezoidal run.
-    frame = _refused(client, sid, {"tf": 0.6, "integrator": "qndf"})
-    reason = frame["reason"]
-    assert reason.startswith("SetupFailedError: ANDES setup() failed: QNDF cannot replace")
-    assert "reload_case()" not in reason
-    assert f"POST /api/sessions/{sid}/reload" in reason
-    assert "Reload from file" in reason
-    assert reason.count("reload the case to recover") == 1
+    with websocket_session(client, f"/api/ws/{sid}") as ws:
+        assert json.loads(ws.receive_text())["type"] == "ready"
+        ws.send_text(json.dumps({"type": "start_tds", "tf": 0.3, "integrator": "qndf"}))
+        assert json.loads(ws.receive_text())["type"] == "stream_start"
 
 
 @pytest.mark.integration

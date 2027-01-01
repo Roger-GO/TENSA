@@ -22,7 +22,6 @@ from tensa.engines.case_facts import (
     LineFact,
     RatingFact,
     TransformerFact,
-    corrections_document,
     read_case_facts,
     read_matpower_facts,
     read_psse_raw_facts,
@@ -34,7 +33,6 @@ from tensa.engines.identity import (
 )
 
 FIXTURES = Path(__file__).resolve().parent.parent / "julia" / "fixtures"
-SAMPLES = Path(__file__).resolve().parent / "sienna_samples"
 EXAMPLE_CASES = (
     Path(__file__).resolve().parents[2] / "src" / "tensa" / "examples" / "cases"
 )
@@ -123,8 +121,8 @@ def test_winding_2_off_its_bus_base_gets_a_note() -> None:
     assert "transformer 1-2 circuit '1'" in note
     assert "winding 1 ratio 1.1" in note
     assert "winding 2 ratio 1.05" in note
-    assert "ANDES ignores it" in note
-    assert corrections_document(facts)["notes"] == [note]
+    # What becomes of it: the tap is the quotient, and the impedance moves to winding 1.
+    assert "quotient" in note and "square of the second" in note
 
 
 @pytest.mark.unit
@@ -507,25 +505,18 @@ def test_order_matches_identity_around_three_winding_records() -> None:
 
 
 @pytest.mark.unit
-def test_corrections_document_shape() -> None:
-    gens = "    2,'1 ',   163.000,     4.903,  9900.000, -9900.000,1.02500\n"
-    branches = "    2,     3,'1 ', 0.01000, 0.06800,0.17600,1\n"
-    transformers = _transformer(1, "1.10000,  0.000,  10.000", "1.00000,  0.000")
-    facts = read_psse_raw_facts(_raw(gens=gens, branches=branches, transformers=transformers))
-    document = corrections_document(facts)
-    assert document == {
-        "v_setpoints": {"2": 1.025},
-        "transformers": [[1, 2, "1", 1.1, math.radians(10.0)]],
-        "line_charging": [[2, 3, "1", 0.176]],
-        # A PSS/E transformer record has no line charging.
-        "transformer_charging": [],
-        # The branch's seventh field, RATEA, is 1; the transformer's third
-        # line ends before RATA1.
-        "ratings": [[2, 3, "1", 1.0], [1, 2, "1", 0.0]],
-        "notes": [],
-        # A PSS/E file has no operations data (no cost, no ramps).
-        "generator_ops": [],
+def test_the_angle_limits_of_a_matpower_branch() -> None:
+    """The MATPOWER manual: none at -360 and 360 or beyond, and none where both are 0."""
+    rows = {
+        "-30 30": (-30.0, 30.0), "0 0": None, "-360 360": None, "-400 25": (None, 25.0),
+        "-15 360": (-15.0, None), "0 40": (0.0, 40.0), "-Inf Inf": None, "": None,
     }
+    text = MATPOWER_SNIPPET[: MATPOWER_SNIPPET.index("mpc.branch = [")] + "mpc.branch = [\n"
+    text += "".join(f"    2 1 0 0.1 0 0 0 0 0 0 1 {limits};\n" for limits in rows) + "];\n"
+    facts = read_matpower_facts(text)
+    # The rows are circuits of one pair, numbered in file order, each from bus 2.
+    expected = {(2, 1, str(at)): pair for at, pair in enumerate(rows.values(), 1) if pair is not None}
+    assert facts.angle_limits == expected
 
 
 @pytest.mark.unit
@@ -643,21 +634,6 @@ def test_matpower_snippet() -> None:
     assert facts.transformers == (
         TransformerFact(1, 3, "1", 1.02, math.radians(-5.0)),
     )
-    document = corrections_document(facts)
-    assert document["v_setpoints"] == {"1": 1.04, "2": 1.025}
-    assert document["transformers"] == [[1, 3, "1", 1.02, math.radians(-5.0)]]
-    assert document["line_charging"] == [
-        [1, 2, "1", 0.176],
-        [2, 3, "1", 0.158],
-        [3, 2, "2", 0.306],
-    ]
-    assert document["ratings"] == [
-        [1, 2, "1", 0.0],
-        [2, 3, "1", 0.0],
-        [3, 2, "2", 0.0],
-        [1, 3, "1", 100.0],
-    ]
-    assert document["notes"] == []
 
 
 def _ramp_gen_row(ramp_agc: float, ramp_10: float) -> str:
@@ -687,30 +663,21 @@ def test_matpower_ramp_rate(ramp_agc: float, ramp_10: float, expected: float | N
     (op,) = read_matpower_facts(text).generator_ops
     assert op.ramp_up_mw_per_min == expected
     assert op.ramp_down_mw_per_min == expected
-    rows = corrections_document(read_matpower_facts(text))["generator_ops"]
-    assert isinstance(rows, list)
-    assert rows[0]["ramp_up_mw_per_min"] == expected
 
 
 @pytest.mark.unit
 def test_matpower_generator_ops_carry_their_row() -> None:
-    """Each operations entry carries its mpc.gen row, from 1, the number
-    PowerSystems names the generator by (gen-<row>), whatever bus it is on."""
+    """Each operations entry carries its mpc.gen row, from 1, whatever bus it is on."""
     facts = read_matpower_facts(MATPOWER_SNIPPET)
     assert [op.row for op in facts.generator_ops] == [1, 2, 3]
     assert [(op.bus, op.gen_id) for op in facts.generator_ops] == [(1, "1"), (2, "1"), (2, "2")]
-    rows = corrections_document(facts)["generator_ops"]
-    assert isinstance(rows, list)
-    assert [row["row"] for row in rows] == [1, 2, 3]
 
 
 @pytest.mark.unit
 def test_matpower_transformer_charging() -> None:
     # A row with a ratio and a b is a transformer whose charging is half at
-    # each end inside the ratio (MATPOWER's pi); PowerSystems keeps it on the
-    # from end only, so the facts carry it as transformer_charging. A row with
-    # a ratio and no b gives none, and a line's charging stays in
-    # line_charging.
+    # each end inside the ratio (MATPOWER's pi). A row with a ratio and no b
+    # gives none.
     text = MATPOWER_SNIPPET.replace(
         "    1 3 0.0 0.0576 0 100 100 100 1.02 -5 1 -360 360;\n",
         "    1 3 0.0 0.0576 0 100 100 100 1.02 -5 1 -360 360;\n"
@@ -721,12 +688,10 @@ def test_matpower_transformer_charging() -> None:
         TransformerFact(1, 3, "1", 1.02, math.radians(-5.0), 0.0),
         TransformerFact(2, 3, "3", 1.0, 0.0, 0.1),
     )
-    document = corrections_document(facts)
-    assert document["transformer_charging"] == [[2, 3, "3", 0.1]]
-    assert [row[:3] for row in document["line_charging"]] == [
-        [1, 2, "1"],
-        [2, 3, "1"],
-        [3, 2, "2"],
+    assert [(line.from_bus, line.to_bus, line.ckt) for line in facts.lines] == [
+        (1, 2, "1"),
+        (2, 3, "1"),
+        (3, 2, "2"),
     ]
 
 
@@ -816,36 +781,30 @@ def _fixture_and_case(name: str) -> tuple[dict[str, object], Path]:
 
 @pytest.mark.unit
 @pytest.mark.parametrize("name", CASE_NAMES)
-def test_fixture_v_setpoints_and_corrections(name: str) -> None:
+def test_the_facts_are_those_andes_holds(name: str) -> None:
     fixture, raw_path = _fixture_and_case(name)
-    document = corrections_document(read_case_facts(raw_path))
+    facts = read_case_facts(raw_path)
 
     expected_vs = fixture["v_setpoints"]
     assert isinstance(expected_vs, dict)
-    actual_vs = document["v_setpoints"]
-    assert isinstance(actual_vs, dict)
-    assert actual_vs.keys() == expected_vs.keys()
-    for bus, expected in expected_vs.items():
-        assert actual_vs[bus] == pytest.approx(expected, abs=1e-9)
+    assert {str(bus): vs for bus, vs in facts.v_setpoints.items()} == pytest.approx(
+        expected_vs, abs=1e-9
+    )
 
-    expected_corrections = fixture["corrections"]
-    assert isinstance(expected_corrections, dict)
-    for key, width in (("transformers", 5), ("line_charging", 4)):
-        expected_rows = expected_corrections[key]
-        actual_rows = document[key]
-        assert isinstance(expected_rows, list)
-        assert isinstance(actual_rows, list)
-        assert len(actual_rows) == len(expected_rows)
-        for actual_row, expected_row in zip(actual_rows, expected_rows, strict=True):
-            assert actual_row[:3] == expected_row[:3]
-            for column in range(3, width):
-                assert actual_row[column] == pytest.approx(
-                    expected_row[column], abs=1e-9
-                )
+    expected = fixture["corrections"]
+    assert isinstance(expected, dict)
+    transformers = [(t.from_bus, t.to_bus, t.ckt, t.tap, t.shift_rad) for t in facts.transformers]
+    lines = [(line.from_bus, line.to_bus, line.ckt, line.b_total) for line in facts.lines]
+    for actual_rows, expected_rows in (
+        (transformers, expected["transformers"]),
+        (lines, expected["line_charging"]),
+    ):
+        for actual, row in zip(actual_rows, expected_rows, strict=True):
+            assert list(actual[:3]) == row[:3]
+            assert list(actual[3:]) == pytest.approx(row[3:], abs=1e-9)
 
-    # The fixtures carry no notes; in these six files every winding 2 is at
-    # its bus base, so the reader has nothing to say either.
-    assert document["notes"] == []
+    # In these six files every winding 2 is at its bus base, so there is nothing to say.
+    assert facts.notes == ()
 
 
 @pytest.mark.unit
@@ -960,68 +919,3 @@ def test_ratings_match_andes_on_every_case_file() -> None:
         # they part is the star model of a three-winding record, left out
         # above, not read from the file.
         assert per_pair == andes, path.name
-
-
-@pytest.mark.unit
-def test_corrections_document_ratings_one_row_per_branch() -> None:
-    for path in _all_case_files():
-        facts = read_case_facts(path)
-        document = corrections_document(facts)
-        rows = document["ratings"]
-        assert isinstance(rows, list)
-        assert rows == [
-            [r.from_bus, r.to_bus, r.ckt, r.rate_mva] for r in facts.ratings
-        ], path.name
-        # Row for row, the ids of line_charging followed by transformers.
-        line_rows = document["line_charging"]
-        transformer_rows = document["transformers"]
-        assert isinstance(line_rows, list)
-        assert isinstance(transformer_rows, list)
-        assert [row[:3] for row in rows] == [
-            row[:3] for row in (*line_rows, *transformer_rows)
-        ], path.name
-
-
-# The case file each recorded corrections document was read from, relative to
-# the ANDES cases folder (a "_dyr" sample shares its base case's file).
-SAMPLE_CASE_FILES = {
-    "kundur": "kundur/kundur.raw",
-    "kundur_dyr": "kundur/kundur.raw",
-    "ieee14": "ieee14/ieee14.raw",
-    "ieee14_dyr": "ieee14/ieee14.raw",
-    "ieee39": "ieee39/ieee39.raw",
-    "wscc9": "wscc9/wscc9.raw",
-    "npcc": "npcc/npcc.raw",
-    "wecc": "wecc/wecc.raw",
-    "case14_m": "matpower/case14.m",
-}
-
-
-@pytest.mark.unit
-def test_every_recorded_corrections_document_has_its_case_file() -> None:
-    recorded = {path.name.split(".")[0] for path in SAMPLES.glob("*.corrections.json")}
-    assert recorded == set(SAMPLE_CASE_FILES)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("name", tuple(SAMPLE_CASE_FILES))
-def test_corrections_document_keeps_the_committed_keys(name: str) -> None:
-    committed_path = SAMPLES / f"{name}.corrections.json"
-    committed: dict[str, object] = json.loads(committed_path.read_text(encoding="utf-8"))
-    cases_dir = _andes_cases_dir()
-    assert cases_dir is not None, "ANDES cases folder not found"
-    case_path = Path(cases_dir) / SAMPLE_CASE_FILES[name]
-    assert case_path.is_file(), f"ANDES case file missing: {case_path}"
-    document = corrections_document(read_case_facts(case_path))
-    # The committed documents predate "ratings", "generator_ops" and
-    # "transformer_charging"; every key they have is what it was, value and
-    # serialised text. None of these cases has a transformer with charging.
-    assert set(document) == set(committed) | {
-        "ratings",
-        "generator_ops",
-        "transformer_charging",
-    }, name
-    assert document["transformer_charging"] == [], name
-    for key, value in committed.items():
-        assert document[key] == value, f"{name}: {key}"
-        assert json.dumps(document[key]) == json.dumps(value), f"{name}: {key}"

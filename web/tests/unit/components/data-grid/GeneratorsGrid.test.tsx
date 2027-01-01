@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithQuery as render } from '../../helpers/gridQuery';
+import { withFields } from '../../helpers/withFields';
 import userEvent from '@testing-library/user-event';
 
 import { useCaseStore } from '@/store/case';
@@ -15,7 +16,7 @@ import type { PflowResult, TopologySummary } from '@/api/types';
 let mockTopology: TopologySummary | null = null;
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
-  return { ...actual, useCurrentTopology: () => mockTopology };
+  return { ...actual, useCurrentTopology: () => mockTopology && withFields(mockTopology) };
 });
 
 import { GeneratorsGrid } from '@/components/data-grid/GeneratorsGrid';
@@ -232,9 +233,22 @@ describe('<GeneratorsGrid /> reactive limits', () => {
     mockTopology = TOPOLOGY;
     render(<GeneratorsGrid />);
     const heading = (key: string) => screen.getByTestId(`generators-grid-header-${key}`);
-    expect(heading('p0')).toHaveTextContent('p0 set-point (pu)');
-    expect(heading('v0')).toHaveTextContent('v0 set-point (pu)');
+    expect(heading('p_mw')).toHaveTextContent('Active power (MW)');
+    expect(heading('v_set_pu')).toHaveTextContent('Voltage setpoint (pu)');
     expect(heading('p')).toHaveTextContent('P solved (MW)');
     expect(heading('q')).toHaveTextContent('Q solved (MVAr)');
+  });
+
+  it('ends the row with the limits and the costs of the unit, and none for a machine', () => {
+    const [unit, slack, ...machines] = MACHINE_TOPOLOGY.generators;
+    const priced = { ...unit!, params: { ...unit!.params, pmin: 0, pmax: 9, cost_c1: 12.5 } };
+    mockTopology = { ...MACHINE_TOPOLOGY, generators: [priced, slack!, ...machines] };
+    render(<GeneratorsGrid />);
+    const cells = (id: string) => cellTexts(id, 'p_min_mw', 'p_max_mw', 'cost_c1', 'cost_c2');
+    expect(cells('pv-2')).toEqual(['0', '900', '12.5', 'not given']);
+    expect(cells('genrou-GENROU_2')).toEqual(['—', '—', '—', '—']);
+    expect(screen.getByTestId('generators-grid-header-cost_c1')).toHaveTextContent(
+      'Cost of a MWh ($/MWh)',
+    );
   });
 });

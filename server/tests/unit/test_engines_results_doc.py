@@ -422,6 +422,24 @@ def test_eig_document_happy_path() -> None:
     assert second.damping_ratio == 1.0
 
 
+def test_the_modes_that_matter_most_come_first() -> None:
+    """A long table is shortened for an agent: the growing modes and the least damped are what is left."""
+    modes = [complex(-1000.0, 0.0), complex(-0.5, 6.0), complex(-0.5, -6.0), complex(0.2, 0.0), complex(-0.03, 4.0),
+             complex(0.0, 0.0)]
+    result = EigResult(
+        eigenvalues=[ComplexNumber(z.real, z.imag) for z in modes],
+        damping_ratios=[-z.real / abs(z) if z else 1.0 for z in modes],
+        frequencies_hz=[abs(z.imag) / 6.283185307179586 for z in modes],
+        mode_count=6,
+        state_count=6,
+        state_names=[],
+        tds_initialized=True,
+    )
+    table = eig_document(result, engine=ENGINE, study=None).tables.eig
+    assert table is not None
+    assert [row.re for row in table.eigenvalues] == [0.2, -0.03, -0.5, -0.5, 0.0, -1000.0]
+
+
 def test_eig_document_length_mismatch_raises() -> None:
     result = EigResult(
         eigenvalues=[ComplexNumber(-0.5, 6.0), ComplexNumber(0.0, 0.0)],

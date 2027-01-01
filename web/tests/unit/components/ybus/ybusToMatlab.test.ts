@@ -119,6 +119,7 @@ function randomDouble(seed: { s: number }): number {
 // Bus idx values that are not their positions, so a file that wrote the
 // position where the idx belongs (or the other way round) is caught.
 const DATA: YbusResponse = {
+  engine: 'andes',
   n_bus: 3,
   base_mva: 100,
   bus_idx: ['101', '7', 'BUS 30'],
@@ -158,6 +159,7 @@ describe('ybusToMatlab', () => {
     // One entry per position, as the server sends them.
     const unique = [...new Map(entries.map((e) => [`${e.row},${e.col}`, e])).values()];
     const data: YbusResponse = {
+      engine: 'andes',
       n_bus: n,
       base_mva: 100,
       bus_idx: Array.from({ length: n }, (_, i) => `B${n - i}`),

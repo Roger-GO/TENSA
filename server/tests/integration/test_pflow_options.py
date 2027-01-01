@@ -3,13 +3,12 @@
 IEEE 14 (``ieee14.raw``) is a good subject for Q-limit enforcement: the generators
 on buses 2 and 6 solve to more reactive power than their limits (15 and 10 MVAr)
 allow, so turning the limits on changes the answer. What these tests pin is that
-each setting of a request reaches ANDES for that run and no later one, since ANDES
-copies ``pv2pq`` into the limiter when it builds the model and leaves the
-limiter's flags where a run ends.
+each setting of a request reaches ANDES for that run and no later one.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +52,24 @@ def test_a_run_with_no_request_reports_andes_defaults() -> None:
     assert pf.settings.enforce_q_limits is False
 
 
+def test_a_limit_holds_where_the_power_flow_converges_at_once(tmp_path: Path) -> None:
+    """The unit at bus 20 would give the 100 MVAr of the load there and may give none. ANDES
+    converges in two iterations, before it has looked at the limits."""
+    from tests.unit.routines.test_andes_cpf import _small_wrapper
+
+    w = _small_wrapper(tmp_path, past_q_limit=True)
+    free = w.run_pflow()
+    assert max(out.q for out in free.generator_outputs.values()) > 90.0
+    held = w.run_pflow(enforce_q_limits=True)
+    assert held.converged
+    # 1 + 1j behind X = 0.1 at 1 pu: u^2 + (2 X Q - 1) u + X^2 (P^2 + Q^2) = 0 for u = V^2.
+    voltage = ((0.8 + (0.8**2 - 4 * 0.02) ** 0.5) / 2) ** 0.5
+    assert min(held.bus_voltages.values()) == pytest.approx(voltage, abs=1e-6)
+    # The next run without limits is free of them again.
+    again = w.run_pflow(enforce_q_limits=False)
+    assert again.bus_voltages == pytest.approx(free.bus_voltages, abs=1e-9)
+
+
 def test_enforcing_q_limits_holds_generators_at_the_limit() -> None:
     w = _loaded()
     free = w.run_pflow()
@@ -88,29 +105,39 @@ def test_the_next_run_does_not_inherit_the_limits() -> None:
     assert _outputs(again) == pytest.approx(_outputs(first), abs=1e-9)
 
     # ...and the other way round: an enforced run does not depend on what came before.
-    ss = w._require_loaded()
-    assert ss.PV.qlim.enable == 0
     held = w.run_pflow(enforce_q_limits=True)
     held_again = w.run_pflow(enforce_q_limits=True)
     assert _outputs(held_again) == pytest.approx(_outputs(held), abs=1e-9)
 
 
-def test_a_case_that_asks_for_q_limits_keeps_them_unless_the_request_says_otherwise() -> None:
-    """A case file's ``_config`` can turn ``pv2pq`` on. A request that is silent
-    about it runs with the limits on and says so; one that says ``false`` does not."""
-    w = _loaded()
-    ss = w._require_loaded()
-    w.run_pflow()  # sets the System up, which builds the limiters
-    ss.PV.qlim.enable = 1
-    ss.Slack.qlim.enable = 1
+def test_the_settings_an_andes_file_carries_are_no_part_of_the_case(tmp_path: Path) -> None:
+    """A workbook of ANDES can turn ``pv2pq`` on and set the iterations of a run. The case is the
+    system; how a run goes is what the request asks, and the same whatever file it came from."""
+    import openpyxl
 
+    path = tmp_path / "asks.xlsx"
+    _loaded().save_case("xlsx", path)
+    book = openpyxl.load_workbook(path)
+    if "_config" in book.sheetnames:
+        del book["_config"]
+    sheet = book.create_sheet("_config")
+    for row in (
+        ("section", "key", "value"),
+        ("PV", "pv2pq", 1),
+        ("Slack", "pv2pq", 1),
+        ("PFlow", "max_iter", 1),
+    ):
+        sheet.append(row)
+    book.save(path)
+
+    w = Wrapper()
+    w.load_case(path)
     silent = w.run_pflow()
-    assert silent.settings is not None and silent.settings.enforce_q_limits is True
-    assert silent.generator_outputs["2"].q == pytest.approx(15.0, abs=1e-3)
-    off = w.run_pflow(enforce_q_limits=False)
-    assert off.settings is not None and off.settings.enforce_q_limits is False
-    assert off.generator_outputs["2"].q > 16.0
-    assert ss.PV.qlim.enable == 1  # given back
+    assert silent.converged and silent.settings is not None
+    assert silent.settings.enforce_q_limits is False and silent.settings.max_iterations == 25
+    assert silent.generator_outputs["2"].q > 16.0
+    asked = w.run_pflow(enforce_q_limits=True)
+    assert asked.generator_outputs["2"].q == pytest.approx(15.0, abs=1e-3)
 
 
 def test_the_tolerance_reaches_the_solver_for_that_run_only() -> None:
@@ -141,40 +168,18 @@ def test_the_iteration_limit_stops_the_solver_and_is_given_back() -> None:
     assert w.run_pflow().converged  # the limit of 1 did not stay behind
 
 
-def test_what_the_case_sets_is_what_a_silent_request_runs_with() -> None:
-    w = _loaded()
-    ss = w._require_loaded()
-    ss.PFlow.config.max_iter = 1  # as a case file's _config section can
-    silent = w.run_pflow()
-    assert silent.settings is not None and silent.settings.max_iterations == 1
-    assert not silent.converged
-
-    assert w.run_pflow(max_iterations=25).converged
-    assert ss.PFlow.config.max_iter == 1
-
-
-def test_a_flat_start_reaches_the_solver_and_reaches_the_same_solution() -> None:
+def test_a_flat_start_reaches_the_solver_and_reaches_the_same_solution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     w = _loaded()
     default = w.run_pflow()
-    ss = w._require_loaded()
-    seen: list[Any] = []
-    real_run = ss.PFlow.run
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append(ss.Bus.config.flat_start)
-        return real_run(*args, **kwargs)
-
-    ss.PFlow.run = spy
-    try:
-        flat = w.run_pflow(flat_start=True)
-        w.run_pflow()
-    finally:
-        del ss.PFlow.run
+    seen = _at_each_run(monkeypatch, lambda ss: ss.Bus.config.flat_start)
+    flat = w.run_pflow(flat_start=True)
+    w.run_pflow()
     assert seen == [1, 0]
     assert flat.converged
     assert flat.settings is not None and flat.settings.flat_start is True
     assert flat.bus_voltages == pytest.approx(default.bus_voltages, abs=1e-6)
-    assert ss.Bus.config.flat_start == 0
 
 
 def test_a_refused_request_touches_nothing() -> None:
@@ -194,24 +199,28 @@ def test_a_refused_request_touches_nothing() -> None:
 # ---- the solver: method, n_factorize, linesearch ----------------------------
 
 
-def _spy_on_solver_config(w: Wrapper) -> list[tuple[Any, Any, Any]]:
-    """Record ``PFlow.config``'s solver settings each time ``PFlow.run`` is called."""
-    ss = w._require_loaded()
-    seen: list[tuple[Any, Any, Any]] = []
-    real_run = ss.PFlow.run
+def _at_each_run(monkeypatch: pytest.MonkeyPatch, look: Callable[[Any], Any]) -> list[Any]:
+    """What ``look`` finds on the System each time its ``PFlow.run`` is called. Every power flow
+    is a run of a System of its own, so it is the routine that is watched and not one of them."""
+    from andes.routines.pflow import PFlow
 
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        config = ss.PFlow.config
-        seen.append((config.method, config.n_factorize, config.linesearch))
-        return real_run(*args, **kwargs)
+    seen: list[Any] = []
+    real_run = PFlow.run
 
-    ss.PFlow.run = spy
+    def spy(routine: Any, *args: Any, **kwargs: Any) -> Any:
+        seen.append(look(routine.system))
+        return real_run(routine, *args, **kwargs)
+
+    monkeypatch.setattr(PFlow, "run", spy)
     return seen
 
 
-def test_the_solver_settings_reach_andes_for_that_run_only() -> None:
+def test_the_solver_settings_reach_andes_for_that_run_only(monkeypatch: pytest.MonkeyPatch) -> None:
     w = _loaded()
-    seen = _spy_on_solver_config(w)
+    seen = _at_each_run(
+        monkeypatch,
+        lambda ss: (ss.PFlow.config.method, ss.PFlow.config.n_factorize, ss.PFlow.config.linesearch),
+    )
     asked = w.run_pflow(method="dishonest", n_factorize=2, linesearch=False)
     plain = w.run_pflow()
     assert seen == [("dishonest", 2, 0), ("NR", 4, 1)]
@@ -286,12 +295,10 @@ def test_newton_krylov_prints_nothing(capsys: pytest.CaptureFixture[str]) -> Non
 
 
 def _overloaded(name: str, scale: float) -> Wrapper:
-    """A case set up with every load scaled by ``scale``, past what it can carry."""
+    """A case with every load scaled by ``scale``, past what it can carry."""
     w = _loaded(name)
-    w._ensure_setup()
-    ss = w._require_loaded()
-    ss.PQ.p0.v[:] *= scale
-    ss.PQ.q0.v[:] *= scale
+    for load in w.topology_snapshot().loads:
+        w.edit_element("PQ", load.idx, {own: load.params[own] * scale for own in ("p0", "q0")})
     return w
 
 
@@ -379,19 +386,18 @@ def test_newton_krylov_out_of_iterations_says_so(monkeypatch: pytest.MonkeyPatch
     assert w._require_loaded().PFlow.config.method == "NR"
 
 
-def test_only_a_newton_krylov_failure_is_taken_for_non_convergence() -> None:
-    w = _loaded()
-    ss = w._require_loaded()
-
-    def broken(*args: Any, **kwargs: Any) -> Any:
+def test_only_a_newton_krylov_failure_is_taken_for_non_convergence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(_ss: Any) -> Any:
         raise IndexError("not a solver outcome")
 
-    ss.PFlow.run = broken
+    _at_each_run(monkeypatch, broken)
+    w = _loaded()
     with pytest.raises(IndexError):
         w.run_pflow()
     with pytest.raises(IndexError):
         w.run_pflow(method="dishonest")
-    assert ss.PFlow.config.method == "NR"
 
 
 def test_a_time_domain_run_follows_a_run_that_enforced_the_limits() -> None:
@@ -471,10 +477,10 @@ def test_devices_switched_off_count_for_nothing_in_the_summary() -> None:
     """The generator on bus 3 and the first load are out of service. Their rows say
     so, and the books balance without them."""
     w = _loaded()
-    ss = w._require_loaded()
-    ss.PV.u.v[list(ss.PV.idx.v).index(3)] = 0
-    load_idx = str(ss.PQ.idx.v[0])
-    ss.PQ.u.v[0] = 0
+    first = w.topology_snapshot().loads[0].idx
+    w.edit_element("PV", 3, {"u": 0})
+    w.edit_element("PQ", first, {"u": 0})
+    load_idx = str(first)
     pf = w.run_pflow()
     assert pf.converged and pf.summary is not None
     assert (pf.generator_outputs["3"].p, pf.generator_outputs["3"].q) == (0.0, 0.0)
@@ -499,8 +505,7 @@ def test_a_switched_shunt_counts_at_the_admittance_it_has_switched_to() -> None:
 
 
 def _bus_out(w: Wrapper, bus: int) -> None:
-    ss = w._require_loaded()
-    ss.Bus.u.v[list(ss.Bus.idx.v).index(bus)] = 0
+    w.edit_element("Bus", bus, {"u": 0})
 
 
 def test_what_hangs_on_a_bus_that_is_out_of_service_counts_for_nothing() -> None:

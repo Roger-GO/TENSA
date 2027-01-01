@@ -1,0 +1,314 @@
+{
+ "names": [
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 1,
+   "key": "bus:1"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 2,
+   "key": "bus:2"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 3,
+   "key": "bus:3"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 4,
+   "key": "bus:4"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 5,
+   "key": "bus:5"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 6,
+   "key": "bus:6"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 7,
+   "key": "bus:7"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 8,
+   "key": "bus:8"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 9,
+   "key": "bus:9"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 10,
+   "key": "bus:10"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 11,
+   "key": "bus:11"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 12,
+   "key": "bus:12"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 13,
+   "key": "bus:13"
+  },
+  {
+   "bucket": "bus",
+   "model": "Bus",
+   "idx": 14,
+   "key": "bus:14"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 1     HV-Bus 2     HV-i_1",
+   "key": "branch:1-2-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 1     HV-Bus 5     HV-i_1",
+   "key": "branch:1-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 2     HV-Bus 3     HV-i_1",
+   "key": "branch:2-3-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 2     HV-Bus 4     HV-i_1",
+   "key": "branch:2-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 2     HV-Bus 5     HV-i_1",
+   "key": "branch:2-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 3     HV-Bus 4     HV-i_1",
+   "key": "branch:3-4-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 4     HV-Bus 5     HV-i_1",
+   "key": "branch:4-5-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 6     LV-Bus 11    LV-i_1",
+   "key": "branch:6-11-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 6     LV-Bus 12    LV-i_1",
+   "key": "branch:6-12-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 6     LV-Bus 13    LV-i_1",
+   "key": "branch:6-13-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 7     ZV-Bus 8     TV-i_1",
+   "key": "branch:7-8-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 7     ZV-Bus 9     LV-i_1",
+   "key": "branch:7-9-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 9     LV-Bus 10    LV-i_1",
+   "key": "branch:9-10-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 9     LV-Bus 14    LV-i_1",
+   "key": "branch:9-14-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 10    LV-Bus 11    LV-i_1",
+   "key": "branch:10-11-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 12    LV-Bus 13    LV-i_1",
+   "key": "branch:12-13-1"
+  },
+  {
+   "bucket": "line",
+   "model": "Line",
+   "idx": "Bus 13    LV-Bus 14    LV-i_1",
+   "key": "branch:13-14-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "Bus 4     HV-Bus 7     ZV-i_1",
+   "key": "branch:4-7-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "Bus 4     HV-Bus 9     LV-i_1",
+   "key": "branch:4-9-1"
+  },
+  {
+   "bucket": "transformer",
+   "model": "Line",
+   "idx": "Bus 5     HV-Bus 6     LV-i_1",
+   "key": "branch:5-6-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load21",
+   "key": "load:2-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load31",
+   "key": "load:3-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load41",
+   "key": "load:4-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load51",
+   "key": "load:5-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load61",
+   "key": "load:6-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load91",
+   "key": "load:9-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load101",
+   "key": "load:10-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load111",
+   "key": "load:11-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load121",
+   "key": "load:12-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load131",
+   "key": "load:13-1"
+  },
+  {
+   "bucket": "load",
+   "model": "PQ",
+   "idx": "load141",
+   "key": "load:14-1"
+  },
+  {
+   "bucket": "shunt",
+   "model": "Shunt",
+   "idx": "9-1",
+   "key": "shunt:9-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "Slack",
+   "idx": "generator-1-1",
+   "key": "gen:1-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-2-1",
+   "key": "gen:2-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-3-1",
+   "key": "gen:3-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-6-1",
+   "key": "gen:6-1"
+  },
+  {
+   "bucket": "generator",
+   "model": "PV",
+   "idx": "generator-8-1",
+   "key": "gen:8-1"
+  }
+ ],
+ "notes": [],
+ "dynamics_notes": [],
+ "left_out": {},
+ "unsupported": []
+}

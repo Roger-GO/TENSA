@@ -29,6 +29,7 @@ from tensa.engines.sienna.ext import (
     validate_ext,
 )
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge, document_of, open_session
 
 
 def _book() -> KeyBook:
@@ -46,11 +47,11 @@ def _topology() -> dict[str, Any]:
     return {
         "buses": [{"number": 1}, {"number": 2}, {"number": 7}, {"number": 8}],
         "branches": [
-            {"name": "line-7-8-1", "from": 7, "to": 8, "available": True},
+            {"name": "line-7-8-1", "from": 7, "to": 8, "ckt": "1", "available": True},
         ],
         "generators": [
-            {"name": "generator-1-1", "bus": 1, "available": True},
-            {"name": "generator-2-1", "bus": 2, "available": True},
+            {"name": "generator-1-1", "bus": 1, "id": "1", "available": True},
+            {"name": "generator-2-1", "bus": 2, "id": "1", "available": True},
         ],
         "dynamics": [
             {"generator": "generator-1-1", "model": "GENROU"},
@@ -154,7 +155,7 @@ def test_validate_generator_twice_and_out_of_service() -> None:
 
 
 def test_ext_to_json_addresses() -> None:
-    assert ext_to_json(_spec(), _book()) == {
+    assert ext_to_json(_spec(), _book(), _topology()) == {
         "dynamic_branches": [{"from": 7, "to": 8, "ckt": "1"}],
         "inverters": [{"bus": 2, "id": "1", "parameter_set": "gfl-omib"}],
     }
@@ -192,48 +193,49 @@ RUN_OK: dict[str, Any] = {
 }
 
 
-class FakeBridge:
+@pytest.fixture(autouse=True)
+def _in_a_folder_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The workspace of the sessions here is the current folder."""
+    monkeypatch.chdir(tmp_path)
+
+
+class FakeBridge(StandInBridge):
     def __init__(self, run_answer: dict[str, Any] | None = None) -> None:
+        super().__init__()
         self.run_answer = RUN_OK if run_answer is None else run_answer
-        self.calls: list[dict[str, Any]] = []
-        self._started = False
-
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
+        self.asked: list[dict[str, Any]] = []
 
     def tds_run(self, session: Any, tf: float, **kwargs: Any) -> dict[str, Any]:
-        self.calls.append(kwargs)
+        self.asked.append(kwargs)
         return self.run_answer
 
 
 def _loaded(bridge: FakeBridge) -> SiennaState:
-    state = SiennaState(None, None, None, bridge=bridge)
-    state._session = object()  # noqa: SLF001
-    state._topology_json = _topology()  # noqa: SLF001
-    state._pflow_json = {"converged": True}  # noqa: SLF001
-    state._key_book = _book()  # noqa: SLF001
+    """A chain of eight buses with a machine at bus 1 and a unit without one at bus 2."""
+    case = document_of(
+        "ref pv pq pq pq pq pq pq", [(bus, bus + 1) for bus in range(1, 8)], [(1, {}), (2, {})],
+        devices=[{"key": "gen:1-1/machine", "kind": "GENROU", "params": {}}],
+    )
+    state = open_session(Path(), case, bridge)
+    state.run_pflow()
     return state
 
 
 def test_run_tds_passes_ext_to_bridge() -> None:
     bridge = FakeBridge()
     _loaded(bridge).run_tds(tf=1.0, ext_sienna=_spec())
-    assert bridge.calls[-1]["ext"] == {
+    assert bridge.asked[-1]["ext"] == {
         "dynamic_branches": [{"from": 7, "to": 8, "ckt": "1"}],
         "inverters": [{"bus": 2, "id": "1", "parameter_set": "gfl-omib"}],
     }
-    assert bridge.calls[-1]["load_model"] == "impedance"
+    assert bridge.asked[-1]["load_model"] == "as-case"
 
 
 def test_run_tds_without_ext_sends_none() -> None:
     bridge = FakeBridge()
     _loaded(bridge).run_tds(tf=1.0)
     # No ext document, no ext keyword: the bridge sends no ext key to Julia.
-    assert "ext" not in bridge.calls[-1]
+    assert "ext" not in bridge.asked[-1]
 
 
 def test_run_tds_ext_invalid_target_refused_before_bridge() -> None:
@@ -242,7 +244,7 @@ def test_run_tds_ext_invalid_target_refused_before_bridge() -> None:
     with pytest.raises(TdsRequestError) as excinfo:
         _loaded(bridge).run_tds(tf=1.0, ext_sienna=spec)
     assert str(excinfo.value) == "ext.sienna: no branch with key branch:7-9-1"
-    assert bridge.calls == []
+    assert bridge.asked == []
 
 
 def test_run_tds_branch_column_named() -> None:

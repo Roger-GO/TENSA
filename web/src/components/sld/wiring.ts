@@ -47,6 +47,7 @@ import type {
   TopologySchema,
   TopologySummary,
 } from '@/api/types';
+import { isTerminalBus } from '@/components/elements/elementValues';
 import { generatingUnits } from '@/lib/generatingUnits';
 import {
   BAR_LENGTH,
@@ -201,9 +202,9 @@ export function nearestOnBar(box: Rect, toward: { x: number; y: number }): Point
 
 // ---- drafts -------------------------------------------------------------------
 
-/** The fields of a model that name a bus, in the order its form shows them. */
+/** The fields of a model that say which bus it is on, in the order its form shows them. */
 export function busFields(metas: readonly TopologyParamMeta[] | null | undefined): string[] {
-  return (metas ?? []).filter((m) => m.kind === 'bus_idx').map((m) => m.name);
+  return (metas ?? []).filter(isTerminalBus).map((m) => m.name);
 }
 
 /** Whether a component with the fields `metas` is connected to a bus at all. */
@@ -227,7 +228,7 @@ export interface DraftAttached {
  * What connecting a draft to the bus `bus` sets on it, or why it cannot be
  * connected there. `metas` are the fields of the model the draft is sent as
  * and `values` what its form shows (`draftStatus`); `label` is what the
- * kind is called (`PQ load`).
+ * kind is called (`Load`).
  */
 export function attachDraft(
   label: string,
@@ -265,7 +266,7 @@ export function attachDraft(
 
 /** The values a line or a transformer drawn from the bus `from` to the bus `to` starts with. */
 export function branchValues(from: string, to: string): Record<string, ParamValue> {
-  return { bus1: from, bus2: to };
+  return { from_bus: from, to_bus: to };
 }
 
 // ---- devices of the system ----------------------------------------------------

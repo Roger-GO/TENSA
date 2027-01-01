@@ -6,9 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from tensa.api.app import make_app
 from tensa.core.errors import NoCaseLoadedError
 from tensa.core.session import SessionExpiredError, WorkerError
 from tensa.engines import engine_capabilities, engines_with_op
@@ -16,6 +14,7 @@ from tensa.engines.sienna.state import (
     NetworkMatrixKindError,
     NetworkMatrixTooLargeError,
 )
+from tests._manager import ScriptedManager, client_over
 
 
 def _ptdf_payload() -> dict[str, Any]:
@@ -73,41 +72,12 @@ def _ybus_payload() -> dict[str, Any]:
     }
 
 
-class _StubManager:
-    """Stands in for ``SessionManager.invoke`` with a recorded answer or error."""
-
-    def __init__(self, answer: Any = None, error: Exception | None = None) -> None:
-        self.answer = answer
-        self.error = error
-        self.calls: list[tuple[str, str, dict[str, Any]]] = []
-
-    async def invoke(self, session_id: str, op: str, args: dict[str, Any]) -> Any:
-        self.calls.append((session_id, op, args))
-        if self.error is not None:
-            raise self.error
-        return self.answer
-
-
-def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manager: _StubManager) -> TestClient:
-    monkeypatch.setattr("tensa.api.routes.network_matrix.SessionManager", _StubManager)
-    # TestClient's default Host is "testserver", which the Host/Origin check
-    # refuses; allow it, as the other route tests do.
-    app = make_app(
-        workspace=tmp_path,
-        static_override=tmp_path,
-        extra_allowed_hosts=frozenset({"testserver"}),
-        extra_allowed_origins=frozenset({"http://testserver"}),
-    )
-    app.state.session_manager = manager
-    return TestClient(app, raise_server_exceptions=False)
-
-
 def _worker_error(exc: Exception) -> WorkerError:
     return WorkerError(type(exc).__name__, str(exc))
 
 
-def test_ptdf_route_200(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(tmp_path, monkeypatch, _StubManager(answer=_ptdf_payload()))
+def test_ptdf_route_200(tmp_path: Path) -> None:
+    client = client_over(ScriptedManager(answer=_ptdf_payload()), tmp_path)
     response = client.get("/api/sessions/s1/network-matrix?kind=ptdf")
     assert response.status_code == 200
     body = response.json()
@@ -123,72 +93,58 @@ def test_ptdf_route_200(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert "entries" not in body
 
 
-def test_default_kind_is_ptdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = _StubManager(answer=_ptdf_payload())
-    client = _client(tmp_path, monkeypatch, manager)
+def test_default_kind_is_ptdf(tmp_path: Path) -> None:
+    manager = ScriptedManager(answer=_ptdf_payload())
+    client = client_over(manager, tmp_path)
     response = client.get("/api/sessions/s1/network-matrix")
     assert response.status_code == 200
     assert manager.calls == [("s1", "network_matrix", {"kind": "ptdf"})]
 
 
-def test_andes_session_409(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    error = WorkerError(
-        "EngineUnsupportedError",
-        "'network_matrix' is not available with the andes engine; "
-        "engines that have it: sienna",
-    )
-    client = _client(tmp_path, monkeypatch, _StubManager(error=error))
-    response = client.get("/api/sessions/s1/network-matrix?kind=ptdf")
+def test_an_engine_without_it_is_a_409_that_names_those_with_it(tmp_path: Path) -> None:
+    manager = ScriptedManager()
+    client = client_over(manager, tmp_path)
+    response = client.get("/api/sessions/s1/network-matrix?kind=ptdf&engine=andes")
     assert response.status_code == 409
-    assert "sienna" in response.json()["detail"]
+    told = response.json()
+    assert told["category"] == "engine_unsupported"
+    assert "sienna" in told["engines_with_op"] and "andes" not in told["engines_with_op"]
+    assert manager.calls == []
 
 
-def test_no_case_409(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(
-        tmp_path,
-        monkeypatch,
-        _StubManager(error=_worker_error(NoCaseLoadedError("no case has been loaded"))),
-    )
+def test_no_case_409(tmp_path: Path) -> None:
+    client = client_over(ScriptedManager(error=_worker_error(NoCaseLoadedError("no case has been loaded"))), tmp_path)
     response = client.get("/api/sessions/s1/network-matrix?kind=ptdf")
     assert response.status_code == 409
 
 
-def test_unknown_kind_422(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(
-        tmp_path,
-        monkeypatch,
-        _StubManager(error=_worker_error(NetworkMatrixKindError("modf"))),
-    )
+def test_unknown_kind_422(tmp_path: Path) -> None:
+    client = client_over(ScriptedManager(error=_worker_error(NetworkMatrixKindError("modf"))), tmp_path)
     response = client.get("/api/sessions/s1/network-matrix?kind=modf")
     assert response.status_code == 422
     assert "unknown network matrix kind: 'modf'" in response.json()["detail"]
 
 
-def test_too_large_422(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(
-        tmp_path,
-        monkeypatch,
-        _StubManager(
+def test_too_large_422(tmp_path: Path) -> None:
+    client = client_over(
+        ScriptedManager(
             error=_worker_error(NetworkMatrixTooLargeError("ptdf", 300000, 250000))
         ),
+        tmp_path,
     )
     response = client.get("/api/sessions/s1/network-matrix?kind=ptdf")
     assert response.status_code == 422
     assert "300000" in response.json()["detail"]
 
 
-def test_session_expired_404(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(
-        tmp_path,
-        monkeypatch,
-        _StubManager(error=SessionExpiredError("session s1 is not open")),
-    )
+def test_session_expired_404(tmp_path: Path) -> None:
+    client = client_over(ScriptedManager(error=SessionExpiredError("session s1 is not open")), tmp_path)
     response = client.get("/api/sessions/s1/network-matrix?kind=ptdf")
     assert response.status_code == 404
 
 
-def test_ybus_route_entries_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(tmp_path, monkeypatch, _StubManager(answer=_ybus_payload()))
+def test_ybus_route_entries_shape(tmp_path: Path) -> None:
+    client = client_over(ScriptedManager(answer=_ybus_payload()), tmp_path)
     response = client.get("/api/sessions/s1/network-matrix?kind=ybus")
     assert response.status_code == 200
     body = response.json()
@@ -199,7 +155,7 @@ def test_ybus_route_entries_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
 
 def test_ops_table() -> None:
-    assert engines_with_op("network_matrix") == ["sienna"]
+    assert set(engines_with_op("network_matrix")) == {"sienna", "pandapower", "veragrid"}
     caps = engine_capabilities("sienna")
     if caps["available"]:
         assert "network_matrix" in caps["ops"]

@@ -44,42 +44,55 @@ const drawn: {
   onNodesChange: ((changes: Change[]) => void) | null;
   onNodeDragStart: OnDrag | null;
   onNodeDragStop: OnDrag | null;
-} = { nodes: [], edges: [], onNodesChange: null, onNodeDragStart: null, onNodeDragStop: null };
+  /** Whether the devices are measured by themselves, or when a test says so. */
+  measures: boolean;
+} = {
+  nodes: [],
+  edges: [],
+  onNodesChange: null,
+  onNodeDragStart: null,
+  onNodeDragStop: null,
+  measures: true,
+};
 
-vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: {
-    nodes: DrawnNode[];
-    edges: DrawnEdge[];
-    onNodesChange: (changes: Change[]) => void;
-    onNodeDragStart: OnDrag;
-    onNodeDragStop: OnDrag;
-  }) => {
-    drawn.nodes = props.nodes;
-    drawn.edges = props.edges;
-    drawn.onNodesChange = props.onNodesChange;
-    drawn.onNodeDragStart = props.onNodeDragStart;
-    drawn.onNodeDragStop = props.onNodeDragStop;
-    return null;
-  },
-  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  Handle: () => null,
-  Background: () => null,
-  Controls: () => null,
-  MiniMap: () => null,
-  BaseEdge: () => null,
-  BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
-  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
-  SelectionMode: { Partial: 'partial', Full: 'full' },
-  useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
-    selector({ transform: [0, 0, 1] }),
-  useReactFlow: () => ({
-    setCenter: vi.fn(),
-    getZoom: () => 1,
-    getNodes: () => [],
-    fitView: vi.fn(),
-    screenToFlowPosition: (p: { x: number; y: number }) => p,
-  }),
-}));
+vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
+  return {
+    ReactFlow: (props: {
+      nodes: DrawnNode[];
+      edges: DrawnEdge[];
+      onNodesChange: (changes: Change[]) => void;
+      onNodeDragStart: OnDrag;
+      onNodeDragStop: OnDrag;
+    }) => {
+      useMeasuredNodes(drawn.measures ? props.nodes : [], props.onNodesChange);
+      drawn.nodes = props.nodes;
+      drawn.edges = props.edges;
+      drawn.onNodesChange = props.onNodesChange;
+      drawn.onNodeDragStart = props.onNodeDragStart;
+      drawn.onNodeDragStop = props.onNodeDragStop;
+      return null;
+    },
+    ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+    Handle: () => null,
+    Background: () => null,
+    Controls: () => null,
+    MiniMap: () => null,
+    BaseEdge: () => null,
+    BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
+    Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+    SelectionMode: { Partial: 'partial', Full: 'full' },
+    useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
+      selector({ transform: [0, 0, 1] }),
+    useReactFlow: () => ({
+      setCenter: vi.fn(),
+      getZoom: () => 1,
+      getNodes: () => [],
+      fitView: vi.fn(),
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
+    }),
+  };
+});
 
 // The auto-layout is not what is under test: every case here opens with a
 // saved layout that places its buses, so ELK never runs.
@@ -199,6 +212,7 @@ function showValues(): void {
   act(() =>
     usePflowStore.setState({
       lastRun: {
+        engine: 'andes',
         run_id: parseRunId('pf-1'),
         converged: true,
         iterations: 3,
@@ -226,6 +240,7 @@ beforeEach(() => {
   mockTopology = pair();
   mockSidecar = placed();
   putSidecarSpy.mockClear();
+  drawn.measures = true;
   drawn.nodes = [];
   drawn.edges = [];
   drawn.onNodesChange = null;
@@ -319,6 +334,7 @@ describe('what the canvas hands React Flow', () => {
 
 describe('a node React Flow has measured', () => {
   it('moves the port of a device to the middle of the face of its real box', async () => {
+    drawn.measures = false;
     open('pair.xlsx');
     await draw();
     const before = routeOf('stub-load-PQ');
@@ -341,7 +357,9 @@ describe('a node React Flow has measured', () => {
     expect(onVerticalFace || onHorizontalFace).toBe(true);
     // The size goes back to React Flow with the node, so it measures it once.
     expect(node('load-PQ').measured).toEqual({ width: 80, height: 30 });
-    expect(hinted.measured).toBeUndefined();
+    // Until then the field is there and empty: without it React Flow forgets
+    // the handles of the node (`SldCanvasMeasured.test.tsx`).
+    expect(hinted.measured).toEqual({});
   });
 
   it('redraws nothing for a measurement that changes nothing', async () => {
@@ -581,6 +599,43 @@ describe('a route the saved layout holds for a branch', () => {
       },
     );
   }
+
+  /** The same, with the load beside the last run of the line: in its way when 38 px wide. */
+  function besideTheLoad(): SidecarLayout {
+    const layout = routed();
+    return { ...layout, non_bus_coordinates: { load: { PQ: { x: 212, y: 140, bus: '2' } } } };
+  }
+  const report = (width: number) =>
+    act(() =>
+      drawn.onNodesChange?.([
+        { id: 'load-PQ', type: 'dimensions', dimensions: { width, height: 41 } },
+      ]),
+    );
+
+  it('is not given up for a device whose size is not known yet', async () => {
+    drawn.measures = false;
+    mockSidecar = besideTheLoad();
+    open('beside.xlsx');
+    await draw();
+    // Drawn round the box the load is taken to have, and that way is not kept.
+    expect(routeOf('line-L').points.at(-2)![0]).not.toBe(246);
+    expect(useCaseStore.getState().routeOverrides).toEqual({});
+    // The load is narrower than that: the line runs where the layout has it.
+    report(20);
+    expect(routeOf('line-L').points.at(-2)![0]).toBe(246);
+    // And what is kept from then on is that way.
+    const kept = useCaseStore.getState().routeOverrides['line-L'];
+    expect(kept?.points).toEqual(routeOf('line-L').points);
+  });
+
+  it('is kept as it was made afresh once the device in its way is measured', async () => {
+    drawn.measures = false;
+    mockSidecar = besideTheLoad();
+    open('beside.xlsx');
+    await draw();
+    report(38);
+    expect(Object.keys(useCaseStore.getState().routeOverrides)).toHaveLength(1);
+  });
 
   /** The line routed from where the two bars are: tip to tip, across half way. */
   const fromTapToTap = (bus2X: number): [number, number][] => [

@@ -2,8 +2,7 @@
 
 POST /sessions/{id}/pflow runs PF synchronously. The wrapper calls
 ``ss.setup()`` first if not yet committed (verified: PFlow.run does not
-auto-call setup; see ANDES_VERSIONS.md contract #6). After this, no further
-disturbances can be added until /reload.
+auto-call setup; see ANDES_VERSIONS.md contract #6).
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
 
-from tensa.api._run_as_job import _run_as_job
+from tensa.api.calculation import calculate_as_job, session_manager
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import (
     GeneratorOutput,
@@ -25,27 +24,16 @@ from tensa.api.schemas import (
     PflowSummary,
     ProblemDetails,
 )
+from tensa.api.schemas.engine_choice import CHOICE, RunEngineQuery
 from tensa.core.session import (
     SessionExpiredError,
-    SessionManager,
     WorkerError,
 )
 
 router = APIRouter()
 
 
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
-def _result_from_payload(payload: dict[str, Any], run_id: str) -> PflowResult:
+def _result_from_payload(payload: dict[str, Any], run_id: str, engine: str) -> PflowResult:
     """Build a PflowResult response model from the wrapper's serialized
     PflowResult dict. The wrapper sends bus_voltages / bus_angles keyed by
     Python idx values (which can be int or str on the wire); JSON object keys
@@ -85,6 +73,7 @@ def _result_from_payload(payload: dict[str, Any], run_id: str) -> PflowResult:
         )
     return PflowResult(
         run_id=run_id,
+        engine=engine,
         converged=bool(payload["converged"]),
         iterations=int(payload["iterations"]),
         mismatch=float(payload["mismatch"]),
@@ -104,22 +93,6 @@ def _result_from_payload(payload: dict[str, Any], run_id: str) -> PflowResult:
     )
 
 
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table, the recovery
-    descriptor, and the ProblemDetails body shape. This route only carries its
-    one documented detail-copy delta: ``SetupFailedError`` gets the actionable
-    "reload to recover" hint appended (``RunButton.tsx`` keys off ``/reload/i``).
-    ``EigDirtyDaeError`` already carries the reload hint in the wrapper detail.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 @router.post(
     "/sessions/{session_id}/pflow",
     openapi_extra={"x-tensa-gui-location": "run-controls"},
@@ -135,12 +108,9 @@ def _to_http_error(exc: WorkerError) -> HTTPException:
         422: {
             "model": ProblemDetails,
             "description": (
-                "ANDES setup() failed, OR a previous EIG run mutated dae "
-                "state (``TDS.initialized=True``). Either case requires "
-                "POST /reload to recover. Also a setting outside its range "
+                "ANDES setup() failed, or a setting is outside its range "
                 "(``tolerance``, ``max_iterations``, ``method``, "
-                "``n_factorize``, ``linesearch``), which needs no reload: "
-                "fix the request."
+                "``n_factorize``, ``linesearch``)."
             ),
         },
     },
@@ -150,25 +120,15 @@ async def run_pflow(
     body: PflowRunRequest,
     request: Request,
 ) -> PflowResult:
-    mgr = _manager(request)
-    try:
-        # Only what the request names: the job record shows what the run was asked
-        # to do, and a setting left out is the case's own.
-        settings = body.model_dump(exclude_none=True)
-        async with _run_as_job(
-            mgr, session_id, "pflow", request_summary=settings
-        ) as job_id:
-            payload = await mgr.invoke(session_id, "run_pflow", settings)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    # Only what the request names: the job record shows what the run was asked
+    # to do, and a setting left out is the case's own.
+    settings = body.model_dump(exclude_none=True, exclude=set(CHOICE))
+    ran, job_id = await calculate_as_job(
+        request, session_id, "pflow", "run_pflow", settings, summary=settings, engine=body.engine
+    )
 
     run_id = uuid.uuid4().hex
-    result = _result_from_payload(payload, run_id)
+    result = _result_from_payload(ran.payload, run_id, ran.engine)
     result.job_id = job_id
     return result
 
@@ -183,28 +143,31 @@ async def run_pflow(
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
         409: {
             "model": ProblemDetails,
-            "description": "No case has been loaded into this session.",
+            "description": "No case is loaded, or it was changed since the last run.",
         },
     },
 )
 async def get_operating_point(
     session_id: str,
     request: Request,
+    engine: RunEngineQuery = None,
 ) -> PflowResult:
     """Return the System's current solved bus voltages/angles WITHOUT
     re-running anything. After a TDS run the data grid otherwise sits empty
     (only PF writes ``usePflowStore.lastRun``); the client fetches this on
     run completion to surface the final operating point. Read-only — does
-    not run a job or mutate dae state."""
-    mgr = _manager(request)
+    not run a job or mutate dae state. Before any run ``converged`` is false
+    and there are no voltages: solve the power flow first."""
     try:
-        payload = await mgr.invoke(session_id, "operating_point", {})
+        payload = await session_manager(request).invoke(
+            session_id, "operating_point", {"engine": engine}
+        )
     except SessionExpiredError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
     except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+        raise map_worker_error(exc) from exc
 
-    return _result_from_payload(payload, uuid.uuid4().hex)
+    return _result_from_payload(payload["point"], uuid.uuid4().hex, payload["engine"])

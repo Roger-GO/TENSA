@@ -1,14 +1,14 @@
-"""The Sienna network matrices of a session's case: ``GET /sessions/{id}/network-matrix``."""
+"""A network matrix of a session's case: ``GET /sessions/{id}/network-matrix``."""
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, HTTPException, Request, status
 
+from tensa.api.calculation import calculate
 from tensa.api.error_mapping import map_worker_error
 from tensa.api.schemas import NetworkMatrixResponse, ProblemDetails
-from tensa.core.session import SessionExpiredError, SessionManager, WorkerError
+from tensa.api.schemas.engine_choice import EngineQuery
+from tensa.core.session import WorkerError
 from tensa.core.wrapper.ybus import MAX_YBUS_ENTRIES
 
 router = APIRouter()
@@ -23,25 +23,13 @@ _CATEGORY_STATUS = {
 }
 
 
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
 @router.get(
     "/sessions/{session_id}/network-matrix",
     openapi_extra={
         "x-tensa-gui-location": "none",
         "x-tensa-parity-deferred": (
-            "No web surface reads the network matrices yet; the route is for "
-            "scripts and agents. A later unit adds it to the network-analysis "
-            "results panel."
+            "The Analysis tab reads the matrices through "
+            "runAnalysis; this route answers one matrix, for scripts."
         ),
     },
     operation_id="getNetworkMatrix",
@@ -53,17 +41,16 @@ def _manager(request: Request) -> SessionManager:
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case has been loaded into this session yet, or the session's "
-                "engine does not build network matrices (an ANDES session has "
-                "GET /sessions/{id}/ybus instead)."
+                "No case has been loaded into this session yet, or the engine does not "
+                "make these matrices or is not installed. GET /sessions/{id}/ybus has the "
+                "admittance matrix as ANDES builds it."
             ),
         },
         422: {
             "model": ProblemDetails,
             "description": (
-                "The kind is not one of ptdf, lodf, ybus, incidence, or the "
-                f"matrix has more than {MAX_YBUS_ENTRIES} entries, the most one "
-                "answer carries."
+                "The engine has no matrix of this kind, or the matrix has more entries "
+                f"than one answer carries (Sienna: {MAX_YBUS_ENTRIES})."
             ),
         },
     },
@@ -72,24 +59,18 @@ async def get_network_matrix(
     session_id: str,
     request: Request,
     kind: str = "ptdf",
+    engine: EngineQuery = None,
 ) -> NetworkMatrixResponse:
-    """One network matrix of the loaded case of a Sienna session, built by
-    PowerNetworkMatrices: the PTDF, the LODF, the bus admittance matrix or the
-    incidence matrix, in per unit on the system base. The axes name each row
-    and column: arcs as ``from`` and ``to`` bus numbers with the keys of the
-    branches on the arc, buses with their keys. The dense kinds answer the
-    values inline, row by row; ``ybus`` answers its nonzero entries as sparse
-    triplets. A matrix with more entries than one answer carries is a 422
-    with the count.
+    """One network matrix of the loaded case, in per unit on the system base. Every engine
+    that makes them has the PTDF, the LODF, the bus admittance matrix and the incidence
+    matrix, and some have more: ``GET /engines`` lists the kinds of each. The axes name each
+    row and column: branches as ``from`` and ``to`` bus numbers with the keys of the branches
+    between the two, buses with their keys. The real kinds answer their values row by row,
+    the complex ones their nonzero entries as sparse triplets. A matrix with more entries
+    than one answer carries is a 422 with the count.
     """
-    mgr = _manager(request)
     try:
-        payload: Any = await mgr.invoke(session_id, "network_matrix", {"kind": kind})
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+        ran = await calculate(request, session_id, "network_matrix", {"kind": kind}, engine=engine)
     except WorkerError as exc:
         http_status = _CATEGORY_STATUS.get(exc.category)
         if http_status is not None:
@@ -97,4 +78,5 @@ async def get_network_matrix(
         raise map_worker_error(exc) from exc
     # Fields the kind does not carry (``values`` of a ybus, ``entries`` of a
     # dense kind, ``ref_buses`` of a ybus) are absent from the JSON, not null.
-    return NetworkMatrixResponse.model_validate(payload)
+    found = {name: value for name, value in ran.payload.items() if value is not None}
+    return NetworkMatrixResponse.model_validate({**found, "engine": ran.engine})

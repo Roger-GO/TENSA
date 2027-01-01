@@ -18,7 +18,7 @@
  */
 import { useMemo } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
-import { useCurrentTopology } from '@/api/queries';
+import { useCurrentTopology, useNotGiven } from '@/api/queries';
 import { useRunFollowedPflow, useViolationReport } from '@/lib/useViolationReport';
 import {
   summarizeViolations,
@@ -26,6 +26,7 @@ import {
   type ViolationKind,
   type ViolationReport,
 } from '@/lib/violations';
+import { NOT_GIVEN } from '@/lib/notGiven';
 import { busBaseKv, unitBasesOf, voltageDisplay } from '@/lib/units';
 import { useCaseStore } from '@/store/case';
 import { useSldStore } from '@/store/sld';
@@ -87,8 +88,14 @@ export function ViolationsGrid({ className }: ViolationsGridProps) {
   const unitMode = useUnitsStore((s) => s.mode);
   const bases = useMemo(() => unitBasesOf(topology), [topology]);
 
+  const notGiven = useNotGiven();
   const rows = useMemo<ViolationRow[]>(() => {
     if (report === null) return [];
+    const buses = new Map(topology?.buses.map((bus) => [String(bus.idx), bus]));
+    const limitNotGiven = (item: Violation) => {
+      const bus = buses.get(item.idx);
+      return bus !== undefined && notGiven(bus, item.side === 'low' ? 'vmin' : 'vmax');
+    };
     return report.items.map((item) => {
       // A voltage is judged in pu; only what is shown changes unit.
       const display =
@@ -100,13 +107,17 @@ export function ViolationsGrid({ className }: ViolationsGridProps) {
         type: TYPE_LABEL[item.kind],
         name: item.name,
         idx: item.idx,
-        finding: item.finding,
+        // A bus whose case sets no limit is held to a usual one, which is no limit of the case.
+        finding:
+          item.kind === 'bus-voltage' && limitNotGiven(item)
+            ? `${item.finding} (${NOT_GIVEN}: a usual limit)`
+            : item.finding,
         value: item.value * factor,
         limit: item.limit * factor,
         unit: display?.unit ?? item.unit,
       };
     });
-  }, [report, unitMode, bases]);
+  }, [report, unitMode, bases, topology, notGiven]);
 
   const byRowId = useMemo(() => {
     const map = new Map<string, Violation>();
@@ -165,7 +176,7 @@ function checkedText(report: ViolationReport): string {
   const n = report.unratedLines;
   // Say how to bring a line into the check, since a first-time user sees no
   // overload and cannot tell it is because nothing is rated.
-  return `${checked} ${n} line${n === 1 ? ' has' : 's have'} no rating (rate_a) and ${n === 1 ? 'is' : 'are'} not checked for overload. Set a line's rate_a in the Inspector to check it.`;
+  return `${checked} ${n} line${n === 1 ? ' has' : 's have'} no rating (rate_a) and ${n === 1 ? 'is' : 'are'} not checked for overload. Set a line's rate_a in the Properties tab to check it.`;
 }
 
 /** What the report is of once a time-domain run has gone on from its power flow. */
@@ -174,7 +185,7 @@ const AFTER_RUN_NOTE =
 
 /** What to do when a time-domain run was made with no power flow to report on. */
 const NO_PFLOW_AFTER_RUN =
-  'A time-domain run is not checked against the limits. Reset the run and run a power flow to check the bus voltages, line loading and generator reactive limits.';
+  'A time-domain run is not checked against the limits. Run a power flow to check the bus voltages, line loading and generator reactive limits.';
 
 /** The headline and what was checked, as one sentence pair. */
 function summaryLine(report: ViolationReport, afterRun: boolean): string {

@@ -42,6 +42,7 @@ const SETTINGS: PflowSettings = {
 
 function result(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('run-1'),
     converged: true,
     iterations: 3,
@@ -95,6 +96,13 @@ describe('<PflowSummary />', () => {
     expect(screen.getByRole('columnheader', { name: 'Q (MVAr)' })).toBeInTheDocument();
   });
 
+  it('lists the slack under the generation it is a part of', () => {
+    usePflowStore.setState({ lastRun: result() });
+    render(<PflowSummary />);
+    const names = screen.getAllByRole('rowheader').map((row) => row.textContent);
+    expect(names.indexOf('of which slack')).toBe(names.indexOf('Generation') + 1);
+  });
+
   it('says how the run went and what it ran with', () => {
     usePflowStore.setState({
       lastRun: result({
@@ -106,7 +114,7 @@ describe('<PflowSummary />', () => {
     const status = screen.getByTestId('pflow-summary-status');
     expect(status).toHaveTextContent('Converged in 5 iterations, final mismatch 6.96e-12.');
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      'Ran with tolerance 1e-6, up to 25 iterations, flat start, Q limits enforced.',
+      'Solved with tolerance 1e-6, up to 25 iterations, flat start, Q limits enforced.',
     );
   });
 
@@ -122,7 +130,7 @@ describe('<PflowSummary />', () => {
     expect(status).toHaveTextContent('Converged by Newton-Krylov, final mismatch 6.96e-12.');
     expect(status).not.toHaveTextContent(/0 iterations|tolerance/);
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      "Ran with Newton-Krylov (SciPy's own stopping rule).",
+      "Solved with Newton-Krylov (SciPy's own stopping rule).",
     );
   });
 
@@ -174,7 +182,7 @@ describe('<PflowSummary />', () => {
       'Converged by direct solve,',
     );
     expect(screen.getByTestId('pflow-summary-settings')).toHaveTextContent(
-      'Ran with DC power flow (direct solve).',
+      'Solved with DC power flow (direct solve).',
     );
     expect(screen.getByTestId('pflow-summary')).toHaveTextContent(
       /Reactive power is not computed by a DC power flow\./,
@@ -247,15 +255,15 @@ describe('<PflowSummary />', () => {
       keep('run-1');
       keep('run-2');
       usePflowStore.setState({ lastRun: result() });
-      useLayoutStore.setState({ bottomDrawerCollapsed: true, activeAnalysisSubTab: 'pf' });
+      useLayoutStore.setState({ resultsCollapsed: true, activeResultsTab: 'plot' });
       render(<PflowSummary />);
 
       await user.click(screen.getByTestId('pflow-summary-compare'));
 
       const layout = useLayoutStore.getState();
-      expect(layout.activeBottomDrawerTab).toBe('analysis');
-      expect(layout.activeAnalysisSubTab).toBe('compare');
-      expect(layout.bottomDrawerCollapsed).toBe(false);
+      expect(layout.activeResultsTab).toBe('pf');
+      expect(layout.pflowCompareOpen).toBe(true);
+      expect(layout.resultsCollapsed).toBe(false);
     });
   });
 

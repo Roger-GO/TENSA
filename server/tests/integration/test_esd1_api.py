@@ -168,9 +168,19 @@ async def test_the_schema_offers_esd1_with_its_two_links_as_pickers(
 ) -> None:
     schema = (await client.get("/api/topology/schema")).json()["models"]
     esd1 = {p["name"]: p for p in schema["ESD1"]}
-    assert esd1["bus"] == {"name": "bus", "kind": "bus_idx", "required": True, "unit": None}
-    assert esd1["gen"] == {"name": "gen", "kind": "gen_idx", "required": True, "unit": None}
-    assert esd1["Sn"] == {"name": "Sn", "kind": "number", "required": True, "unit": "MVA"}
+    given = {"unit": None, "label": None, "group": None, "default": None, "more": False}
+    assert esd1["bus"] == {
+        "name": "bus", "kind": "bus_idx", "required": True, **given,
+        "info": "interface bus id", "refers_to": "ACNode",
+    }
+    assert esd1["gen"] == {
+        "name": "gen", "kind": "gen_idx", "required": True, **given,
+        "info": "static generator index", "refers_to": "StaticGen",
+    }
+    assert esd1["Sn"] == {
+        "name": "Sn", "kind": "number", "required": True, **given,
+        "unit": "MVA", "info": "Rated apparent power. Per-unit values on the element's own base are on this power.", "default": 100.0, "refers_to": None,
+    }
     assert esd1["En"]["unit"] == "MWh" and esd1["En"]["required"] is True
     assert esd1["SOCinit"]["required"] is False
 
@@ -252,10 +262,10 @@ def test_a_battery_added_without_a_rating_gets_the_base_the_case_sets(tmp_path: 
 
     w = Wrapper()
     assert w.load_case(case).base_mva == 250.0
-    ss = w._require_loaded()  # noqa: SLF001
+    w.add_element("PV", {"idx": "PV_B", "name": "PV_B", "bus": 5, "Vn": 69.0, "p0": 0.1})
     battery = w.add_element(
         "ESD1",
-        {"idx": "ESD1_1", "name": "ESD1_1", "bus": ss.PV.bus.v[0], "gen": ss.PV.idx.v[0],
+        {"idx": "ESD1_1", "name": "ESD1_1", "bus": 5, "gen": "PV_B",
          "pqflag": 1, "pmx": 0.2, "En": 50.0},
     )
     assert battery.params["Sn"] == 250.0
@@ -352,17 +362,13 @@ async def _initialization_failed(ac: httpx.AsyncClient, sid: str) -> bool:
     return any(m["level"] == "error" and "Initialization FAILED" in m["text"] for m in messages)
 
 
-async def test_a_battery_on_a_generator_a_machine_takes_over_does_not_initialize(
+async def test_a_battery_on_a_generator_a_machine_takes_over_is_refused(
     client: httpx.AsyncClient,
 ) -> None:
-    """What the web form warns about under ``gen``, measured.
-
-    The add is accepted: a case may share a static generator between devices
-    whose ``gammap`` and ``gammaq`` add up to 1, as ``ieee14_esd1.xlsx`` does.
-    Left at their defaults the machine and the battery each start at the
-    generator's whole output, which is not the operating point the power flow
-    solved, and the run says so. A battery on a generator of its own starts
-    clean.
+    """A case may share a static generator between devices whose ``gammap`` and ``gammaq`` add
+    up to 1, as ``ieee14_esd1.xlsx`` does. Left at their defaults the machine and the battery
+    would each start at the generator's whole output, which is not the operating point of the
+    power flow. A battery on a generator of its own starts clean.
     """
     sid = await _session(client, KUNDUR)
     topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
@@ -371,9 +377,10 @@ async def test_a_battery_on_a_generator_a_machine_takes_over_does_not_initialize
         "idx": "ESD1_1", "name": "ESD1_1", "bus": str(machine["params"]["bus"]),
         "gen": str(machine["params"]["gen"]), "pqflag": 1, "pmx": 1.0, "En": 10.0,
     }
-    added = await _add(client, sid, "ESD1", shared)
-    assert added.status_code == 201, added.text
-    assert await _initialization_failed(client, sid)
+    refused = await _add(client, sid, "ESD1", shared)
+    assert refused.status_code == 422, refused.text
+    assert "would take over the same active and reactive power" in refused.json()["detail"]
+    assert not await _initialization_failed(client, sid)
     await client.delete(f"/api/sessions/{sid}")
 
     own, added = await _kundur_with_battery(client)
@@ -400,12 +407,12 @@ async def test_the_power_set_points_are_offered_as_alter_sources(client: httpx.A
         ({"En": 0}, "En must be above zero"),
         ({"EtaD": 0}, "EtaD must be above 0 and at most 1"),
         ({"Tf": 0}, "Tf must be above zero"),
-        ({"pqflag": 2}, "pqflag must be 0"),
+        ({"pqflag": 2}, "pqflag is 1 for on or 0 for off, not 2"),
         ({"SOCinit": 1.5}, "SOCinit must lie between SOCmin and SOCmax"),
         ({"fn": 50}, "outside ft1 to ft2"),
-        ({"gen": "NOPE"}, "names no static generator"),
+        ({"gen": "NOPE"}, "ESD1.gen: the case has no generator 'NOPE'"),
         ({"gen": "1"}, "must be on the same bus"),
-        ({"bus": "99"}, "names no bus"),
+        ({"bus": "99"}, "ESD1.bus: the case has no bus '99'"),
     ],
 )
 async def test_an_add_a_run_could_not_use_is_refused_and_leaves_nothing(
@@ -460,7 +467,7 @@ async def test_an_edit_a_run_could_not_use_is_refused_and_writes_nothing(
     topology = (await client.get(f"/api/sessions/{sid}/topology")).json()
     (battery,) = [c for c in topology["controllers"] if c["kind"] == "ESD1"]
     assert battery["params"]["En"] == 10.0
-    assert battery["params"]["SOCinit"] == 0.5
+    assert "SOCinit" not in battery["params"]
     assert battery["params"]["gen"] == "PV_B"
 
     accepted = await client.put(
@@ -490,7 +497,7 @@ async def test_deleting_the_bus_names_the_battery_on_it(client: httpx.AsyncClien
 # ---- a battery the case file holds, changed after setup --------------------------------
 
 
-async def test_a_case_files_battery_is_listed_and_can_be_changed_through_the_clone(
+async def test_a_case_files_battery_is_listed_and_can_be_changed_after_a_run(
     client: httpx.AsyncClient,
 ) -> None:
     """ANDES's bundled case has ten batteries of 1 MVA on a 100 MVA base."""
@@ -504,11 +511,12 @@ async def test_a_case_files_battery_is_listed_and_can_be_changed_through_the_clo
     messages = (await client.get(f"/api/sessions/{sid}/messages")).json()["messages"]
     assert [m for m in messages if m["logger"] == "tensa.notice"] == []
 
+    assert (await client.post(f"/api/sessions/{sid}/pflow", json={})).status_code == 200
     edited = await client.put(
-        f"/api/sessions/{sid}/case/clone/params/ESD1/{idx}/SOCinit", json={"value": 0.8}
+        f"/api/sessions/{sid}/elements/ESD1/{idx}", json={"params": {"SOCinit": 0.8}}
     )
     assert edited.status_code == 200, edited.text
-    assert edited.json()["new_value"] == pytest.approx(0.8)
+    assert edited.json()["params"]["SOCinit"] == pytest.approx(0.8)
 
     # The same checks as an add: the file would take either value.
     for param, value, says in [
@@ -516,7 +524,7 @@ async def test_a_case_files_battery_is_listed_and_can_be_changed_through_the_clo
         ("Tf", 0, "Tf must be above zero"),
     ]:
         refused = await client.put(
-            f"/api/sessions/{sid}/case/clone/params/ESD1/{idx}/{param}", json={"value": value}
+            f"/api/sessions/{sid}/elements/ESD1/{idx}", json={"params": {param: value}}
         )
         assert refused.status_code == 422, refused.text
         assert says in refused.json()["detail"]

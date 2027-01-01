@@ -1,6 +1,6 @@
 """Where the Sienna engine's Julia runtime is found, and why it cannot start.
 
-The server process asks this module whether a Sienna session could start before it
+The server process asks this module whether Sienna could start before it
 spawns a worker. It reads the environment at call time and imports nothing of
 Julia, juliacall or ANDES, so the check costs nothing on a server that never runs
 Sienna. No message it returns holds a full path: a server path must not reach a
@@ -65,6 +65,18 @@ def ops_module_path() -> Path:
     return Path(__file__).resolve().parent / "julia" / "TensaSiennaOps.jl"
 
 
+def case_module_path() -> Path:
+    """The Julia module that builds a System from a case document, included only when a
+    session loads one."""
+    return Path(__file__).resolve().parent / "julia" / "TensaSiennaCase.jl"
+
+
+def powermodels_module_path() -> Path:
+    """The Julia module of the pandapower engine's optimisation studies, which run in
+    the same Julia project."""
+    return Path(__file__).resolve().parents[1] / "pandapower" / "julia" / "TensaPowerModels.jl"
+
+
 def _juliacall_found() -> bool:
     """Whether ``juliacall`` can be imported, found without importing it.
 
@@ -79,7 +91,7 @@ def _juliacall_found() -> bool:
 
 
 def sienna_unavailable_reason() -> str | None:
-    """The first reason a Sienna session cannot start, or ``None`` when it can.
+    """The first reason Sienna cannot start, or ``None`` when it can.
 
     In order: no ``juliacall``; no Julia; no Manifest in the project folder; no
     stamp of this TENSA's Manifest there (skipped when ``TENSA_SIENNA_SKIP_STAMP``

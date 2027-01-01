@@ -27,6 +27,15 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* React Flow gives a node of the diagram the size it is taken to have
+ * (`initialWidth`, `initialHeight`) until it has been measured, and so would
+ * measure that size first. A node is as large as what is in it from the
+ * start, so the first size the diagram is routed with is the real one. */
+.react-flow__node {
+  width: auto !important;
+  height: auto !important;
+}
+
 :focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;

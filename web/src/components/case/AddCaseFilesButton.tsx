@@ -47,7 +47,7 @@ export function AddCaseFilesButton({ className }: AddCaseFilesButtonProps) {
         data-testid="add-case-files"
         disabled={isUploading}
         onClick={() => inputRef.current?.click()}
-        title="Add .raw, .dyr, .m, .xlsx or .json files to the workspace. You can also drop them anywhere in this window."
+        title="Add .xlsx, .raw, .dyr, .m, .json or .veragrid files to the workspace. You can also drop them anywhere in this window."
         className={cn(
           'border-border text-primary rounded-[var(--radius-sm)] border px-2 py-0.5',
           'text-[11px] font-medium',

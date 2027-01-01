@@ -115,7 +115,7 @@ describe('<RightInspector /> with a draft picked', () => {
   it('shows the form of the draft in the place of everything else', () => {
     render(withQueryClient(<RightInspector />));
     expect(screen.getByTestId('draft-inspector')).toBeInTheDocument();
-    expect(screen.getByTestId('draft-inspector-header')).toHaveTextContent('PQ load');
+    expect(screen.getByTestId('draft-inspector-header')).toHaveTextContent('Load');
     expect(screen.queryByTestId('right-inspector')).toBeNull();
   });
 
@@ -169,25 +169,24 @@ describe('<RightInspector />', () => {
     render(withQueryClient(<RightInspector />));
     const button = screen.getByTestId('delete-element-button');
     // The request names the ANDES model of the entry, the text the kind shown.
-    expect(button).toHaveAttribute('aria-label', 'Delete generator G1');
+    expect(button).toHaveAttribute('aria-label', 'Delete generator G1 (PV)');
     expect(button).not.toHaveAttribute('aria-disabled');
     await user.click(button);
-    expect(screen.getByTestId('delete-element-dialog')).toHaveTextContent('Delete generator G1?');
+    expect(screen.getByTestId('delete-element-dialog')).toHaveTextContent(
+      'Delete generator G1 (PV)?',
+    );
   });
 
-  it('keeps the delete button in place after a run, greyed out, saying the run has to be reset', async () => {
+  it('deletes after a run as before it', async () => {
     const user = userEvent.setup();
     seedLoadedCase();
     mockTopology = { ...TOPOLOGY, state: 'committed' };
     useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '5' } });
     render(withQueryClient(<RightInspector />));
     const button = screen.getByTestId('delete-element-button');
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button.getAttribute('title')).toBe(
-      'A run has fixed the system. Reset run, in the note below, lets you delete this element.',
-    );
+    expect(button).not.toHaveAttribute('aria-disabled');
     await user.click(button);
-    expect(screen.queryByTestId('delete-element-dialog')).toBeNull();
+    expect(screen.getByTestId('delete-element-dialog')).toBeInTheDocument();
   });
 
   it('holds the delete while a power flow is running', () => {
@@ -197,7 +196,7 @@ describe('<RightInspector />', () => {
     render(withQueryClient(<RightInspector />));
     const button = screen.getByTestId('delete-element-button');
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button.getAttribute('title')).toMatch(/power flow is running/);
+    expect(button.getAttribute('title')).toBe('Wait for the power flow to finish.');
   });
 
   it('says what was deleted although the delete takes the button away with the selection', async () => {
@@ -230,7 +229,10 @@ describe('<RightInspector />', () => {
         description: 'Undo (Ctrl+Z or Edit > Undo) brings it back.',
       }),
     );
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe('/api/sessions/sess-1/elements/PV/G1');
+    const deletes = fetchSpy.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'DELETE',
+    );
+    expect(deletes.map(([url]) => String(url))).toEqual(['/api/sessions/sess-1/elements/PV/G1']);
     fetchSpy.mockRestore();
     success.mockRestore();
     useSessionStore.setState({ sessionId: null });

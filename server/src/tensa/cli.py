@@ -1210,7 +1210,7 @@ def warm_cache(
             "engine's Julia environment: it copies the Project.toml and Manifest.toml "
             "the package ships into the project folder and has Julia download, "
             "install and precompile the Sienna packages, which takes several minutes "
-            "the first time."
+            "the first time, and then compiles the engine's own Julia modules."
         ),
     ),
     quick: bool = typer.Option(
@@ -1254,6 +1254,15 @@ def warm_cache(
             "is not the one the shipped Manifest was resolved for. Sienna only."
         ),
     ),
+    no_compile: bool = typer.Option(
+        False,
+        "--no-compile",
+        help=(
+            "Do not compile the engine's own Julia modules, which takes 10 to 20 minutes. "
+            "Sienna runs without, and the first run of each kind of analysis in a session "
+            "then takes minutes. Sienna only."
+        ),
+    ),
 ) -> None:
     r"""Prepare an engine for its first run: ANDES's code cache, or Sienna's Julia environment.
 
@@ -1280,15 +1289,21 @@ def warm_cache(
     package versions the engine was verified with) are copied into the project
     folder, Julia downloads, installs and precompiles the packages from Julia's
     registry, which takes several minutes the first time, and the engine's
-    Julia module is loaded there once as a check. It needs the ``sienna`` extra
-    and a Julia of the version the Manifest was resolved for:
+    Julia module is loaded there once as a check. Then the engine's own Julia
+    modules are compiled on small made-up systems, so that the first run of an
+    analysis in a session takes seconds and not minutes. That takes 10 to 20
+    minutes and about half a gigabyte in Julia's folder, and nothing is
+    downloaded for it. The command needs the ``sienna`` extra and a Julia of
+    the version the Manifest was resolved for:
 
         pip install "tensa\[sienna]"
         tensa warm-cache --engine sienna
 
-    Run it again after an upgrade of TENSA that ships another Manifest; until
-    then a Sienna session says so. ``tensa serve`` never starts it on its own,
-    since it downloads.
+    Run it again after an upgrade of TENSA. One that ships another Manifest
+    needs it before Sienna runs again, and a run says so; after any other, the
+    modules may have changed, and Sienna runs but is slow at first until they
+    are compiled again. What still fits is kept. ``tensa serve`` never starts
+    this on its own, since it downloads.
     """
     if engine is _Engine.sienna:
         for name, given in (("--quick", quick), ("--incremental", incremental)):
@@ -1304,6 +1319,7 @@ def warm_cache(
                 julia=julia,
                 project=project,
                 allow_julia_mismatch=allow_julia_mismatch,
+                compile_image=not no_compile,
                 echo=typer.echo,
             )
         except SetupError as exc:
@@ -1314,6 +1330,7 @@ def warm_cache(
         ("--julia", julia is not None),
         ("--project", project is not None),
         ("--allow-julia-mismatch", allow_julia_mismatch),
+        ("--no-compile", no_compile),
     ):
         if given:
             raise typer.BadParameter(

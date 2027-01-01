@@ -14,6 +14,7 @@ import type { PflowResult } from '@/api/types';
 
 function pflow(converged: boolean): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged,
     iterations: 3,
@@ -100,13 +101,14 @@ describe('SldVoltageLegend', () => {
     expect(within(near).getByRole('img', { name: 'Voltage near its lower limit' })).toBeVisible();
   });
 
-  it('says which limits are meant and what the default is', () => {
+  it('says which limits are meant, and that there are usual ones', () => {
     usePflowStore.setState({ lastRun: pflow(true) });
     render(<SldVoltageLegend />);
     const legend = screen.getByTestId('sld-voltage-legend');
     expect(legend).toHaveTextContent('Up: above vmax. Down: below vmin.');
-    expect(legend).toHaveTextContent('Each bus uses its own limits');
-    expect(legend).toHaveTextContent('0.95 and 1.05 pu if it has none');
+    expect(legend).toHaveTextContent(
+      'Each bus uses its own limits, or the usual ones where the case gives none',
+    );
   });
 
   it('points to where a bus limits are seen and changed', () => {

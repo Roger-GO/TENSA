@@ -54,29 +54,29 @@ file in its place once you have confirmed it, since that overwrites your copy.
 
 ## The cases
 
-| Case | Size | Analyses | First run | Source |
+| Case | Size | Data | First run | Source |
 | --- | --- | --- | --- | --- |
-| [IEEE 14-bus, with machines and controls](#ieee14) | 14 buses, 5 generators | Power flow, Time domain, Eigenvalues | yes | Your ANDES install |
-| [Kundur two-area system, modified by ANDES](#kundur) | 10 buses, 4 generators | Power flow, Time domain, Eigenvalues | yes | Your ANDES install |
-| [WSCC 9-bus, with classical machines](#wscc9) | 9 buses, 3 generators | Power flow, Time domain, Eigenvalues | yes | Bundled with TENSA |
-| [IEEE 39-bus New England system, with machines, controls and stabilisers](#ieee39) | 39 buses, 10 generators | Power flow, Time domain, Eigenvalues | yes | Your ANDES install |
-| [NPCC 140-bus, 48-machine system](#npcc) | 140 buses, 48 generators | Power flow, Time domain, Eigenvalues | yes | Your ANDES install |
-| [WECC 179-bus, 29-machine system](#wecc) | 179 buses, 29 generators | Power flow, Time domain, Eigenvalues | no | Your ANDES install |
-| [Kundur two-area system with a stabiliser on one generator](#kundur_pss) | 10 buses, 4 generators | Power flow, Time domain, Eigenvalues | no | Your ANDES install |
-| [IEEE 14-bus with a fault built in](#ieee14_fault) | 14 buses, 5 generators | Power flow, Time domain, Eigenvalues | no | Your ANDES install |
-| [PJM 5-bus system with classical machines and a line trip](#pjm5bus) | 5 buses, 4 generators | Power flow, Time domain, Eigenvalues | no | Your ANDES install |
-| [IEEE 14-bus with a solar plant](#ieee14_solar) | 14 buses, 5 generators | Power flow, Time domain, Eigenvalues | no | Your ANDES install |
-| [IEEE 14-bus with a type-3 wind turbine](#ieee14_wt3) | 14 buses, 5 generators | Power flow, Time domain, Eigenvalues | no | Your ANDES install |
-| [IEEE RTS-24 reliability test system, as PGLib-OPF holds it](#rts24) | 24 buses, 33 generators | Power flow | no | Bundled with TENSA |
-| [IEEE 30-bus test case, as PGLib-OPF holds it](#ieee30) | 30 buses, 6 generators | Power flow | no | Bundled with TENSA |
-| [IEEE 57-bus test case, as PGLib-OPF holds it](#ieee57) | 57 buses, 7 generators | Power flow | no | Bundled with TENSA |
-| [RTS-GMLC reliability test system, 73 buses](#rts_gmlc) | 73 buses, 160 generators | Power flow | no | Bundled with TENSA |
-| [PEGASE 89-bus test case (part of the European transmission system)](#pegase89) | 89 buses, 12 generators | Power flow | no | Bundled with TENSA |
-| [IEEE 118-bus test case](#ieee118) | 118 buses, 54 generators | Power flow | no | Your ANDES install |
-| [ACTIVSg200 synthetic 200-bus test case (Illinois)](#activsg200) | 200 buses, 49 generators | Power flow | no | Bundled with TENSA |
-| [IEEE 300-bus test case](#ieee300) | 300 buses, 69 generators | Power flow | no | Your ANDES install |
-| [PEGASE 1354-bus test case (part of the European transmission system)](#pegase1354) | 1354 buses, 260 generators | Power flow | no | Bundled with TENSA |
-| [ACTIVSg2000 synthetic 2000-bus test case (Texas)](#activsg2000) | 2000 buses, 544 generators | Power flow | no | Bundled with TENSA |
+| [IEEE 14-bus, with machines and controls](#ieee14) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [Kundur two-area system, modified by ANDES](#kundur) | 10 buses, 4 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [WSCC 9-bus, with classical machines](#wscc9) | 9 buses, 3 generators | network, dynamic models, machine impedances | yes | Bundled with TENSA |
+| [IEEE 39-bus New England system, with machines, controls and stabilisers](#ieee39) | 39 buses, 10 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [NPCC 140-bus, 48-machine system](#npcc) | 140 buses, 48 generators | network, dynamic models, generation limits, machine impedances, areas | yes | Your ANDES install |
+| [WECC 179-bus, 29-machine system](#wecc) | 179 buses, 29 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [Kundur two-area system with a stabiliser on one generator](#kundur_pss) | 10 buses, 4 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [IEEE 14-bus with a fault built in](#ieee14_fault) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [PJM 5-bus system with classical machines and a line trip](#pjm5bus) | 5 buses, 4 generators | network, dynamic models, machine impedances, areas | no | Your ANDES install |
+| [IEEE 14-bus with a solar plant](#ieee14_solar) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [IEEE 14-bus with a type-3 wind turbine](#ieee14_wt3) | 14 buses, 5 generators | network, dynamic models, generation limits, machine impedances, areas | no | Your ANDES install |
+| [IEEE RTS-24 reliability test system, as PGLib-OPF holds it](#rts24) | 24 buses, 33 generators | network, generation costs, generation limits, branch ratings, areas | no | Bundled with TENSA |
+| [IEEE 30-bus test case, as PGLib-OPF holds it](#ieee30) | 30 buses, 6 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [IEEE 57-bus test case, as PGLib-OPF holds it](#ieee57) | 57 buses, 7 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [RTS-GMLC reliability test system, 73 buses](#rts_gmlc) | 73 buses, 160 generators | network, generation limits, branch ratings, areas | no | Bundled with TENSA |
+| [PEGASE 89-bus test case (part of the European transmission system)](#pegase89) | 89 buses, 12 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [IEEE 118-bus test case](#ieee118) | 118 buses, 54 generators | network, generation costs, generation limits | no | Your ANDES install |
+| [ACTIVSg200 synthetic 200-bus test case (Illinois)](#activsg200) | 200 buses, 49 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [IEEE 300-bus test case](#ieee300) | 300 buses, 69 generators | network, generation costs, generation limits | no | Your ANDES install |
+| [PEGASE 1354-bus test case (part of the European transmission system)](#pegase1354) | 1354 buses, 260 generators | network, generation costs, generation limits, branch ratings | no | Bundled with TENSA |
+| [ACTIVSg2000 synthetic 2000-bus test case (Texas)](#activsg2000) | 2000 buses, 544 generators | network, generation costs, generation limits, branch ratings, areas | no | Bundled with TENSA |
 | [ACTIVSg200 with dynamic data (Texas A&M), 200 buses](#activsg200_dyn) | 200 buses, 49 generators | - | no | Link |
 | [ACTIVSg2000 with dynamic data (Texas A&M), 2000 buses](#activsg2000_dyn) | 2000 buses, 544 generators | Power flow | no | Link |
 | [Reduced 240-bus WECC with renewables (NLR), 243 buses](#wecc240) | 243 buses, 146 generators | Power flow | no | Link |
@@ -96,7 +96,8 @@ The IEEE 14-bus system with a round-rotor machine, an exciter and a governor on 
 - **Id:** `ieee14`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `ieee14_full.xlsx`
 
@@ -178,7 +179,8 @@ Four generators in two areas joined by a weak tie, the standard case for inter-a
 - **Id:** `kundur`
 - **Kind:** Dynamic
 - **Size:** 10 buses, 4 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `kundur_full.xlsx`
 
@@ -280,7 +282,8 @@ The 3-machine, 9-bus system of Anderson and Fouad with its three machines on the
 - **Id:** `wscc9`
 - **Kind:** Dynamic
 - **Size:** 9 buses, 3 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, machine impedances
+- **Ready for:** 28 of the 48 analyses
 - **First run:** yes
 - **File:** `wscc9.xlsx`
 
@@ -375,7 +378,8 @@ The 39-bus, 10-machine New England system with a round-rotor machine, an exciter
 - **Id:** `ieee39`
 - **Kind:** Dynamic
 - **Size:** 39 buses, 10 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `ieee39_full.xlsx`
 
@@ -452,13 +456,13 @@ BibTeX:
 - The machine, exciter, governor and stabiliser data come with ANDES, which gives no source for them in its cases, so this entry cannot say where their parameters come from. They are not those of any publication it cites. Every machine has an IEEEX1 exciter, a TGOV1N governor and an IEEEST stabiliser, so its modes are well damped (the least damped oscillatory mode has a damping ratio of 0.15) and are not those of the plain New England system.
 - The file holds one event that is switched off: Toggler_1 would trip the generator at bus 30 (GENROU_1) at 12 s, after the default end time. The disturbance used for the verification is added through the API: a three-phase fault at bus 16 from 1.0 s to 1.1 s.
 - The bus voltages and angles stored in the file are not a power flow solution (the voltage at bus 7 is stored as 0.863 pu, the solution has 1.060), so no stored solution is compared; the power flow starts from them and converges in 4 iterations.
-- ANDES 2.0.0's eigenvalue analysis returns six real eigenvalues between +1.004 and +1.033 per second for this case, which the Eigenvalues panel shows as unstable modes. They are most likely not modes of the model: the ring-down run of the verification, which starts from the same state, does not grow (its last swing is smaller than its first), where a mode of +1 per second excited by the load step would grow it by a factor of hundreds of millions over its 20 s. They appear with the states that have no time constant (50 of the 220 here), which ANDES folds into the algebraic equations before it forms the state matrix. The electromechanical modes are not affected: the ring-down has the frequencies and damping ratios of the eigenvalues.
+- ANDES 2.0.0's own eigenvalue analysis returns six real eigenvalues between +1.004 and +1.033 per second for this case, which are not modes of it. Its stabilisers have their filters switched off with zeros, and ANDES's reduction of the state matrix gives such a filter a mode of its own (server/ANDES_VERSIONS.md, contract 19). TENSA reduces the constraint exactly: its 150 modes are those SciPy finds from the Jacobians with no reduction, to 1e-11 per second, and none of them grows.
 
-**Verification.** Compared with independent references: the power flow (bus voltages, angles, losses and the slack's power) agrees with pandapower's solution of the same network to 1.7e-7 pu and 1.4e-5 degrees. Checks of TENSA against its own linearisation: the undisturbed 10 s run stays at its solution (largest change 1.5e-9), the ring-down of a 2% load step has the frequencies and damping ratios of the eigenvalues, within 0.005 Hz and 0.007 (modes at 0.639, 0.962 and 1.114 Hz, damping ratios 0.188, 0.183 and 0.206), and the run does not grow. The fault at bus 16 is stable: the rotor angles swing out to 101 degrees apart and come back to within 0.6 degrees of where they began. Not verified: the fault run and the mode values are TENSA's own earlier output, kept as regression baselines to catch a change. No published result exists for this data (it is not the system of the publications, see the caveats), and the file's stored state is not a power flow solution, so there is no stored solution to compare with.
+**Verification.** Compared with independent references: the power flow (bus voltages, angles, losses and the slack's power) agrees with pandapower's solution of the same network to 1.7e-7 pu and 1.4e-5 degrees. Checks of TENSA against its own linearisation: the undisturbed 10 s run stays at its solution (largest change 1.5e-9), the ring-down of a 2% load step has the frequencies and damping ratios of the eigenvalues, within 0.006 Hz and 0.005 (modes at 0.641, 0.965 and 1.115 Hz, damping ratios 0.185, 0.178 and 0.204), and the run does not grow. The fault at bus 16 is stable: the rotor angles swing out to 101 degrees apart and come back to within 0.6 degrees of where they began. Not verified: the fault run and the mode values are TENSA's own earlier output, kept as regression baselines to catch a change. No published result exists for this data (it is not the system of the publications, see the caveats), and the file's stored state is not a power flow solution, so there is no stored solution to compare with.
 
 | Check | Compared with | Reference | Tolerance | Result | Passed |
 | --- | --- | --- | --- | --- | --- |
-| Ring-down of a small disturbance has the frequency and damping of eigenvalues | the ring-down of a time-domain run | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_9, run to 20 s | 0.05 Hz and 0.05 in damping ratio | 0.641 Hz, damping 0.185 is eigenvalue 0.639 Hz, 0.188 (0.002 Hz and 0.004 apart); 0.962 Hz, damping 0.177 is eigenvalue 0.962 Hz, 0.183 (0.000 Hz and 0.006 apart); 1.109 Hz, damping 0.199 is eigenvalue 1.114 Hz, 0.206 (0.005 Hz and 0.007 apart) | yes |
+| Ring-down of a small disturbance has the frequency and damping of eigenvalues | the ring-down of a time-domain run | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_9, run to 20 s | 0.05 Hz and 0.05 in damping ratio | 0.641 Hz, damping 0.185 is eigenvalue 0.641 Hz, 0.185 (0.001 Hz and 0.001 apart); 0.962 Hz, damping 0.177 is eigenvalue 0.965 Hz, 0.178 (0.003 Hz and 0.001 apart); 1.109 Hz, damping 0.199 is eigenvalue 1.115 Hz, 0.204 (0.006 Hz and 0.005 apart) | yes |
 | Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for ieee39_full.xlsx; written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 1.73e-07 pu (bus 4) over 39 buses | yes |
 | Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for ieee39_full.xlsx; written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 1.4e-05 deg (bus 18) over 39 buses | yes |
 | Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for ieee39_full.xlsx; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 37.1015, expected 37.1009, difference 0.000568 MW | yes |
@@ -466,10 +470,10 @@ BibTeX:
 | Largest rotor angle spread in the disturbance run (fault at bus 16) | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.05 deg | measured 100.907, expected 100.907, difference 3.4e-06 deg | yes |
 | Lowest bus voltage in the disturbance run (fault at bus 16) | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.0001 pu | measured 0.00777993, expected 0.00777993, difference 1.47e-11 pu | yes |
 | Lowest machine frequency in the disturbance run (fault at bus 16) | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 59.8481, expected 59.8481, difference 1.24e-07 Hz | yes |
-| Least damped mode between 0.4 and 0.8 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.638821, expected 0.638821, difference 2.54e-09 Hz | yes |
-| Least damped mode between 0.4 and 0.8 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.188313, expected 0.188313, difference 3.42e-09 | yes |
-| Least damped mode between 0.8 and 1.2 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.962418, expected 0.962418, difference 4.45e-09 Hz | yes |
-| Least damped mode between 0.8 and 1.2 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.182904, expected 0.182904, difference 2.02e-09 | yes |
+| Least damped mode between 0.4 and 0.8 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.641414, expected 0.641414, difference 1.46e-09 Hz | yes |
+| Least damped mode between 0.4 and 0.8 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.185242, expected 0.185242, difference 2.33e-10 | yes |
+| Least damped mode between 0.8 and 1.2 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.964928, expected 0.964928, difference 3.84e-09 Hz | yes |
+| Least damped mode between 0.8 and 1.2 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.178259, expected 0.178259, difference 1.81e-09 | yes |
 
 ### NPCC 140-bus, 48-machine system { #npcc }
 
@@ -478,7 +482,8 @@ A 140-bus, 48-machine model of the northeast of the Eastern Interconnection, wit
 - **Id:** `npcc`
 - **Kind:** Dynamic
 - **Size:** 140 buses, 48 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** yes
 - **File:** `npcc.xlsx`
 
@@ -555,14 +560,14 @@ BibTeX:
 - Of the 48 machines, 27 are round-rotor (GENROU, all with a TGOV1 governor and 24 of them with an IEEEX1 exciter) and 21 classical (GENCLS, none with an exciter and 2 with a TGOV1 governor). The least damped modes lie between 2 and 5 Hz (damping ratios 0.017 at 2.47 Hz and 0.009 at 4.48 Hz).
 - Two events are built into the file: Line_2 (bus 1 to bus 4) trips at 1.0 s and reconnects at 1.1 s. The disturbance of the verification is these two events.
 - In the time domain loads are constant impedances, as ANDES has them by default.
-- ANDES 2.0.0's eigenvalue analysis returns one real eigenvalue with a positive real part for this case (+0.011 per second), which the Eigenvalues panel shows as an unstable mode. The checks here can neither confirm it nor exclude it: a growth of 0.011 per second would be a factor of 1.25 over the 20 s ring-down. The states that take part in it are governor and exciter states, and they do not move in a run of 600 s that was made by hand (not part of the verification), so it is most likely a numerical effect of how ANDES folds the states that have no time constant (48 here) into the algebraic equations. The electromechanical modes are not affected: the ring-down has the frequencies and damping ratios of the eigenvalues.
+- The eigenvalue analysis returns one real eigenvalue with a positive real part for this case (+0.0112 per second), so the case is unstable by a very slow mode of the exciters IEEEX1 3 and IEEEX1 4. It is a mode of the model and not of the way it is solved: SciPy finds the same value from the Jacobians with no reduction of the states. It is too slow to see in the runs here, since a growth of 0.0112 per second is a factor of 1.25 over the 20 s ring-down.
 - ANDES's own documentation compares this case with DSATools TSAT and finds identical results for a line trip, but the comparison is a set of plots whose data are not published, so it could not be used as a reference here.
 
 **Verification.** Compared with independent references: the power flow agrees with pandapower's solution of the same network to 1.7e-7 pu and 2.5e-5 degrees, and with the solved state stored in the case file (taken from the PSS/E RAW file it was converted from, which TENSA did not compute) to 7.3e-6 pu, 0.0008 degrees and 0.019 MW at the slack, which is the precision of the stored state. Checks of TENSA against its own linearisation: the undisturbed 10 s run stays at its solution (largest change 3.4e-8), the ring-down of a 2% load step has the frequencies and damping ratios of the eigenvalues, within 0.012 Hz and 0.040 (the strongest oscillations are at 1.28 and 0.34 Hz; two of the three poles compared lie near one eigenvalue at 1.295 Hz, and a pole damped over 0.2 is left out because a run of 20 s cannot tell it from its neighbours), and the run does not grow. The line trip and reclose are stable and the rotor angles end where they began (a spread of 84.15 degrees before and after). Not verified: the trip run and the mode values are TENSA's own earlier output, kept as regression baselines to catch a change. No published numbers exist to compare with: ANDES's own comparison with TSAT is a set of plots.
 
 | Check | Compared with | Reference | Tolerance | Result | Passed |
 | --- | --- | --- | --- | --- | --- |
-| Ring-down of a small disturbance has the frequency and damping of eigenvalues | the ring-down of a time-domain run | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_40, run to 20 s; poles damped over 0.2 are not compared | 0.05 Hz and 0.05 in damping ratio | 1.284 Hz, damping 0.057 is eigenvalue 1.295 Hz, 0.050 (0.011 Hz and 0.007 apart); 1.283 Hz, damping 0.090 is eigenvalue 1.295 Hz, 0.050 (0.012 Hz and 0.040 apart); 0.335 Hz, damping 0.156 is eigenvalue 0.328 Hz, 0.144 (0.007 Hz and 0.012 apart) | yes |
+| Ring-down of a small disturbance has the frequency and damping of eigenvalues | the ring-down of a time-domain run | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_40, run to 20 s; poles damped over 0.2 are not compared | 0.05 Hz and 0.05 in damping ratio | 1.284 Hz, damping 0.057 is eigenvalue 1.295 Hz, 0.050 (0.011 Hz and 0.007 apart); 1.283 Hz, damping 0.090 is eigenvalue 1.295 Hz, 0.050 (0.012 Hz and 0.040 apart); 0.335 Hz, damping 0.156 is eigenvalue 0.328 Hz, 0.144 (0.007 Hz and 0.012 apart); 3 poles matched 2 distinct eigenvalues, so 2 of the modes are what was verified | yes |
 | Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for npcc.xlsx; written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 1.71e-07 pu (bus 31) over 140 buses | yes |
 | Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for npcc.xlsx; written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 2.54e-05 deg (bus 97) over 140 buses | yes |
 | Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for npcc.xlsx; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 358.038, expected 358.035, difference 0.00225 MW | yes |
@@ -585,7 +590,8 @@ A 179-bus, 29-machine model of the Western Interconnection with a governor, an e
 - **Id:** `wecc`
 - **Kind:** Dynamic
 - **Size:** 179 buses, 29 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 27 of the 48 analyses
 - **First run:** no
 - **File:** `wecc_full.xlsx`
 
@@ -659,14 +665,14 @@ BibTeX:
 - Every one of the 29 machines is a round-rotor machine (GENROU) with an IEEEG1 governor, an exciter (17 EXST1, 8 ESDC2A and 4 ESST3A) and a stabiliser (25 ST2CUT and 4 IEEEST). The system has 40 shunts and 263 branches. Its generator angles start 128 degrees apart, which is the loaded system's state and not a loss of synchronism: after the line trip they come back to the same spread.
 - No event is built in. The disturbance of the verification is added through the API: Line_2 (bus 4 to bus 16, between two generator buses) trips at 1.0 s and reconnects at 1.1 s, the second of the two scenarios of ANDES's own comparison with TSAT and PSS/E.
 - The undisturbed run records the first 1000 states and bus values of the case only, which is all the API records in a run (the case has 708 states, so every state is among them, and 292 of the 358 bus values).
-- ANDES 2.0.0's eigenvalue analysis returns one real eigenvalue of +1.005 per second for this case, which the Eigenvalues panel shows as an unstable mode. It is most likely not a mode of the model: the ring-down run, which starts from the same state, does not grow, where a mode of +1 per second excited by the load step would grow it by a factor of hundreds of millions over its 20 s. It appears with the states that have no time constant (135 here), which ANDES folds into the algebraic equations before it forms the state matrix, and its largest participation is in a stabiliser state. The electromechanical modes are not affected: the ring-down has the frequencies and damping ratios of the eigenvalues.
+- ANDES 2.0.0's own eigenvalue analysis returns a real eigenvalue of +1.005 per second for this case, which is not a mode of it: four of its stabilisers have a filter that is switched off with zeros, and ANDES's reduction of the state matrix gives such a filter a mode of its own (server/ANDES_VERSIONS.md, contract 19). TENSA reduces the constraint exactly, and none of the 565 modes grows.
 - ANDES's own documentation compares this case with DSATools TSAT and PSS/E and says the three differ slightly for a line trip, but the comparison is a set of plots whose data are not published, so it could not be used as a reference here.
 
-**Verification.** Compared with independent references: the power flow agrees with pandapower's solution of the same network to 1.8e-6 pu and 5e-4 degrees, and with the solved state stored in the case file (taken from the PSS/E RAW file it was converted from, which TENSA did not compute) to 5.7e-6 pu, 0.001 degrees and 0.004 MW at the slack, which is the precision of the stored state. Checks of TENSA against its own linearisation: the undisturbed 10 s run stays at its solution (largest change 2.7e-8), the ring-down of a 2% load step has the frequencies and damping ratios of the eigenvalues, within 0.008 Hz and 0.008 (0.967, 0.798 and 0.684 Hz, damping ratios 0.024, 0.021 and 0.040; a pole damped over 0.2 is left out because a run of 20 s cannot tell it from its neighbours), and the run does not grow. The line trip and reclose are stable and the rotor angles end where they began (a spread of 127.6 degrees before and after). Not verified: the trip run and the mode values are TENSA's own earlier output, kept as regression baselines to catch a change. No published numbers exist to compare with: ANDES's own comparison with TSAT and PSS/E is a set of plots.
+**Verification.** Compared with independent references: the power flow agrees with pandapower's solution of the same network to 1.8e-6 pu and 5e-4 degrees, and with the solved state stored in the case file (taken from the PSS/E RAW file it was converted from, which TENSA did not compute) to 5.7e-6 pu, 0.001 degrees and 0.004 MW at the slack, which is the precision of the stored state. Checks of TENSA against its own linearisation: the undisturbed 10 s run stays at its solution (largest change 2.7e-8), the ring-down of a 2% load step has the frequencies and damping ratios of the eigenvalues, within 0.006 Hz and 0.010 (0.967, 0.798 and 0.684 Hz, damping ratios 0.024, 0.021 and 0.040; a pole damped over 0.2 is left out because a run of 20 s cannot tell it from its neighbours), and the run does not grow. The line trip and reclose are stable and the rotor angles end where they began (a spread of 127.6 degrees before and after). Not verified: the trip run and the mode values are TENSA's own earlier output, kept as regression baselines to catch a change. No published numbers exist to compare with: ANDES's own comparison with TSAT and PSS/E is a set of plots.
 
 | Check | Compared with | Reference | Tolerance | Result | Passed |
 | --- | --- | --- | --- | --- | --- |
-| Ring-down of a small disturbance has the frequency and damping of eigenvalues | the ring-down of a time-domain run | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_76, run to 20 s; poles damped over 0.2 are not compared | 0.05 Hz and 0.05 in damping ratio | 0.967 Hz, damping 0.024 is eigenvalue 0.961 Hz, 0.025 (0.006 Hz and 0.001 apart); 0.684 Hz, damping 0.040 is eigenvalue 0.684 Hz, 0.047 (0.000 Hz and 0.008 apart); 0.798 Hz, damping 0.021 is eigenvalue 0.790 Hz, 0.021 (0.008 Hz and 0.000 apart) | yes |
+| Ring-down of a small disturbance has the frequency and damping of eigenvalues | the ring-down of a time-domain run | matrix pencil poles of the machines' speeds in a time-domain run, against the eigenvalues of the same case at the same operating point; step of load PQ_76, run to 20 s; poles damped over 0.2 are not compared | 0.05 Hz and 0.05 in damping ratio | 0.967 Hz, damping 0.024 is eigenvalue 0.971 Hz, 0.023 (0.004 Hz and 0.000 apart); 0.684 Hz, damping 0.040 is eigenvalue 0.690 Hz, 0.050 (0.006 Hz and 0.010 apart); 0.798 Hz, damping 0.021 is eigenvalue 0.797 Hz, 0.026 (0.000 Hz and 0.004 apart) | yes |
 | Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for wecc_full.xlsx; written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 1.78e-06 pu (bus 74) over 179 buses | yes |
 | Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for wecc_full.xlsx; written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 0.000507 deg (bus 140) over 179 buses | yes |
 | Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on the network ANDES holds for wecc_full.xlsx; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 626.051, expected 626.015, difference 0.0357 MW | yes |
@@ -677,10 +683,10 @@ BibTeX:
 | Largest rotor angle spread in the disturbance run (Line_2 trip) | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.05 deg | measured 128.86, expected 128.86, difference 2.68e-06 deg | yes |
 | Lowest bus voltage in the disturbance run (Line_2 trip) | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.0001 pu | measured 0.946224, expected 0.946224, difference 4.25e-10 pu | yes |
 | Lowest machine frequency in the disturbance run (Line_2 trip) | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 59.942, expected 59.942, difference 1.85e-07 Hz | yes |
-| Least damped mode between 0.4 and 0.8 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.789756, expected 0.789756, difference 3.41e-09 Hz | yes |
-| Least damped mode between 0.4 and 0.8 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0212344, expected 0.0212344, difference 4.6e-11 | yes |
-| Least damped mode between 0.8 and 1.2 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.960922, expected 0.960922, difference 3e-09 Hz | yes |
-| Least damped mode between 0.8 and 1.2 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0249476, expected 0.0249476, difference 3.53e-10 | yes |
+| Least damped mode between 0.4 and 0.8 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.797448, expected 0.797448, difference 6.16e-10 Hz | yes |
+| Least damped mode between 0.4 and 0.8 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0255816, expected 0.0255816, difference 2.17e-10 | yes |
+| Least damped mode between 0.8 and 1.2 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 0.970573, expected 0.970573, difference 2.46e-10 Hz | yes |
+| Least damped mode between 0.8 and 1.2 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.0234419, expected 0.0234419, difference 2.15e-10 | yes |
 
 ### Kundur two-area system with a stabiliser on one generator { #kundur_pss }
 
@@ -689,7 +695,8 @@ The modified Kundur two-area system of the Kundur case with a power system stabi
 - **Id:** `kundur_pss`
 - **Kind:** Dynamic
 - **Size:** 10 buses, 4 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** no
 - **File:** `kundur_ieeest.xlsx`
 
@@ -797,7 +804,7 @@ BibTeX:
 | Least damped local mode between 0.9 and 1.5 Hz: frequency | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 Hz | measured 1.10779, expected 1.10779, difference 1.91e-08 Hz | yes |
 | Least damped local mode between 0.9 and 1.5 Hz: damping ratio | TENSA's own earlier output (a baseline, not a verification) | TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output (a regression baseline: TENSA's own earlier output, not a verification) | 0.002 | measured 0.086558, expected 0.086558, difference 3.15e-10 | yes |
 | Pole of the stabiliser's second filter: frequency | an independent solver | the roots of 1 + A3 s + A4 s^2, the denominator of the stabiliser's second input filter, with A3 = A4 = 1 from the case file: s = -1/2 +- j sqrt(3)/2 per second (numpy.roots, nothing of TENSA or ANDES); the filter's numerator is the same polynomial (A5 = A3, A6 = A4), so no signal passes through these states and the loop does not move them | 0.0001 Hz | measured 0.137832, expected 0.137832, difference 2.24e-07 Hz | yes |
-| Pole of the stabiliser's second filter: damping ratio | an independent solver | the roots of 1 + A3 s + A4 s^2, the denominator of the stabiliser's second input filter, with A3 = A4 = 1 from the case file: s = -1/2 +- j sqrt(3)/2 per second (numpy.roots, nothing of TENSA or ANDES); the filter's numerator is the same polynomial (A5 = A3, A6 = A4), so no signal passes through these states and the loop does not move them | 0.0001 | measured 0.5, expected 0.5, difference 5.55e-16 | yes |
+| Pole of the stabiliser's second filter: damping ratio | an independent solver | the roots of 1 + A3 s + A4 s^2, the denominator of the stabiliser's second input filter, with A3 = A4 = 1 from the case file: s = -1/2 +- j sqrt(3)/2 per second (numpy.roots, nothing of TENSA or ANDES); the filter's numerator is the same polynomial (A5 = A3, A6 = A4), so no signal passes through these states and the loop does not move them | 0.0001 | measured 0.5, expected 0.5, difference 1.67e-15 | yes |
 
 ### IEEE 14-bus with a fault built in { #ieee14_fault }
 
@@ -806,7 +813,8 @@ The IEEE 14-bus case with machines and controls (the data of the IEEE 14-bus ent
 - **Id:** `ieee14_fault`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_fault.xlsx`
 
@@ -901,7 +909,8 @@ The PJM 5-bus test system of Li and Bo with four classical-model machines, a gov
 - **Id:** `pjm5bus`
 - **Kind:** Dynamic
 - **Size:** 5 buses, 4 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, machine impedances, areas
+- **Ready for:** 28 of the 48 analyses
 - **First run:** no
 - **File:** `pjm5bus.xlsx`
 
@@ -1032,7 +1041,8 @@ The IEEE 14-bus case with the machine at bus 8 replaced by a converter-interface
 - **Id:** `ieee14_solar`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 27 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_solar.xlsx`
 
@@ -1172,7 +1182,8 @@ The IEEE 14-bus case with the machine at bus 8 replaced by a type-3 wind turbine
 - **Id:** `ieee14_wt3`
 - **Kind:** Dynamic
 - **Size:** 14 buses, 5 generators
-- **Analyses:** Power flow, Time domain, Eigenvalues
+- **Data:** network, dynamic models, generation limits, machine impedances, areas
+- **Ready for:** 27 of the 48 analyses
 - **First run:** no
 - **File:** `ieee14_wt3.xlsx`
 
@@ -1311,7 +1322,8 @@ The 24-bus IEEE Reliability Test System of 1979 as the PGLib-OPF library (v23.07
 - **Id:** `rts24`
 - **Kind:** Steady state
 - **Size:** 24 buses, 33 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings, areas
+- **Ready for:** 36 of the 48 analyses
 - **First run:** no
 - **File:** `pglib_opf_case24_ieee_rts.m`
 
@@ -1423,7 +1435,8 @@ The IEEE 30-bus test case of the University of Washington archive as the PGLib-O
 - **Id:** `ieee30`
 - **Kind:** Steady state
 - **Size:** 30 buses, 6 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings
+- **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `pglib_opf_case30_ieee.m`
 
@@ -1530,7 +1543,8 @@ The IEEE 57-bus test case of the University of Washington archive as the PGLib-O
 - **Id:** `ieee57`
 - **Kind:** Steady state
 - **Size:** 57 buses, 7 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings
+- **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `pglib_opf_case57_ieee.m`
 
@@ -1637,7 +1651,8 @@ The Reliability Test System of the Grid Modernization Lab Consortium (RTS-GMLC),
 - **Id:** `rts_gmlc`
 - **Kind:** Steady state
 - **Size:** 73 buses, 160 generators
-- **Analyses:** Power flow
+- **Data:** network, generation limits, branch ratings, areas
+- **Ready for:** 29 of the 48 analyses
 - **First run:** no
 - **File:** `RTS-GMLC.RAW`
 
@@ -1744,7 +1759,7 @@ BibTeX:
 - The file stores a voltage and an angle for every bus, and that state is not a solution of the file's data: a power flow differs from it by up to 0.081 pu and 18.1 degrees (both at bus 307), although the active power it stores for the slack, 220 MW, is what the solution needs. The cause was not found: putting the 100 MW of the DC line on its two buses takes the angle gap down to 12.6 degrees and leaves the voltage gap as it is, so the line is not the whole of it. No check rests on the stored state.
 - The published solution is the report that PSS/E 33 printed for another copy of the file, RTS-GMLC_Hooman.raw (the repository's PSSE page says the copy corrects an issue where offline generators received a 1.000 pu voltage), and not for this file itself. PSS/E marks five of its generators as held at their maximum reactive power, and every transformer tap as locked. A check made for the purpose (scripts/crosscheck_pf.py report) found the two files hold the same network and dispatch: every bus, every generator in service and every branch and transformer are equal, and what differs is the voltage set-point of 40 generators that are out of service, the digits of the stored state, the header, and the end that two lines are listed from.
 - The three switched shunts (buses 106, 206 and 306, -100 MVAr each) are marked as not adjustable in the file and are read as fixed shunts. The 15 transformers join 138 and 230 kV buses with fixed taps of 1.015 or 1.03 on the 138 kV side (the report marks every one as locked). The tap ratio is WINDV1 divided by WINDV2, as PSS/E has it; WINDV2 is 1.0 in every record, so ANDES's reading of the ratio as WINDV1 is the same.
-- After a power flow the Violations table reads 22 and warns of 6: 22 generators are outside their reactive limits (21 above the maximum and one, 138, below the minimum), by 0.44 MVAr at most, since a power flow does not enforce reactive limits unless asked to, and the warnings are four lines at 92 to 98% of their rating and two generators at their maximum. With the limits enforced the solution is the one PSS/E printed.
+- After a power flow the Violations table reads 20 and warns of 8: 20 generators are above their maximum reactive power, by 0.1 MVAr at most, since a power flow does not enforce reactive limits unless asked to, and the warnings are four lines at 92 to 98% of their rating and four generators at their maximum, two of which (23 and 138) have limits of zero. With the limits enforced the solution is the one PSS/E printed.
 - The case has no dynamic data: no machine, exciter or governor models, so TENSA offers a power flow and nothing in the time domain or the eigenvalue analysis.
 
 **Verification.** The power flow agrees with two independent references. The first is the solution PSS/E 33 printed, which the RTS-GMLC repository publishes for a copy of this file: the voltages of all 73 buses to 1.0e-4 pu and the angles to 0.0054 degrees at TENSA's defaults, to 5.8e-5 pu and 0.0053 degrees with the reactive limits enforced, which is the way that solution was made (the report marks five generators as held at their reactive maximum, and prints a voltage to four decimals and an angle to two, so that is its rounding), and the slack's power to 0.005 MW. The second is the solution pandapower 3.5.6 finds for the same file, which a PSS/E reader written for the check reads with no ANDES involved: bus voltages to 2.8e-8 pu, angles to 9.3e-6 degrees, and the losses (153.97 MW) and the slack's power (219.995 MW) to 2.2e-4 MW. The reader's network was checked against MATPOWER's definition of the admittance matrix to 3e-14 pu. The state the file stores is not a solution of its data (see the caveats), so it is no reference. The case has no time-domain run, so nothing in it is a regression baseline and nothing rests on TENSA's own earlier output.
@@ -1769,7 +1784,8 @@ A part of the European high-voltage transmission system as the PEGASE project of
 - **Id:** `pegase89`
 - **Kind:** Steady state
 - **Size:** 89 buses, 12 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings
+- **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `case89pegase.m`
 
@@ -1857,24 +1873,24 @@ BibTeX:
 
 **Caveats**
 
-- The data is fictitious. The header says it does not correspond to real world data and may be used to validate methods and tools, not for the operation and planning of the European grid. The network has 89 buses (50 at 380 kV, 5 at 220 kV and 34 at 150 kV), 12 generators in service (5,866 MW of output, the slack at bus 913 holding 1,249.4 MW against its limit of 1,700 MW), 210 branches (47 between buses of different base voltages, which TENSA draws as transformers; 32 of them have a tap ratio), a load of 5,727.9 MW and 1,374.9 MVAr, and shunts at 44 buses.
+- The data is fictitious. The header says it does not correspond to real world data and may be used to validate methods and tools, not for the operation and planning of the European grid. The network has 89 buses (50 at 380 kV, 5 at 220 kV and 34 at 150 kV), 12 generators in service (5,866 MW of output, the slack at bus 913 holding 1,249.4 MW against its limit of 1,700 MW), 210 branches (47 between buses of different base voltages, of which 32 have a tap ratio; TENSA draws those 47 and the three phase shifters as transformers), a load of 5,727.9 MW and 1,374.9 MVAr, and shunts at 44 buses.
 - Parts of the network are aggregated, which the header says (its remark 4): six buses carry a negative load, 2,430.8 MW in all, and two generators a negative minimum output, where the data stands for loads and generators together. The header's remark 2 says the line charging of every branch is set to 0 and the shunts of PEGASE's lines are put on the buses, which leaves the power flow equations as the original's: all 210 branches have a charging of 0 in the file.
-- Three branches (7637-8581, 5848-7526 and 2154-5996) have a phase shift (-0.428, 0.179 and -0.153 degrees) and a tap ratio of 0, which MATPOWER reads as 1 and applies the shift for (its lib/makeYbus.m of the same release does both). ANDES 2.0.0's reader takes a branch with a ratio of 0 for a plain line and drops the shift (andes/io/matpower.py), so TENSA solves the network without those three shifts: the voltages are the same, since each shifter ends at a bus with one branch, and the angle of each of those three buses is 0.428, 0.179 and 0.153 degrees off the solution with the shifts (the angles of the others are not). The reference solution is pandapower's for the network as ANDES reads it, and says so in each check; a test shows that ANDES drops the three, and repeats it for the file of the 1354-bus case.
+- Three branches (7637-8581, 5848-7526 and 2154-5996) have a phase shift (-0.428, 0.179 and -0.153 degrees) and a tap ratio of 0, which MATPOWER reads as 1 and applies the shift for (its lib/makeYbus.m of the same release does both). ANDES 2.0.0's reader takes a branch with a ratio of 0 for a plain line and drops the shift (andes/io/matpower.py). TENSA puts it back: each of the three is opened as a phase shifter at a ratio of 1 and shown as a transformer, and the reference solution is pandapower's with the three shifts.
 - 133 of the 210 branches have a rating of 0, which means no limit, and the Violations table does not check them; the 77 that have one (306 to 1,863 MVA) are 20 MVA above the current limits of the PEGASE data (the header's remark 1). After a power flow the Violations table reads 1 violation, line 5416-7637 at 100.1% of its rating, and 6 warnings (bus 2449 at 1.087 pu against the 1.1 pu maximum, and five lines at 80 to 93% of their rating). No generator is outside its reactive limits. On the diagram (180 symbols, 301 lines, none drawn over another), the values of a power flow have no clear place for 19 of the devices and are left off, which the diagram says over its corner; the tables have every value.
-- The file stores a state, RTE's snapshot, and it is a solution of the file's equations at 86 of the 89 buses: against pandapower's solution its voltages differ by up to 1.6e-6 pu and its angles by up to 0.002 degrees, and its slack power by 0.3 MW. At the three buses that carry a negative load behind a branch of their own (8581, 7526 and 2154, the same three that have a phase shifter) the stored angle is 24.5, 10.2 and 8.8 degrees from the solution TENSA finds (24.96, 10.41 and 8.93 from the one with the phase shifts applied), and the power left over at the buses beside them is up to 3,000 MW; the voltages there agree. The cause was not found, so the check of the angles leaves those three buses out and every other check includes them.
+- The file stores a state, RTE's snapshot, and it is a solution of the file's equations at 86 of the 89 buses: against pandapower's solution its voltages differ by up to 1.6e-6 pu and its angles by up to 0.002 degrees, and its slack power by 0.3 MW. At the three buses that carry a negative load behind a branch of their own (8581, 7526 and 2154, the same three that have a phase shifter) the stored angle is 24.96, 10.41 and 8.93 degrees from the solution TENSA finds, and the power left over at the buses beside them is up to 3,000 MW; the voltages there agree. The cause was not found, so the check of the angles leaves those three buses out and every other check includes them.
 - The case has no dynamic data: no machine, exciter or governor models, so TENSA offers a power flow and nothing in the time domain or the eigenvalue analysis. The file also holds the cost data of the optimal power flow, which TENSA does not use.
 
-**Verification.** The power flow agrees with two independent references. The first is the solution pandapower 3.5.6 finds for the same file, which it reads from the .m with no ANDES involved, for the network as ANDES reads it (three phase shifts left out, see the caveats): bus voltages to 2.6e-7 pu, angles to 1.2e-5 degrees, and the losses (132.43 MW) and the slack's power (1249.10 MW) to 0.002 MW. The second is the state RTE's snapshot stored in the file, which is a solution of the file's equations except at the angles of three buses: TENSA's voltages are within 1.7e-6 pu of it at all 89 buses, its angles within 0.0017 degrees at the other 86, and its slack power 0.3 MW off. The case has no time-domain run, so nothing in it is a regression baseline and nothing rests on TENSA's own earlier output.
+**Verification.** The power flow agrees with two independent references. The first is the solution pandapower 3.5.6 finds for the same file, which it reads from the .m with no ANDES involved, with the three phase shifts applied: bus voltages to 2.6e-7 pu, angles to 1.2e-5 degrees, and the losses (132.43 MW) and the slack's power (1249.10 MW) to 0.002 MW. The second is the state RTE's snapshot stored in the file, which is a solution of the file's equations except at the angles of three buses: TENSA's voltages are within 1.7e-6 pu of it at all 89 buses, its angles within 0.0017 degrees at the other 86, and its slack power 0.3 MW off. The case has no time-domain run, so nothing in it is a regression baseline and nothing rests on TENSA's own earlier output.
 
 | Check | Compared with | Reference | Tolerance | Result | Passed |
 | --- | --- | --- | --- | --- | --- |
-| Bus voltage magnitudes against the solution stored in the case file | a solution stored with the source | the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored | 1e-05 pu | largest difference 1.71e-06 pu (bus 5210) over 89 buses | yes |
-| Bus voltage angles against the solution stored in the case file | a solution stored with the source | the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored | 0.01 deg | largest difference 0.00166 deg (bus 2267) over 86 buses | yes |
-| Slack active power against the solution stored in the case file | a solution stored with the source | the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored | 0.5 MW | measured 1249.1, expected 1249.4, difference 0.296 MW | yes |
-| Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 2.61e-07 pu (bus 8964) over 89 buses | yes |
-| Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 1.24e-05 deg (bus 8581) over 89 buses | yes |
-| Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 132.428, expected 132.427, difference 0.00185 MW | yes |
-| Slack active power against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 1249.1, expected 1249.1, difference 0.00185 MW | yes |
+| Bus voltage magnitudes against the solution stored in the case file | a solution stored with the source | the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored | 1e-05 pu | largest difference 1.71e-06 pu (bus 5210) over 89 buses | yes |
+| Bus voltage angles against the solution stored in the case file | a solution stored with the source | the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored | 0.01 deg | largest difference 0.00166 deg (bus 2267) over 86 buses | yes |
+| Slack active power against the solution stored in the case file | a solution stored with the source | the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored | 0.5 MW | measured 1249.1, expected 1249.4, difference 0.296 MW | yes |
+| Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 2.61e-07 pu (bus 8964) over 89 buses | yes |
+| Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 1.24e-05 deg (bus 8581) over 89 buses | yes |
+| Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 132.428, expected 132.427, difference 0.00185 MW | yes |
+| Slack active power against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 1249.1, expected 1249.1, difference 0.00185 MW | yes |
 
 ### IEEE 118-bus test case { #ieee118 }
 
@@ -1883,7 +1899,8 @@ The IEEE 118-bus test case of the University of Washington archive as MATPOWER h
 - **Id:** `ieee118`
 - **Kind:** Steady state
 - **Size:** 118 buses, 54 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits
+- **Ready for:** 23 of the 48 analyses
 - **First run:** no
 - **File:** `case118.m`
 
@@ -1980,7 +1997,8 @@ A synthetic 200-bus power system built to look like a transmission system of cen
 - **Id:** `activsg200`
 - **Kind:** Steady state
 - **Size:** 200 buses, 49 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings
+- **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `case_ACTIVSg200.m`
 
@@ -2095,7 +2113,8 @@ The IEEE 300-bus test case of the University of Washington archive as MATPOWER h
 - **Id:** `ieee300`
 - **Kind:** Steady state
 - **Size:** 300 buses, 69 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits
+- **Ready for:** 23 of the 48 analyses
 - **First run:** no
 - **File:** `case300.m`
 
@@ -2191,7 +2210,8 @@ A medium part of the European high-voltage transmission system as the PEGASE pro
 - **Id:** `pegase1354`
 - **Kind:** Steady state
 - **Size:** 1354 buses, 260 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings
+- **Ready for:** 32 of the 48 analyses
 - **First run:** no
 - **File:** `case1354pegase.m`
 
@@ -2279,22 +2299,22 @@ BibTeX:
 
 **Caveats**
 
-- The data is fictitious. The header says it does not correspond to real world data and may be used to validate methods and tools, not for the operation and planning of the European grid. The network has 1,354 buses (1,113 at 220 kV and 241 at 380 kV), 260 generators in service (74,753 MW of output, the slack at bus 4231 holding 2,641.2 MW in the file and 2,611.6 MW after a power flow), 1,991 branches (234 of them transformers, all with a tap ratio), a load of 73,059.7 MW and 13,401.4 MVAr, and shunts at 1,082 buses.
+- The data is fictitious. The header says it does not correspond to real world data and may be used to validate methods and tools, not for the operation and planning of the European grid. The network has 1,354 buses (1,113 at 220 kV and 241 at 380 kV), 260 generators in service (74,753 MW of output, the slack at bus 4231 holding 2,641.2 MW in the file and 2,611.4 MW after a power flow), 1,991 branches (234 of them between buses of different base voltages, all with a tap ratio, and six phase shifters, which TENSA draws as transformers too), a load of 73,059.7 MW and 13,401.4 MVAr, and shunts at 1,082 buses.
 - Parts of the network are aggregated, which the header says (its remark 4): 52 buses carry a negative load, 1,086.3 MW in all, and 67 generators a negative minimum output, where the data stands for loads and generators together. The header's remark 2 says the line charging of every branch is set to 0 and the shunts of PEGASE's lines are put on the buses, which leaves the power flow equations as the original's: all 1,991 branches have a charging of 0 in the file. Two generators (the slack at bus 4231 and the one at bus 8109) have reactive limits of plus and minus infinity, and seven buses a voltage range of 0.7 to 1.3 pu where the others have 0.9 to 1.1.
-- Six branches (549-5002, 3069-6115, 7256-4491, 6153-58, 749-4324 and 7466-3649) have a phase shift (up to 0.087 degrees) and a tap ratio of 0, which MATPOWER reads as 1 and applies the shift for (its lib/makeYbus.m of the same release does both). ANDES 2.0.0's reader takes a branch with a ratio of 0 for a plain line and drops the shift (andes/io/matpower.py), so TENSA solves the network without them: the solution with them is up to 6.0e-5 pu and 0.087 degrees from TENSA's. The reference solution is pandapower's for the network as ANDES reads it, and says so in each check; a test shows that ANDES drops the six.
+- Six branches (549-5002, 3069-6115, 7256-4491, 6153-58, 749-4324 and 7466-3649) have a phase shift (up to 0.087 degrees) and a tap ratio of 0, which MATPOWER reads as 1 and applies the shift for (its lib/makeYbus.m of the same release does both). ANDES 2.0.0's reader takes a branch with a ratio of 0 for a plain line and drops the shift (andes/io/matpower.py). TENSA puts it back: each of the six is opened as a phase shifter at a ratio of 1, and the reference solution is pandapower's with the six shifts.
 - 559 of the 1,991 branches have a rating of 0, which means no limit, and the Violations table does not check them; the 1,432 that have one (281 to 1,842 MVA) are 100 MVA below the current limits of the PEGASE data (the header's remark 1). After a power flow at the defaults the Violations table reads 29 violations and 60 warnings: 10 lines over their rating (up to 109.3%, line 1758-1923), 19 generators above their maximum reactive power (up to 368.7 MVAr against 37.1, the generator PV 3346), and, as warnings, 16 buses near the 1.1 pu maximum and 44 lines near their rating; a power flow does not enforce reactive limits unless asked to. With the limits enforced it reads 10 violations (the same lines) and 82 warnings, 25 of them generators at their maximum.
-- The file stores a state, RTE's snapshot, and it is not a solution of the file's equations: at 21 buses the stored voltages and angles leave more than 0.1 MW unaccounted for (up to 1,300 MW at bus 58), 117 stored voltages are more than 1e-4 pu from pandapower's solution (up to 0.004 pu), 561 stored angles are more than 0.1 degrees from it (up to 5.5 degrees), and the stored power of the slack is 30 MW above what a power flow gives. The cause was not found. No check rests on the stored state.
+- The file stores a state, RTE's snapshot, and it is not a solution of the file's equations: at 21 buses the stored voltages and angles leave more than 0.1 MW unaccounted for (up to 1,300 MW at bus 58), 118 stored voltages are more than 1e-4 pu from pandapower's solution (up to 0.004 pu), 615 stored angles are more than 0.1 degrees from it (up to 5.6 degrees), and the stored power of the slack is 30 MW above what a power flow gives. The cause was not found. No check rests on the stored state.
 - The case has no dynamic data: no machine, exciter or governor models, so TENSA offers a power flow and nothing in the time domain or the eigenvalue analysis. The file also holds the cost data of the optimal power flow, which TENSA does not use.
 - The diagram is not drawn when the case opens, because it has more than 400 buses, and there is no button to draw it, because the page would be busy for longer than the server keeps the session of a page that does not answer. The picture of a diagram is made again whenever something on it changes, and for this case one picture (3,369 nodes and 4,006 lines) takes 146 seconds in a measurement, where the 300-bus case takes under a second; in a headless browser on a fast desktop the nodes appeared 795 seconds after the diagram was asked for, and the page then showed that its session had expired (the server closes one after three minutes without a sign from the page, which a page that is busy cannot give) and began again. The case itself opens in seconds, with its tables, power flow and violations and their exports.
 
-**Verification.** The power flow agrees with the solution pandapower 3.5.6 finds for the same file, which it reads from the .m with no ANDES involved, for the network as ANDES reads it (six phase shifts left out, see the caveats): bus voltages to 4.3e-7 pu, angles to 1.3e-4 degrees, and the losses (1663.6 MW) and the slack's power (2611.6 MW) to 0.02 MW. That is the independent reference there is: the state the file stores is not a solution of its equations (see the caveats), so no check rests on it, and no published solution of the file was found. The case has no time-domain run, so nothing in it is a regression baseline and nothing rests on TENSA's own earlier output.
+**Verification.** The power flow agrees with the solution pandapower 3.5.6 finds for the same file, which it reads from the .m with no ANDES involved, with the six phase shifts applied: bus voltages to 4.3e-7 pu, angles to 1.3e-4 degrees, and the losses (1663.5 MW) and the slack's power (2611.4 MW) to 0.02 MW. That is the independent reference there is: the state the file stores is not a solution of its equations (see the caveats), so no check rests on it, and no published solution of the file was found. The case has no time-domain run, so nothing in it is a regression baseline and nothing rests on TENSA's own earlier output.
 
 | Check | Compared with | Reference | Tolerance | Result | Passed |
 | --- | --- | --- | --- | --- | --- |
-| Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 4.26e-07 pu (bus 747) over 1354 buses | yes |
-| Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 0.000133 deg (bus 8748) over 1354 buses | yes |
-| Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 1663.61, expected 1663.6, difference 0.0187 MW | yes |
-| Slack active power against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes, with the phase shift of 6 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 6e-05 pu in a bus voltage and 0.087 degrees in a bus angle); written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 2611.58, expected 2611.57, difference 0.0187 MW | yes |
+| Bus voltage magnitudes against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.0001 pu | largest difference 4.26e-07 pu (bus 747) over 1354 buses | yes |
+| Bus voltage angles against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.01 deg | largest difference 0.000133 deg (bus 8748) over 1354 buses | yes |
+| Network losses against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 1663.49, expected 1663.47, difference 0.0187 MW | yes |
+| Slack active power against pandapower | an independent solver | pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case1354pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py | 0.01 + 0.001 of the value MW | measured 2611.46, expected 2611.44, difference 0.0187 MW | yes |
 
 ### ACTIVSg2000 synthetic 2000-bus test case (Texas) { #activsg2000 }
 
@@ -2303,7 +2323,8 @@ A synthetic 2,000-bus power system built to look like a transmission system on t
 - **Id:** `activsg2000`
 - **Kind:** Steady state
 - **Size:** 2000 buses, 544 generators
-- **Analyses:** Power flow
+- **Data:** network, generation costs, generation limits, branch ratings, areas
+- **Ready for:** 36 of the 48 analyses
 - **First run:** no
 - **File:** `case_ACTIVSg2000.m`
 
@@ -3054,7 +3075,7 @@ BibTeX:
 **Caveats**
 
 - Read the header of a case file before using it: it names the source, the terms and the papers to cite. TENSA's entries for the four files it bundles quote them.
-- ANDES 2.0.0's MATPOWER reader drops the phase shift of a branch whose tap ratio is 0, where MATPOWER applies it (found with the PEGASE cases; their entries give the size of the effect). Only a power flow is possible: the files hold no machine models.
+- A branch with a tap ratio of 0 and a phase shift, as the PEGASE cases have, is opened as a phase shifter at a ratio of 1, which is how MATPOWER takes it (ANDES 2.0.0's own reader drops such a shift, and TENSA puts it back). Only a power flow is possible: the files hold no machine models.
 - Release 8.1 is the one the bundled files were taken from. The library changes between releases, so name the release when citing a case.
 
 **Verification.** Nothing was run: this entry is a pointer to a collection, not a case, so there is nothing to verify. Each case of it that TENSA bundles has an entry of its own with its checks.
@@ -3280,6 +3301,6 @@ BibTeX:
 **Caveats**
 
 - The archive was last updated in March 2013. The GB network is described there as obtained from public data on National Grid's website.
-- The files are MATPOWER cases: only a power flow is possible, and ANDES 2.0.0's MATPOWER reader drops the phase shift of a branch whose tap ratio is 0 (see the MATPOWER library entry). TENSA has not been run on the GB network.
+- The files are MATPOWER cases: only a power flow is possible. A phase shift on a branch with a tap ratio of 0 is applied, as MATPOWER does (see the MATPOWER library entry). TENSA has not been run on the GB network.
 
 **Verification.** Nothing was run: this entry is a pointer to a collection, not a case, so there is nothing to verify. TENSA bundles no file from this archive.

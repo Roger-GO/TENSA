@@ -13,6 +13,7 @@ import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import { ControllersEditor } from '@/components/tds/ControllersEditor';
 import { MAX_TDS_CONTROLLERS, type TdsControllerEntry } from '@/lib/tdsControllers';
 import { useCaseStore } from '@/store/case';
+import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 import { DEFAULT_TDS_CONFIG, useUiStore } from '@/store/ui';
 
@@ -90,6 +91,7 @@ function listing(
 ): Answer {
   return {
     data: {
+      engine: 'andes',
       types: ['droop', 'ffr'],
       coi_available: true,
       freq_hz: 60,
@@ -395,17 +397,18 @@ describe('<ControllersEditor />', () => {
     expect(useCaseStore.getState()).toMatchObject({ addPanelOpen: true, addPanelKind: 'Battery' });
   });
 
-  it('greys the button out and says why once a run has locked the system', () => {
+  it('offers the button after a run, and says to wait only while one is under way', () => {
     topology = caseTopology('committed');
     renderWithoutDevices();
-
     const button = screen.getByTestId('tds-controllers-add-battery');
+    expect(button).toBeEnabled();
+
+    act(() => usePflowStore.setState({ isRunning: true }));
     expect(button).toBeDisabled();
     const reason = screen.getByTestId('tds-controllers-add-battery-blocked');
-    expect(reason).toHaveTextContent('A run has fixed the system.');
-    expect(reason).toHaveTextContent('Reset run');
+    expect(reason).toHaveTextContent('Wait for the power flow to finish.');
     expect(button).toHaveAttribute('aria-describedby', reason.id);
-    expect(useCaseStore.getState().addPanelOpen).toBe(false);
+    act(() => usePflowStore.setState({ isRunning: false }));
   });
 
   it('has no such button on a case that has a device, or while the list is not in', () => {

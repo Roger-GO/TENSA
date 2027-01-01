@@ -99,33 +99,33 @@ def test_the_stamps_of_a_failed_job_stay_ordered_when_it_is_not_coalesced() -> N
 def test_a_busy_refusal_does_not_name_the_job_it_refuses() -> None:
     """A route's job is running before it asks for the session, so it is the
     newest job in flight when the session is found held, and the gate named it:
-    "busy with an in-flight clone-edit operation (job <its own id>)"."""
+    "busy with element-edit (job <its own id>)"."""
     from tensa.api._run_as_job import busy_with_another
     from tensa.core.errors import SessionBusyError
 
     mgr: Any = _FakeManager()
     holder = mgr.registry.register_job(kind="pflow", can_cancel=False)
     mgr.registry.mark_running(holder)
-    own = mgr.registry.register_job(kind="clone-edit", can_cancel=False)
+    own = mgr.registry.register_job(kind="element-edit", can_cancel=False)
     mgr.registry.mark_running(own)
     gate_said = SessionBusyError(current_job=mgr.registry.get_job(own))
-    assert f"clone-edit operation (job {own})" in str(gate_said)
+    assert f"element-edit (job {own})" in str(gate_said)
 
     corrected = busy_with_another(gate_said, mgr, "s1", own)
 
     assert isinstance(corrected, SessionBusyError)
     assert corrected.current_job is not None
     assert corrected.current_job.id == holder
-    assert str(corrected) == f"session is busy with an in-flight pflow operation (job {holder})"
+    assert str(corrected) == f"the session is busy with pflow (job {holder}); send this again once that has ended"
 
 
 def test_a_busy_refusal_names_no_job_when_what_holds_the_session_is_not_one() -> None:
-    """A read (the diff of a clone edit, a listing) holds the session without a job."""
+    """A read (a listing) holds the session without a job."""
     from tensa.api._run_as_job import busy_with_another
     from tensa.core.errors import SessionBusyError
 
     mgr: Any = _FakeManager()
-    own = mgr.registry.register_job(kind="clone-edit", can_cancel=False)
+    own = mgr.registry.register_job(kind="element-edit", can_cancel=False)
     mgr.registry.mark_running(own)
 
     corrected = busy_with_another(
@@ -134,7 +134,7 @@ def test_a_busy_refusal_names_no_job_when_what_holds_the_session_is_not_one() ->
 
     assert isinstance(corrected, SessionBusyError)
     assert corrected.current_job is None
-    assert str(corrected) == "session is busy with an in-flight operation"
+    assert str(corrected) == "the session is busy with another request; send this again once that has ended"
 
 
 def test_a_busy_refusal_names_a_job_still_waiting_when_no_other_one_runs() -> None:
@@ -144,7 +144,7 @@ def test_a_busy_refusal_names_a_job_still_waiting_when_no_other_one_runs() -> No
     from tensa.core.errors import SessionBusyError
 
     mgr: Any = _FakeManager()
-    own = mgr.registry.register_job(kind="clone-edit", can_cancel=False)
+    own = mgr.registry.register_job(kind="element-edit", can_cancel=False)
     mgr.registry.mark_running(own)
     waiting = mgr.registry.register_job(kind="pflow", can_cancel=False)
     gate_said = SessionBusyError(current_job=mgr.registry.get_job(own))
@@ -154,7 +154,7 @@ def test_a_busy_refusal_names_a_job_still_waiting_when_no_other_one_runs() -> No
     assert isinstance(corrected, SessionBusyError)
     assert corrected.current_job is not None
     assert (corrected.current_job.id, corrected.current_job.status) == (waiting, "pending")
-    assert str(corrected) == f"session is busy with an in-flight pflow operation (job {waiting})"
+    assert str(corrected) == f"the session is busy with pflow (job {waiting}); send this again once that has ended"
 
     # A job that runs is the holder, with a newer one waiting behind it or not.
     holder = mgr.registry.register_job(kind="tds-batch", can_cancel=True)
@@ -180,7 +180,7 @@ def test_a_busy_refusal_names_no_job_when_the_session_is_gone() -> None:
             raise SessionExpiredError(f"session {session_id} has expired")
 
     mgr: Any = _ClosedSessionManager()
-    own = mgr.registry.register_job(kind="clone-edit", can_cancel=False)
+    own = mgr.registry.register_job(kind="element-edit", can_cancel=False)
     mgr.registry.mark_running(own)
 
     corrected = busy_with_another(
@@ -189,7 +189,7 @@ def test_a_busy_refusal_names_no_job_when_the_session_is_gone() -> None:
 
     assert isinstance(corrected, SessionBusyError)
     assert corrected.current_job is None
-    assert str(corrected) == "session is busy with an in-flight operation"
+    assert str(corrected) == "the session is busy with another request; send this again once that has ended"
 
 
 def test_a_refusal_that_names_another_job_and_any_other_error_are_left_alone() -> None:
@@ -218,7 +218,7 @@ def test_a_job_refused_for_a_busy_session_fails_with_the_holder_s_name() -> None
         mgr.registry.mark_running(holder)
 
         with pytest.raises(SessionBusyError) as refused:
-            async with _run_as_job(mgr, "s1", "clone-edit") as job_id:
+            async with _run_as_job(mgr, "s1", "element-edit") as job_id:
                 # What ``SessionManager.invoke`` raises: the newest job in flight.
                 raise SessionBusyError(current_job=mgr.registry.get_job(job_id))
 
@@ -228,7 +228,7 @@ def test_a_job_refused_for_a_busy_session_fails_with_the_holder_s_name() -> None
         assert failed is not None and failed.status == "failed"
         assert failed.problem is not None
         assert failed.problem["detail"] == (
-            f"session is busy with an in-flight pflow operation (job {holder})"
+            f"the session is busy with pflow (job {holder}); send this again once that has ended"
         )
         # The holder is untouched.
         still = mgr.registry.get_job(holder)

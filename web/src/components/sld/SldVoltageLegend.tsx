@@ -3,12 +3,7 @@ import { useAnimationStore } from '@/store/animation';
 import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
 import { VoltageMarker } from './VoltageMarker';
-import {
-  DEFAULT_VOLTAGE_LIMITS,
-  VOLTAGE_WARNING_MARGIN,
-  barClassForBand,
-  type VoltageBand,
-} from './voltage';
+import { VOLTAGE_WARNING_MARGIN, barClassForBand, type VoltageBand } from './voltage';
 
 interface LegendRow {
   band: VoltageBand;
@@ -98,9 +93,8 @@ export function SldVoltageLegend({
       </ul>
       {compact ? null : (
         <p className="text-muted-foreground mt-1" data-testid="sld-voltage-legend-note">
-          Up: above vmax. Down: below vmin. Each bus uses its own limits,{' '}
-          {DEFAULT_VOLTAGE_LIMITS.vmin} and {DEFAULT_VOLTAGE_LIMITS.vmax} pu if it has none. Select
-          a bus to see its limits and how to change them.
+          Up: above vmax. Down: below vmin. Each bus uses its own limits, or the usual ones where
+          the case gives none. Select a bus to see its limits and how to change them.
         </p>
       )}
     </div>

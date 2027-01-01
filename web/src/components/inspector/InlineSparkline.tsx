@@ -125,7 +125,7 @@ export function InlineSparkline({ values, label, valueFormat, className }: Inlin
             fontSize="10"
             fontFamily="var(--font-sans)"
           >
-            Run TDS to see data
+            Run a time-domain simulation to see data
           </text>
         )}
       </svg>

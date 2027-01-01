@@ -28,27 +28,34 @@ import { useSnapshotStore } from '@/store/snapshot';
 import { toast } from '@/lib/toast';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
 import type { TopologySummary } from '@/api/types';
+import { usePflowStore } from '@/store/pflow';
 import { useSessionStore } from '@/store/session';
 
 const TOPOLOGY: TopologySummary = {
   state: 'pre-setup',
   buses: [
-    { idx: 1, name: 'BUS1', kind: 'Bus', params: {} },
-    { idx: 2, name: 'BUS2', kind: 'Bus', params: {} },
+    { idx: 1, key: 'bus:1', name: 'BUS1', kind: 'Bus', params: {} },
+    { idx: 2, key: 'bus:2', name: 'BUS2', kind: 'Bus', params: {} },
   ],
-  lines: [{ idx: 5, name: 'Line 5', kind: 'Line', params: { bus1: 1, bus2: 2 } }],
+  lines: [
+    { idx: 5, key: 'branch:1-2-1', name: 'Line 5', kind: 'Line', params: { bus1: 1, bus2: 2 } },
+  ],
   transformers: [],
   generators: [],
   loads: [],
   shunts: [],
 };
 
-/** What the session's topology reads as: `TOPOLOGY`, unless a test says a run has locked it. */
+/** What the session's topology reads as: `TOPOLOGY`, unless a test says otherwise. */
 let currentTopology: TopologySummary = TOPOLOGY;
 
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
-  return { ...actual, useCurrentTopology: () => currentTopology };
+  return {
+    ...actual,
+    useCurrentTopology: () => currentTopology,
+    useTopologySchema: () => ({ data: undefined }),
+  };
 });
 
 const onFitView = vi.fn();
@@ -219,17 +226,22 @@ describe('menu for a bus', () => {
     });
   });
 
-  it('Add element here is greyed out, with the reason, once a run has locked the system', async () => {
+  it('Add element here works after a run, and is greyed out with the reason while one is under way', async () => {
     currentTopology = { ...TOPOLOGY, state: 'committed' };
+    act(() => usePflowStore.setState({ isRunning: true }));
     const menu = await openMenu(BUS);
     const item = within(menu).getByTestId('sld-context-add-element');
     expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item).toHaveTextContent('A run has fixed the system.');
-    expect(item).toHaveTextContent('Reset run');
+    expect(item).toHaveTextContent('Wait for the power flow to finish.');
     // The other items of the bus do not depend on it.
     expect(within(menu).getByTestId('sld-context-fault')).not.toHaveAttribute('aria-disabled');
     fireEvent.click(item);
     expect(useCaseStore.getState().addPanelOpen).toBe(false);
+
+    act(() => usePflowStore.setState({ isRunning: false }));
+    expect(item).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(item);
+    expect(useCaseStore.getState().addPanelOpen).toBe(true);
   });
 
   it('Fault here opens the Add disturbance dialog on a fault at this bus, and Add schedules it', async () => {
@@ -237,19 +249,21 @@ describe('menu for a bus', () => {
     await openMenu(BUS);
     await userEvent.click(screen.getByTestId('sld-context-fault'));
     const dialog = await screen.findByTestId('add-event-dialog');
-    expect(within(dialog).getByTestId('fault-spec-form')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('fault-form')).toBeInTheDocument();
     expect((within(dialog).getByTestId('bus-idx-select') as HTMLSelectElement).value).toBe('1');
     // Nothing is scheduled until the user has seen the times and pressed Add.
     expect(useDisturbanceStore.getState().disturbances).toHaveLength(0);
 
     await userEvent.click(within(dialog).getByTestId('add-event-save'));
     const [added] = useDisturbanceStore.getState().disturbances;
-    expect(added?.spec).toMatchObject({ kind: 'fault', bus_idx: 1, tf: 1, tc: 1.1 });
+    expect(added?.spec).toMatchObject({ kind: 'bus_fault', bus: 'bus:1', t_on: 1, t_clear: 1.1 });
     // It says where the fault went: the sidebar may be on its other tab.
     expect(success).toHaveBeenCalledWith(
-      expect.any(String),
+      'Fault on bus BUS1 (idx 1) at 1 s',
       expect.objectContaining({
-        description: expect.stringContaining('Disturbances in the left sidebar (Project tab)'),
+        description: expect.stringContaining(
+          'Disturbances in the time-domain setup (Analysis tab)',
+        ),
       }),
     );
     await waitFor(() => expect(screen.queryByTestId('add-event-dialog')).toBeNull());
@@ -261,18 +275,6 @@ describe('menu for a bus', () => {
     const dialog = await screen.findByTestId('add-event-dialog');
     await userEvent.click(within(dialog).getByTestId('add-event-cancel'));
     expect(useDisturbanceStore.getState().disturbances).toHaveLength(0);
-  });
-
-  it('sends a numeric idx as a number and a named one as a string, as the forms do', async () => {
-    const named: SldContextTarget = { kind: 'bus', idx: 'BUS_X', name: 'BUS_X', nodeId: 'BUS_X' };
-    await openMenu(named);
-    await userEvent.click(screen.getByTestId('sld-context-fault'));
-    const dialog = await screen.findByTestId('add-event-dialog');
-    await userEvent.click(within(dialog).getByTestId('add-event-save'));
-    expect(useDisturbanceStore.getState().disturbances[0]?.spec).toMatchObject({
-      kind: 'fault',
-      bus_idx: 'BUS_X',
-    });
   });
 });
 
@@ -344,7 +346,7 @@ describe('Plot voltage', () => {
   });
 
   it('says the bus is not in the run when the run did not record it', async () => {
-    startRun(['Bus_2_v']);
+    startRun(['voltage|bus:2']);
     await openMenu(BUS);
     const item = screen.getByTestId('sld-context-plot-voltage');
     expect(item).toHaveAttribute('data-disabled');
@@ -352,12 +354,12 @@ describe('Plot voltage', () => {
   });
 
   it('adds the voltage to the plot of the run and brings the plot up', async () => {
-    startRun(['Bus_1_v', 'Bus_1_a', 'Bus_2_v']);
-    usePlotStore.getState().setSelection('run-1', new Set(['Bus_2_v']));
+    startRun(['voltage|bus:1', 'voltage_angle|bus:1', 'voltage|bus:2']);
+    usePlotStore.getState().setSelection('run-1', new Set(['voltage|bus:2']));
     useLayoutStore.setState({
-      bottomDrawerCollapsed: true,
+      resultsCollapsed: true,
       drawerHasUnreadResults: true,
-      activeAnalysisSubTab: 'eig',
+      activeResultsTab: 'eig',
     });
     await openMenu(BUS);
     const item = screen.getByTestId('sld-context-plot-voltage');
@@ -366,22 +368,21 @@ describe('Plot voltage', () => {
 
     // Added to what was already drawn, not in place of it.
     expect([...(usePlotStore.getState().selectedByRun['run-1'] ?? [])].sort()).toEqual([
-      'Bus_1_v',
-      'Bus_2_v',
+      'voltage|bus:1',
+      'voltage|bus:2',
     ]);
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('plot');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('plot');
+    expect(layout.resultsCollapsed).toBe(false);
     expect(layout.drawerHasUnreadResults).toBe(false);
   });
 
   it('plots into the run that is active, not an older one', async () => {
-    useRunsStore.getState().startRun({ runId: 'old', tf: 5, columnNames: ['Bus_1_v'] });
-    useRunsStore.getState().startRun({ runId: 'new', tf: 5, columnNames: ['Bus_1_v'] });
+    useRunsStore.getState().startRun({ runId: 'old', tf: 5, columnNames: ['voltage|bus:1'] });
+    useRunsStore.getState().startRun({ runId: 'new', tf: 5, columnNames: ['voltage|bus:1'] });
     await openMenu(BUS);
     await userEvent.click(screen.getByTestId('sld-context-plot-voltage'));
-    expect(usePlotStore.getState().selectedByRun['new']?.has('Bus_1_v')).toBe(true);
+    expect(usePlotStore.getState().selectedByRun['new']?.has('voltage|bus:1')).toBe(true);
     expect(usePlotStore.getState().selectedByRun['old']).toBeUndefined();
   });
 });
@@ -403,25 +404,32 @@ describe('menu for a line or transformer', () => {
     expect(within(menu).getByTestId('sld-context-menu-title')).toHaveTextContent(/^Transformer /);
   });
 
-  it('Inspect selects the line (a transformer as a transformer)', async () => {
+  it('Inspect selects the line', async () => {
     await openMenu(BRANCH);
     await userEvent.click(screen.getByTestId('sld-context-inspect'));
     expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'line', idx: '5' });
-    cleanup();
+  });
+
+  it('Inspect selects a transformer as a transformer', async () => {
+    const { lines } = TOPOLOGY;
+    const five = lines.filter((line) => String(line.idx) === '5');
+    useCaseStore.setState({ topology: { ...TOPOLOGY, lines: [], transformers: five } });
     await openMenu({ ...BRANCH, transformer: true });
     await userEvent.click(screen.getByTestId('sld-context-inspect'));
     expect(useCaseStore.getState().selectedElement).toEqual({ kind: 'transformer', idx: '5' });
   });
 
-  it('Trip line opens the dialog on a toggle of this line, and Add schedules it', async () => {
+  it('Trip line opens the dialog on a trip of this line, and Add schedules it', async () => {
     await openMenu(BRANCH);
     await userEvent.click(screen.getByTestId('sld-context-trip-line'));
     const dialog = await screen.findByTestId('add-event-dialog');
-    expect(within(dialog).getByTestId('toggle-spec-form')).toBeInTheDocument();
-    expect((within(dialog).getByTestId('toggle-dev-idx') as HTMLSelectElement).value).toBe('5');
+    expect(within(dialog).getByTestId('trip-form')).toBeInTheDocument();
+    expect((within(dialog).getByTestId('trip-element') as HTMLSelectElement).value).toBe(
+      'branch:1-2-1',
+    );
     await userEvent.click(within(dialog).getByTestId('add-event-save'));
     const [added] = useDisturbanceStore.getState().disturbances;
-    expect(added?.spec).toMatchObject({ kind: 'toggle', model: 'Line', dev_idx: 5, t: 1 });
+    expect(added?.spec).toMatchObject({ kind: 'branch_trip', target: 'branch:1-2-1', t: 1 });
   });
 });
 
@@ -579,10 +587,10 @@ describe('menu for a generator, load, shunt or controller', () => {
       name: 'PQ_1',
       nodeId: 'load-PQ_1',
     };
-    let menu = await openMenu(target, { moveBlocked: 'A run has locked the system.' });
+    let menu = await openMenu(target, { moveBlocked: 'Wait for the power flow to finish.' });
     let item = within(menu).getByTestId('sld-context-move-to-bus');
     expect(item).toHaveAttribute('data-disabled');
-    expect(item).toHaveTextContent('A run has locked the system.');
+    expect(item).toHaveTextContent('Wait for the power flow to finish.');
     cleanup();
     menu = await openMenu(target, { locked: true });
     item = within(menu).getByTestId('sld-context-move-to-bus');
@@ -829,7 +837,7 @@ describe('menu for a draft', () => {
   const DRAFT: SldContextTarget = {
     kind: 'draft',
     id: 'draft-1',
-    name: 'PQ load PQ_3',
+    name: 'Load PQ_3',
     nodeId: 'draft-1',
   };
 
@@ -846,11 +854,9 @@ describe('menu for a draft', () => {
 
   it('is titled with the draft, and offers its form, a move by the keys, and its deletion', async () => {
     const menu = await openMenu(DRAFT);
-    expect(within(menu).getByTestId('sld-context-menu-title')).toHaveTextContent(
-      'Draft PQ load PQ_3',
-    );
+    expect(within(menu).getByTestId('sld-context-menu-title')).toHaveTextContent('Draft Load PQ_3');
     expect(within(menu).getByTestId('sld-context-edit-draft')).toHaveTextContent(
-      'Edit in the Inspector',
+      'Edit in the Properties tab',
     );
     expect(within(menu).getByTestId('sld-context-move')).toBeInTheDocument();
     expect(within(menu).getByTestId('sld-context-delete-draft')).toHaveTextContent('Delete draft');
@@ -859,8 +865,8 @@ describe('menu for a draft', () => {
     expect(within(menu).queryByTestId('sld-context-edit-route')).toBeNull();
   });
 
-  it('Connect to a bus asks for the bus, whatever a run has locked: a draft is not in the system', async () => {
-    const menu = await openMenu(DRAFT, { moveBlocked: 'A run has locked the system.' });
+  it('Connect to a bus asks for the bus, whatever run is under way: a draft is not in the system', async () => {
+    const menu = await openMenu(DRAFT, { moveBlocked: 'Wait for the power flow to finish.' });
     const item = within(menu).getByTestId('sld-context-move-to-bus');
     expect(item).toHaveTextContent('Connect to a bus…');
     expect(item).not.toHaveAttribute('data-disabled');
@@ -868,7 +874,7 @@ describe('menu for a draft', () => {
     expect(onMoveToBus).toHaveBeenCalledExactlyOnceWith('draft-1');
   });
 
-  it('Edit in the Inspector picks the draft and opens an Inspector that was folded away', async () => {
+  it('Edit in the Properties tab picks the draft and opens an Inspector that was folded away', async () => {
     useCaseStore.setState({ selectedElement: { kind: 'bus', idx: '1' } });
     useLayoutStore.setState({ rightInspectorCollapsed: true });
     await openMenu(DRAFT);
@@ -885,7 +891,7 @@ describe('menu for a draft', () => {
     await userEvent.click(screen.getByTestId('sld-context-delete-draft'));
     expect(useDraftsStore.getState().byCase[CASE]).toBeUndefined();
     expect(info).toHaveBeenCalledWith(
-      'Draft deleted: PQ load PQ_3',
+      'Draft deleted: Load PQ_3',
       expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }),
     );
   });

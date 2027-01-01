@@ -23,8 +23,10 @@ import { DaeVariablePicker } from './DaeVariablePicker';
 import { Button } from '@/components/ui/button';
 import { useRunsStore, MAX_RETENTION_LIMIT } from '@/store/runs';
 import { useSessionStore } from '@/store/session';
-import { engineLoadModels, engineRoutineOptions } from '@/lib/engines';
-import type { TdsLoadModel } from '@/lib/engines';
+import { LeaveOutUnsupported } from '@/components/analyses/LeaveOutUnsupported';
+import { useRunEngine } from '@/lib/chosenEngines';
+import { engineLoadModels, engineTakesTdsField, type TdsField } from '@/lib/engines';
+import { LOAD_MODEL_CHOICES } from '@/lib/loadModel';
 
 /**
  * TdsConfigPanel — compact form for the TDS run parameters.
@@ -44,7 +46,7 @@ import type { TdsLoadModel } from '@/lib/engines';
  *   frequency (``gen_state`` ω) are always plottable without re-running;
  *   the remaining groups stay opt-in to keep default memory + plot
  *   clutter low. The set is fixed at run-start — pick groups BEFORE
- *   clicking Run TDS.
+ *   clicking Run time domain.
  * - ``daeVars`` (ANDES variables to record by name): picked in
  *   ``DaeVariablePicker``, any state or algebraic variable of the loaded models,
  *   fixed at run-start like the groups. Empty by default.
@@ -88,22 +90,6 @@ const VAR_GROUP_HINTS: Record<TdsVarGroup, string> = {
   load_pq: 'Real + reactive consumption (MW / MVAr) per PQ load.',
 };
 
-/** The wording of one load model choice, by value. */
-const LOAD_MODEL_WORDING: Record<TdsLoadModel, { label: string; hint: string }> = {
-  impedance: {
-    label: 'Constant impedance',
-    hint: "Loads draw power as fixed impedances. The server's default.",
-  },
-  power: {
-    label: 'Constant power',
-    hint: 'Loads draw fixed real and reactive power.',
-  },
-  'as-case': {
-    label: 'As the case defines',
-    hint: 'Each load keeps the model the case gives it.',
-  },
-};
-
 const INTEGRATOR_OPTIONS: ReadonlyArray<{
   value: TdsIntegrator;
   step: 'fixed' | 'variable';
@@ -114,7 +100,7 @@ const INTEGRATOR_OPTIONS: ReadonlyArray<{
     value: 'trapezoidal',
     step: 'fixed',
     label: 'Trapezoidal (fixed-step)',
-    hint: 'ANDES default. Uses h above; ignores rtol / atol.',
+    hint: 'Uses h above; ignores rtol / atol.',
   },
   {
     value: 'backeuler',
@@ -163,20 +149,17 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
   const resetTdsConfigOverrides = useUiStore((s) => s.resetTdsConfigOverrides);
   const retentionLimit = useRunsStore((s) => s.retentionLimit);
   const setRetentionLimit = useRunsStore((s) => s.setRetentionLimit);
-  // The load model an engine that takes one (Sienna) is asked for.
+  // The load model an engine that takes one is asked for.
   const tdsLoadModel = useUiStore((s) => s.tdsLoadModel);
   const setTdsLoadModel = useUiStore((s) => s.setTdsLoadModel);
-  const engine = useSessionStore((s) => s.engine);
+  const engine = useRunEngine('tds');
   const engines = useSessionStore((s) => s.engines);
 
-  // What the session's engine takes. An engine with a `routine_options.tds`
-  // block (Sienna) refuses the ANDES-only run options, so the integrator, the
-  // var groups, the ANDES variables, the controllers and the overrides are
-  // hidden; its `load_model` choices are offered instead. An engine without
-  // the block (ANDES, or a list not loaded yet) renders as it always did.
+  // Only what the engine of the run takes is offered: it refuses a request with
+  // a field it does not know.
   const loadModels = engineLoadModels(engines, engine);
   const takesLoadModel = loadModels !== null && loadModels.length > 0;
-  const andesOnlyOptions = engineRoutineOptions(engines, engine, 'tds') !== null;
+  const takes = (field: TdsField) => engineTakesTdsField(engines, engine, field);
 
   // Raw text inputs so users can clear + re-type without clobbering.
   // We intentionally do NOT re-sync from the store on every render — if
@@ -328,7 +311,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
     <section
       data-testid="tds-config-panel"
       aria-label="TDS run configuration"
-      className={cn('flex h-full flex-col gap-3 p-3', className)}
+      className={cn('flex h-full min-w-0 flex-col gap-3 p-3', className)}
     >
       <header className="flex items-center justify-between">
         <h2 className="text-foreground text-sm font-semibold">TDS configuration</h2>
@@ -343,30 +326,30 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </Button>
       </header>
 
-      <p className="text-muted-foreground text-xs leading-snug">
-        Parameters forwarded to the substrate when you click <strong>Run TDS</strong>.
-      </p>
+      <p className="text-muted-foreground text-xs leading-snug">Settings of the next run.</p>
 
       <NumberField
         id="tds-config-tf"
-        label="tf — end time (s)"
+        label="End time (tf, s)"
         value={tfText}
         onChange={(t) => setNumber('tf', t)}
         error={errors.tf}
         hint="The simulated time the run stops at, in seconds. A disturbance set for a later time is never reached."
       />
 
-      {!isVariableStep || andesOnlyOptions ? (
+      <LeaveOutUnsupported routine="tds" />
+
+      {!isVariableStep || !takes('integrator') ? (
         <NumberField
           id="tds-config-h"
-          label="h — fixed step (s, optional)"
+          label="Fixed step (h, s, optional)"
           value={hText}
           onChange={setHValue}
           error={errors.h}
           hint={
-            andesOnlyOptions
-              ? "Largest step (s); leave blank for the engine's default."
-              : 'Leave blank for the ANDES default (1/30 s). The variable-step integrators ignore h; use max_step.'
+            takes('integrator')
+              ? 'Leave blank for 1/30 s. The variable-step integrators ignore h; use max_step.'
+              : "Largest step (s); leave blank for the engine's default."
           }
           placeholder="1/30 (default)"
         />
@@ -375,39 +358,13 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
       {takesLoadModel ? (
         <fieldset className="flex flex-col gap-1.5" data-testid="tds-config-load-model">
           <legend className="text-muted-foreground text-xs font-medium">Load model</legend>
-          <label
-            htmlFor="tds-config-load-model-default"
-            className={cn(
-              'flex items-start gap-2',
-              'cursor-pointer rounded px-1 py-1',
-              'hover:bg-muted/40 transition-colors',
-            )}
-          >
-            <input
-              id="tds-config-load-model-default"
-              data-testid="tds-config-load-model-default"
-              type="radio"
-              name="tds-config-load-model"
-              checked={tdsLoadModel === null}
-              onChange={() => setTdsLoadModel(null)}
-              className={cn(
-                'border-border mt-0.5 h-3.5 w-3.5 border',
-                'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
-              )}
-            />
-            <span className="flex flex-col">
-              <span className="text-foreground text-xs">Server default</span>
-              <span className="text-muted-foreground text-[10px] leading-snug">
-                Send no load model; the run uses the server's choice (constant impedance).
-              </span>
-            </span>
-          </label>
-          {loadModels.map((value) => {
-            const id = `tds-config-load-model-${value}`;
-            const wording = LOAD_MODEL_WORDING[value];
+          {LOAD_MODEL_CHOICES.filter(
+            ({ value }) => value === null || loadModels.includes(value),
+          ).map(({ value, label, hint }) => {
+            const id = `tds-config-load-model-${value ?? 'as-case'}`;
             return (
               <label
-                key={value}
+                key={id}
                 htmlFor={id}
                 className={cn(
                   'flex items-start gap-2',
@@ -420,7 +377,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                   data-testid={id}
                   type="radio"
                   name="tds-config-load-model"
-                  checked={tdsLoadModel === value}
+                  checked={(tdsLoadModel === 'as-case' ? null : tdsLoadModel) === value}
                   onChange={() => setTdsLoadModel(value)}
                   className={cn(
                     'border-border mt-0.5 h-3.5 w-3.5 border',
@@ -428,10 +385,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                   )}
                 />
                 <span className="flex flex-col">
-                  <span className="text-foreground text-xs">{wording.label}</span>
-                  <span className="text-muted-foreground text-[10px] leading-snug">
-                    {wording.hint}
-                  </span>
+                  <span className="text-foreground text-xs">{label}</span>
+                  <span className="text-muted-foreground text-[10px] leading-snug">{hint}</span>
                 </span>
               </label>
             );
@@ -439,7 +394,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </fieldset>
       ) : null}
 
-      {!andesOnlyOptions ? (
+      {takes('integrator') ? (
         <fieldset className="flex flex-col gap-1.5" data-testid="tds-config-integrator">
           <legend className="text-muted-foreground text-xs font-medium">Integrator</legend>
           {INTEGRATOR_OPTIONS.map((opt, i) => {
@@ -493,7 +448,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </fieldset>
       ) : null}
 
-      {!andesOnlyOptions && isManual ? (
+      {takes('integrator') && isManual ? (
         <div
           data-testid="tds-config-tolerance-overrides"
           className="border-border/60 bg-muted/30 flex flex-col gap-2 rounded border p-2"
@@ -504,7 +459,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           </p>
           <NumberField
             id="tds-config-rtol"
-            label="rtol — relative tolerance"
+            label="Relative tolerance (rtol)"
             value={rtolText}
             onChange={(t) => setToleranceNumber('rtol', t)}
             error={toleranceErrors.rtol}
@@ -512,7 +467,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           />
           <NumberField
             id="tds-config-atol"
-            label="atol — absolute tolerance"
+            label="Absolute tolerance (atol)"
             value={atolText}
             onChange={(t) => setToleranceNumber('atol', t)}
             error={toleranceErrors.atol}
@@ -520,7 +475,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           />
           <NumberField
             id="tds-config-max-step"
-            label="max_step — upper bound on step (s)"
+            label="Largest step (max_step, s)"
             value={maxStepText}
             onChange={(t) => setToleranceNumber('maxStep', t)}
             error={toleranceErrors.maxStep}
@@ -528,7 +483,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
           />
           <NumberField
             id="tds-config-min-step"
-            label="min_step — lower bound on step (s)"
+            label="Smallest step (min_step, s)"
             value={minStepText}
             onChange={(t) => setToleranceNumber('minStep', t)}
             error={toleranceErrors.minStep}
@@ -537,7 +492,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </div>
       ) : null}
 
-      {!andesOnlyOptions ? (
+      {takes('vars') ? (
         <fieldset
           className="flex flex-col gap-1.5"
           data-testid="tds-config-vars"
@@ -550,8 +505,8 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
             data-testid="tds-config-vars-fixed-hint"
             className="text-muted-foreground text-[10px] leading-snug"
           >
-            Fixed at run-start — pick the groups you want plotted BEFORE clicking Run TDS. Voltage +
-            frequency stream by default.
+            Pick the groups you want plotted before you run: a run that has started keeps the groups
+            it was given. Voltage and frequency are on by default.
           </p>
           {TDS_VAR_GROUPS.map((group) => {
             const id = `tds-config-var-${group}`;
@@ -599,20 +554,20 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
         </fieldset>
       ) : null}
 
-      {!andesOnlyOptions ? <DaeVariablePicker /> : null}
+      {takes('dae_vars') ? <DaeVariablePicker /> : null}
 
-      {!andesOnlyOptions ? <ControllersEditor /> : null}
+      {takes('controllers') ? <ControllersEditor /> : null}
 
       <NumberField
         id="tds-config-max-rate"
-        label="max_rate_hz — UI output clamp"
+        label="Most samples a second (max_rate_hz)"
         value={maxRateText}
         onChange={(t) => setNumber('maxRateHz', t)}
         error={errors.maxRateHz}
-        hint="Power-user override. Higher values raise memory + redraw cost."
+        hint="The most the page is sent and draws. A higher value takes more memory and drawing time."
       />
 
-      {!andesOnlyOptions ? (
+      {takes('tds_config_overrides') ? (
         <details className="group" data-testid="tds-config-advanced">
           <summary
             className={cn(
@@ -620,17 +575,16 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
               'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
             )}
           >
-            Advanced — ANDES TDS config overrides
+            Advanced: ANDES TDS config overrides
           </summary>
           <div
             data-testid="tds-config-overrides-editor"
             className="border-border/60 bg-muted/30 mt-2 flex flex-col gap-2 rounded border p-2"
           >
             <p className="text-muted-foreground text-[10px] leading-snug">
-              Forward additional <code className="font-mono">ss.TDS.config</code> keys to the
-              substrate (e.g. <code className="font-mono">tol</code>,{' '}
-              <code className="font-mono">max_iter</code>). Leave empty to send no overrides.
-              Unknown keys are rejected by the substrate.
+              Send further <code className="font-mono">ss.TDS.config</code> keys to the server (e.g.{' '}
+              <code className="font-mono">tol</code>, <code className="font-mono">max_iter</code>).
+              Leave empty to send no overrides. Unknown keys are rejected by the server.
             </p>
 
             {/* Shared autocomplete list for every key input. */}
@@ -654,7 +608,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                   className="flex flex-col gap-1"
                   data-testid={`tds-config-override-${idx}`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Input
                       list="tds-config-override-keys"
                       aria-label={`Override key ${idx + 1}`}
@@ -662,7 +616,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
                       value={row.key}
                       onChange={(t) => updateOverrideRow(idx, { key: t })}
                       placeholder="key"
-                      className="h-7 flex-1 font-mono text-xs"
+                      className="h-7 min-w-0 flex-1 font-mono text-xs"
                     />
                     <Input
                       inputMode="decimal"
@@ -717,7 +671,7 @@ export function TdsConfigPanel({ className }: TdsConfigPanelProps) {
 
       <FieldRow
         id="tds-config-retention"
-        label={`Retention — completed runs to keep (max ${MAX_RETENTION_LIMIT})`}
+        label={`Completed runs to keep (max ${MAX_RETENTION_LIMIT})`}
         hint={`The active run, and any run you pin or name, is kept on top of it. Per-run memory budget shrinks as you raise this; default ${5}.`}
       >
         <div className="flex items-center gap-2">

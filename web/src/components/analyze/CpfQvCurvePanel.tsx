@@ -11,29 +11,23 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { RunFooter } from '@/components/analyses/RunFooter';
 import { BusIdxSelect } from '@/components/elements/BusIdxSelect';
-import { CPFCurveChart } from './CPFCurveChart';
-import { CpfGeneratorPanel } from './CpfGeneratorPanel';
 import { CpfQLimitsSwitch } from './CpfQLimitsSwitch';
 import { RunReadinessNote } from './RunReadinessNote';
 import { ProblemDetailsError } from '@/api/client';
 import { ProblemDetailsErrorSurface } from '@/components/error/ProblemDetailsErrorSurface';
 import type { RecoveryDescriptor } from '@/lib/recovery';
-import type { CpfResult } from '@/api/types';
 
 /**
- * CpfQvCurvePanel — the entirely-new CPF QV-curve UI (v3.1 Unit 13).
- *
- * Mounts as the ``qv`` sub-mode under the Analyze panel's CPF sub-tab.
- * Drives the EXISTING ``useCpfQvRun`` hook: the user picks a bus
- * (reusing ``BusIdxSelect``), clicks Run, and a single-bus QV-curve
- * (V vs reactive injection Q) renders via the shared ``CPFCurveChart``
- * (which already relabels its X-axis to "Q injection" when the result's
- * ``mode === 'qv'``).
+ * CpfQvCurvePanel: the setup of a QV curve, the ``qv`` variant of the
+ * continuation power flow. The user picks a bus (``BusIdxSelect``) and clicks
+ * Run; ``useCpfQvRun`` puts the result in ``useAnalyzeStore.cpfResult``, which
+ * the Results bar draws as it draws a nose curve, with the axis named for Q.
  *
  * Error / recovery routing:
  *
- * - **409 prerequisite** (no converged PF) — renders the warning-toned
+ * - **409 prerequisite** (a generator past a Q limit that is enforced) — renders the warning-toned
  *   recovery banner via ``<ProblemDetailsErrorSurface>`` carrying the
  *   substrate's ``run-pflow`` recovery descriptor (or a synthesised one
  *   during the staged rollout). The ``<RecoveryActionButton>`` routes
@@ -41,18 +35,8 @@ import type { CpfResult } from '@/api/types';
  * - **generic 4xx / 5xx** — danger-toned banner with the ProblemDetails
  *   detail copy.
  *
- * The panel owns its own QV result locally rather than threading
- * through ``useAnalyzeStore.cpfResult`` so the nose-curve sub-mode and
- * the QV sub-mode don't clobber each other's last render when the user
- * switches between them. (``useCpfQvRun`` ALSO writes the shared store
- * + query cache as a side-effect — that's the hook's existing
- * behaviour — but this panel reads from its own mutation data so the
- * QV chart is stable regardless.)
- *
  * Generator Q limits are the power-flow options' switch, shown here by
- * ``CpfQLimitsSwitch`` and read by ``useCpfQvRun`` when the run starts;
- * what the generators did along the curve follows it
- * (``CpfGeneratorPanel``).
+ * ``CpfQLimitsSwitch`` and read by ``useCpfQvRun`` when the run starts.
  *
  * Test hooks:
  * - ``data-testid="cpf-qv-panel"`` outer section.
@@ -61,7 +45,6 @@ import type { CpfResult } from '@/api/types';
  * - ``data-testid="cpf-qv-run"`` Run button.
  * - ``data-testid="cpf-qv-prerequisite-error"`` 409 recovery banner.
  * - ``data-testid="cpf-qv-error"`` generic error banner.
- * - the chart surfaces via ``CPFCurveChart``'s ``cpf-curve`` testid.
  */
 
 export interface CpfQvCurvePanelProps {
@@ -73,13 +56,7 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
   const cpfQvRun = useCpfQvRun();
   const [busIdx, setBusIdx] = useState('');
 
-  // The QV result is read off the mutation directly so switching CPF
-  // sub-modes doesn't clobber the chart with the nose-curve result.
-  const qvResult: CpfResult | null = cpfQvRun.data ?? null;
-
-  // CPF (and its QV-curve mode) needs a converged operating point. Mirror
-  // the EIG/CPF-nose/SE-Run pattern: gate on readiness and surface a
-  // pre-click tooltip ("Run PFlow first…") instead of only a post-click 409.
+  // Why the run cannot start now (another one is under way), said before the click.
   const readiness = useRunReadiness('cpf');
 
   // A run refused for the state of the power flow (409) stops being true once
@@ -121,6 +98,8 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
             className="min-w-[160px]"
           />
         </div>
+      </div>
+      <RunFooter>
         <CpfQvRunButton
           disabled={runDisabled}
           isPending={cpfQvRun.isPending}
@@ -132,33 +111,25 @@ export function CpfQvCurvePanel({ className }: CpfQvCurvePanelProps) {
           // there as the inline affordance).
           disabledReason={cpfQvRun.isPending ? null : readiness.disabledReason}
         />
-        {qvResult !== null ? (
-          <span data-testid="cpf-qv-summary" className="text-muted-foreground text-[10px]">
-            QV-curve — {qvResult.lambdas.length} steps; max Q = {qvResult.max_lam.toFixed(4)}
-          </span>
-        ) : null}
-      </div>
 
-      {/* The visible form of the Run button's reason. The PF prerequisite
+        {/* The visible form of the Run button's reason. The PF prerequisite
           comes first (it is the deeper gate); once PF is ready, the only gate
           left is the unpicked bus, which gets its own line. */}
-      <RunReadinessNote routine="cpf" testId="cpf-qv-run" />
-      {readiness.ready && busMissing ? (
-        <p
-          id="cpf-qv-run-hint"
-          data-testid="cpf-qv-run-hint"
-          className="text-muted-foreground text-xs leading-snug"
-        >
-          Choose a bus above to enable Run QV-curve.
-        </p>
-      ) : null}
+        <RunReadinessNote routine="cpf" testId="cpf-qv-run" />
+        {readiness.ready && busMissing ? (
+          <p
+            id="cpf-qv-run-hint"
+            data-testid="cpf-qv-run-hint"
+            className="text-muted-foreground text-xs leading-snug"
+          >
+            Choose a bus above to enable Run QV-curve.
+          </p>
+        ) : null}
+      </RunFooter>
 
       <CpfQLimitsSwitch idPrefix="cpf-qv" />
 
       <CpfQvError error={qvError} />
-
-      <CPFCurveChart result={qvResult} className="min-h-[300px] flex-shrink-0" />
-      <CpfGeneratorPanel result={qvResult} className="flex-shrink-0" />
     </section>
   );
 }
@@ -239,7 +210,7 @@ function CpfQvError({ error }: { error: Error | null }) {
         testId="cpf-qv-prerequisite-error"
         hideRawDisclosure
         error={{
-          title: error.detail ?? 'Run PFlow first.',
+          title: error.detail ?? 'Run the power flow first.',
           recovery,
         }}
       />

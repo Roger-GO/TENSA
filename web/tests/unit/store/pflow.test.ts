@@ -9,6 +9,7 @@ import { parseRunId } from '@/api/types';
 import type { PflowResult } from '@/api/types';
 
 const SOLVED: PflowResult = {
+  engine: 'andes',
   run_id: parseRunId('run-1'),
   converged: true,
   iterations: 4,
@@ -30,6 +31,7 @@ const SOLVED: PflowResult = {
 };
 
 const DIVERGED: PflowResult = {
+  engine: 'andes',
   run_id: parseRunId('run-2'),
   converged: false,
   iterations: 25,
@@ -40,6 +42,7 @@ const DIVERGED: PflowResult = {
 
 // What ``GET /operating-point`` answers with after a time-domain run.
 const OPERATING_POINT: PflowResult = {
+  engine: 'andes',
   run_id: parseRunId('run-3'),
   converged: true,
   iterations: 0,

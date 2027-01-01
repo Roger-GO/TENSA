@@ -1,4 +1,4 @@
-"""What ANDES said while a command ran: ``GET /sessions/{id}/messages``."""
+"""What the engines and TENSA said while a command ran: ``GET /sessions/{id}/messages``."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ MessageLevelSchema = Literal["info", "warning", "error"]
 
 
 class SessionMessageSchema(BaseModel):
-    """One message in a session's log: something ANDES reported while the
-    session's worker ran a command."""
+    """One message in a session's log: something an engine or TENSA reported while
+    a command ran."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -30,30 +30,35 @@ class SessionMessageSchema(BaseModel):
     )
     time: float = Field(
         ...,
-        description="Unix time, in seconds, at which ANDES logged the message.",
+        description="Unix time, in seconds, at which it was said.",
     )
     level: MessageLevelSchema = Field(
         ...,
         description=(
-            "``info`` for what ANDES reports about a run's progress, ``warning`` "
+            "``info`` for how a run went and what was assumed for it, ``warning`` "
             "for something that may make a result wrong (a device whose "
             "initialisation failed, a limit that was not adjusted), ``error`` for "
             "what stopped the command."
         ),
     )
+    engine: str | None = Field(
+        default=None,
+        description="The engine that said it, or null for what TENSA says itself.",
+    )
     logger: str = Field(
         ...,
         description=(
             "Name of the logger that said it: an ANDES module (``andes.routines.pflow``), or "
-            "``tensa.notice`` for what the server worked out itself because ANDES does not "
-            "log it (a generator switched from PV to PQ, a load turned into an impedance)."
+            "``tensa.notice`` for what TENSA says: why a run of an engine failed or ended early, "
+            "what was left out or assumed, a generator switched from PV to PQ."
         ),
     )
     source: str = Field(
         ...,
         description=(
             "The command the worker was running: ``load_case``, ``run_pflow``, "
-            "``run_tds``, ``run_eig``, ... Empty for a message logged between commands."
+            "``run_tds``, ``run_eig``, ..., or the analysis an engine was asked for (``uc``). "
+            "Empty for a message logged between commands."
         ),
     )
     text: str = Field(
@@ -69,7 +74,7 @@ class SessionMessageSchema(BaseModel):
         ...,
         ge=1,
         description=(
-            "How many times in a row ANDES logged this exact message, which is "
+            "How many times in a row this exact message was said, which is "
             "kept once (a solver that warns on every step). The count can grow "
             "after the message was read: it is then numbered again."
         ),

@@ -67,8 +67,9 @@ that.
 
 The continuation starts from the power flow as it was solved. If that left a
 generator past a limit, holding it there from the first step would open the curve
-with a jump, so the run is refused instead and the caller is told to solve the
-power flow with the limits on (:func:`generators_past_limits`). Without
+with a jump, so the run is refused instead (:func:`generators_past_limits`): the
+power flow of a run that enforces the limits keeps them, unless the request says
+otherwise. Without
 enforcement the limiters are switched off for the run: the generators the base
 power flow holds stay held (their flags are what the solution rests on) and no
 other switches.
@@ -142,6 +143,7 @@ import numpy as np
 
 from tensa.core.cpf_result import CpfGeneratorTrace, CpfLimitEvent
 from tensa.core.errors import CpfPrerequisiteError, CpfRequestError, short_repr
+from tensa.core.pflow_options import fixed_q
 
 if TYPE_CHECKING:
     from andes.system import System
@@ -575,8 +577,8 @@ def _past_limits_message(past: list[PastLimit]) -> str:
     return (
         f"The power flow this continuation starts from leaves {n} "
         f"generator{'s' if n != 1 else ''} past a reactive limit ({shown}), so holding "
-        "generators to their limits would open the curve with a jump. Run the power flow "
-        "with reactive limits enforced first, then the continuation."
+        "generators to their limits would open the curve with a jump. Start it from a power "
+        "flow that keeps them: leave enforce_q_limits out of pflow, or turn it on there."
     )
 
 
@@ -686,6 +688,7 @@ class GeneratorPath:
         for g, group in enumerate(self._groups):
             model = group.model
             count = int(model.n)
+            fixed = fixed_q(getattr(model, "system", None))
             on = _in_service(model, count)
             qmin, qmax = _values(model.qmin, count), _values(model.qmax, count)
             setpoint = _values(model.v0, count)
@@ -695,16 +698,20 @@ class GeneratorPath:
                 if on[i] < _SET:
                     continue
                 bus = str(buses[i]) if i < len(buses) else ""
+                limits = fixed.get((group.name, device))
+                low, high = limits or (float(qmin[i]), float(qmax[i]))
                 traces.append(
                     CpfGeneratorTrace(
                         idx=str(device),
                         model=group.name,
                         bus=bus,
                         q=[float(point.q[g][i]) * self._mva for point in points],
-                        q_min=_scaled(qmin[i], self._mva),
-                        q_max=_scaled(qmax[i], self._mva),
+                        q_min=_scaled(low, self._mva),
+                        q_max=_scaled(high, self._mva),
                     )
                 )
+                if limits is not None:
+                    continue  # it holds no voltage, so it reaches no limit
                 for k, point in enumerate(points):
                     at_upper, at_lower = point.zu[g][i] > _SET, point.zl[g][i] > _SET
                     if at_upper or at_lower:

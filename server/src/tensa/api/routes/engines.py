@@ -1,4 +1,4 @@
-"""Engines endpoint: which engines this server can start a session for.
+"""Engines endpoint: which engines this server can run an analysis on.
 
 ``GET /engines`` lists every engine the server knows, available or not, with what
 each can do (``design/multiengine/spec.md``, section 7). It holds no session and
@@ -20,7 +20,7 @@ router = APIRouter()
     "/engines",
     openapi_extra={"x-tensa-gui-location": "auto"},
     operation_id="listEngines",
-    summary="List the engines the server can start a session for, with their capabilities.",
+    summary="List the engines an analysis can run on, with what each can do.",
     response_model=EngineList,
 )
 async def list_engines() -> EngineList:

@@ -12,8 +12,8 @@ Engines at the start: `andes` (ANDES 2.x, Python) and `sienna` (PowerSystems.jl 
 
 ## 2. Principles
 
-- **One engine per session.** A session is created for an engine and keeps it. Comparison is two sessions on one study, not one session with two engines.
-- **Additive.** A request that names no engine gets `andes` and every existing route answers as it does today. Nothing in this document changes an existing response for an ANDES session except by adding fields.
+- **No engine of a session.** A session holds a case and each run names its engine (`hub.md`, "A session is TENSA's", which replaced the one engine per session of the first version). Comparison is one study on several engines.
+- **Additive.** A request that names no engine is answered by the first engine that has the operation and is installed, and the answer names it. An existing request keeps working.
 - **TENSA's vocabulary is the one the API already speaks.** The API's kinds (`Bus`, `Line`, `PQ`, `PV`, `Slack`, `Shunt`, `GENROU`, `TGOV1`, ...) are ANDES class names today, plus one kind TENSA derives itself (a transformer is an ANDES `Line` with a tap, a shift, the `trans` flag or two rated voltages). They become TENSA kinds and keep their spelling. For the standard dynamic models that spelling is the PSS/E name, which Sienna's parser uses too; where another engine's name differs, its adapter holds the alias. An adapter must hand the API the same shapes the ANDES one does, which is what lets the UI draw a Sienna case with the code that draws an ANDES one. Concretely the Sienna adapter must: put elements in the same topology buckets; spell kinds the same; classify a transformer by what it is, not by ANDES's rule; and fill the link params the UI groups by (`bus`, `gen`, `syn`, `avr` and the converter chain's `reg`, `ree`, `rego`, `rea`, `rep`, as `web/src/lib/generatingUnits.ts` reads them).
 - **Identity does not belong to an engine.** Every element has a `key` built from the case (section 4). `idx` stays, as the engine's own handle.
 - **Nothing is dropped silently.** What an engine cannot represent, approximates or models differently is reported per element (section 8).
@@ -100,8 +100,9 @@ JSON. Quantities carry their unit in the field name or are per unit on a stated 
 Rules:
 
 - **Bases are stated, never implied.** A line's impedance is per unit on `base_mva` and the bus's `vn_kv`. A transformer's is on its own rating: the record carries `rate_mva` and its two rated voltages beside `r_pu` and `x_pu`, because PowerSystems stores transformer data on the device base and warns that the conversion needs a voltage-ratio correction when rated and bus voltages differ. A machine's parameters are on `mbase_mva`. Each adapter converts to what its engine stores and the round-trip test (below) holds the conversion.
-- `zip` gives the fractions at 1.0 pu: constant impedance, current, power, in that order.
+- `zip` gives the fractions at 1.0 pu: constant impedance, current, power, in that order. A load without one says nothing of how it follows the voltage, which `[0, 0, 1]` does. A reader leaves it out where the file has only what the format gives every load.
 - `type` of a bus is `pq`, `pv`, `ref` or `isolated`, with `"in_service"`. A PSS/E area-interchange slack is not a type: it is `"area_slack": true` on a `pv` or `ref` bus, when the reader can tell (PowerSystems marks it; ANDES's reader drops the area's `ISW`, so the identity reader supplies it). No engine is handed a bus type it may not know (spike item 3): the Sienna adapter turns `area_slack` into PowerSystems' `SLACK` only for packages that know it.
+- `angle_min_deg` and `angle_max_deg` of a line or a transformer are the limits of the angle of its `from` bus over its `to` bus, as `ANGMIN` and `ANGMAX` of a MATPOWER branch give them; null where the case has none. A result of an engine that holds no such limit says so in a note (`engines/angle_limits.py`).
 - `events` holds what a case file says happens in time: ANDES reads `Toggle` and `Fault` records from a `.dyr` (its `psse-dyr.yaml` maps them) and `Toggle`, `Fault`, `Alter` sheets from an xlsx. An adapter never passes them to a parser that cannot read them (spike item 4).
 - `dynamics[].model` is a TENSA dynamic kind (section 2). `values` is the model's parameters in the order of its PSS/E `.dyr` record, which is how ANDES (`psse-dyr.yaml`) and PowerSystems (`psse_dynamic_mapping.yaml`) both read them, by position. `names` is for people and is not read back. A model with no PSS/E record (an ANDES-only or Sienna-only model) carries `"vocabulary": "andes"` or `"sienna"` and a `params` object in that engine's names, and only that engine accepts it.
 - `ext.<engine>` carries what only one engine holds, verbatim: for ANDES the sheets of models the document has no place for; for Sienna components built in code (inverter parts, time series references, cost curves until section 5 grows fields for them).
@@ -178,21 +179,21 @@ The Sienna power flow result is read back from the system after `solve_and_store
 
 ### 6.3 `load_model`
 
-`impedance`, `power` or `as-case`. It states how loads behave in `tds` and `eig`. Default `impedance`, converted at the solved voltage. That is ANDES's own default (`PQ.config.p2z = q2z = 1`), so an ANDES session behaves as today, and it is what the spike needed for the engines to agree at all (spike items 1, 2). The Sienna adapter represents converted loads as `FixedAdmittance`.
+`impedance`, `power` or `as-case`. It states how loads behave in `tds` and `eig`. `as-case` is the default and the same as nothing asked: a load with a `zip` follows its shares, and one with none is a constant impedance. `impedance` and `power` make that of every load. The shares are of the power each load draws at the solved voltage, so the power flow does not change and a run starts from it. The rule is one for every engine (`engines/load_shares.py`, which also words the note of the result). The Sienna adapter represents a load that is a constant impedance as a `FixedAdmittance`.
 
 ### 6.4 Disturbances
 
 | Kind | Fields | `andes` | `sienna` (PSID) |
 |---|---|---|---|
-| `branch_trip` | `target`, `t` | `Toggle` on the line | `BranchTrip` |
-| `branch_close` | `target`, `t` | `Toggle` | one `NetworkSwitch` with the Ybus that has the branch back (`BranchImpedanceChange` needs the branch in service and cannot restore it) |
+| `branch_trip` | `target`, `t` | `Toggle` on the line | as `branch_close` (PSID's `BranchTrip` takes the wrong admittances out for a transformer with a tap ratio) |
+| `branch_close` | `target`, `t` | `Toggle` | one `NetworkSwitch` with the Ybus of the network as it is after the switching, whatever went out or came back before (`BranchImpedanceChange` needs the branch in service and cannot restore it) |
 | `bus_fault` | `bus`, `t_on`, `t_clear`, `r_pu`, `x_pu` | `Fault` (`tf`, `tc`, `rf`, `xf`) | two `NetworkSwitch` events; the adapter builds the faulted Ybus (fault admittance on the bus's diagonal) and the cleared one |
 | `gen_trip` | `target`, `t` | `Toggle` on the machine | `GeneratorTrip` |
-| `load_step` | `target`, `t`, `p_mw`, `q_mvar` | `Alter` on the load | one `LoadChange` per signal, on the component `load_model` left the load with, value on the load's own base |
-| `setpoint` | `target` (a generating unit), `signal` (`p_ref`, `v_ref`, `q_ref`, `omega_ref`), `value`, `t` | `Alter` | `ControlReferenceChange` on the unit's dynamic injector |
-| `set` | `target`, `param`, `value`, `t` | `Alter` | engine-specific, `ext` only |
+| `load_step` | `target`, `t`, `p_mw`, `q_mvar` | `Alter` on the load | a perturbation of TENSA's own on the load's constant-power and constant-impedance parts, which draw the new powers at the voltage the load started from (PSID's `LoadChange` does not take a `FixedAdmittance`, and leaves the reactive power of a `PowerLoad` on the wrong base) |
+| `setpoint` | `target` (a generating unit), `signal` (`p_ref`, `v_ref`, `q_ref`, `omega_ref`), `value`, optional `method`, `t` | `Alter` | the reference the initialised device holds, changed by the method; `p_ref` and `q_ref` per unit of the system base, `v_ref` of the bus voltage |
+| `set` | `target`, `param`, `value`, optional `method`, `t` | `Alter` | the event it stands for: the switch of a branch or a unit, the powers of a load, `r_pu` and `x_pu` of a branch, `angle_deg` of an infinite bus; any other parameter is refused, since PSID changes none during a run |
 
-- The existing disturbance route and its `FaultSpec` (`bus_idx`, `tf`, `tc`, `xf`, `rf`), `ToggleSpec` and `AlterSpec` stay as they are for ANDES sessions. The study document's names map to them as the table shows (`t_on` is `tf`, `t_clear` is `tc`).
+- The existing disturbance route and its `FaultSpec` (`bus_idx`, `tf`, `tc`, `xf`, `rf`), `ToggleSpec` and `AlterSpec` stay as they are. The study document's names map to them as the table shows (`t_on` is `tf`, `t_clear` is `tc`).
 - A `NetworkSwitch` takes a whole admittance matrix and PSID refuses one that splits the network. The Sienna adapter therefore owns a Ybus builder (PowerNetworkMatrices) and reports a disturbance that would island the system as unsupported for that engine, before the run.
 - All disturbances of a study are known before the run is built, which is already TENSA's rule ("disturbances require pre-setup state") and is how PSID works.
 
@@ -232,7 +233,7 @@ Quantity catalogue, first scope:
 - No engine gives the two relative quantities; they are arithmetic on the engine's values, done once in a shared module (`engines/frames.py`) for both engines, so the definition cannot drift. These are the quantities comparison uses for angles (spike item 5).
 - Second scope, each needing a producer in both engines first: `p_to` and `q_to` of a branch (the ANDES collector computes one end), `p` and `q` of a shunt, and bus `frequency` (ANDES has `BusFreq` devices; PSID has no bus frequency series).
 
-Streaming keeps Arrow IPC over the WebSocket, and keeps its shape: each frame is `t` plus one list column, and the names travel once in `stream_start.metadata.var_columns`. For an ANDES session those names stay as they are (`Bus_<idx>_v`, `Gen_<idx>_omega`, ...). A client asks for neutral names with `"names": "neutral"` in the `start_tds` frame or the batch request, and then each entry is `<quantity>|<key>`, with the relative quantities available. A Sienna session always uses neutral names.
+Streaming keeps Arrow IPC over the WebSocket, and keeps its shape: each frame is `t` plus one list column, and the names travel once in `stream_start.metadata.var_columns`. The names ANDES gives stay as they are (`Bus_<idx>_v`, `Gen_<idx>_omega`, ...). A client asks for neutral names with `"names": "neutral"` in the `start_tds` frame or the batch request, and then each entry is `<quantity>|<key>`, with the relative quantities available. Sienna always uses neutral names.
 
 ## 7. Capabilities
 
@@ -254,7 +255,7 @@ Streaming keeps Arrow IPC over the WebSocket, and keeps its shape: each frame is
 }]}
 ```
 
-- `GET /sessions/{id}` gains `engine`; the capability block is fetched from `GET /engines`, once, not repeated per session.
+- `GET /sessions/{id}` tells no engine; the capability block is fetched from `GET /engines`, once, not repeated per session.
 - The web client gates on capabilities. This is new work, not reuse: `useRunReadiness` takes the session's engine capabilities as an input and returns a reason for a routine the engine lacks ("CPF is not available with Sienna; it is with ANDES"), its routine list grows for routines only Sienna has, and the command registry's `unavailableReason` shows the same reason in the menus and the palette.
 - `available: false` with a reason when Julia or the Sienna packages are not installed; ANDES is always available.
 
@@ -262,12 +263,12 @@ Streaming keeps Arrow IPC over the WebSocket, and keeps its shape: each frame is
 
 Four states for an element of a loaded case in a given engine:
 
-- `exact`: the engine has the model and a like-for-like run against the reference engine agreed within the comparison tolerances.
+- `exact`: the engine has the model and a like-for-like run agreed with ANDES, which has it too, within the comparison tolerances.
 - `known-difference:<id>`: the engine has the model and a registered entry says how it differs.
 - `unverified`: the engine has the model and nobody has compared it yet. This is where every model starts.
 - `unsupported`: the engine cannot hold it. `handling` says what the adapter did: `refused` (the load fails), `dropped`, or `substituted:<model>`.
 
-`GET /sessions/{id}/fidelity` lists the elements that are not `exact`. Loading a case with `unsupported` elements fails unless the request passes `on_unsupported: "drop"`, and then the response carries the list. (PowerSystems alone would drop an unknown exciter with a log line; spike section 3.)
+`GET /sessions/{id}/fidelity` lists the elements that are not `exact`. A case with `unsupported` elements opens. A run that needs its dynamic models is refused in that engine, with the list, unless the request passes `leave_out_unsupported`. A generator left without a model then follows the one rule of `engines/left_without.py` in every engine: the power it starts from, and below 0.7 of its first voltage less by the square of the voltage. (PowerSystems alone would drop an unknown exciter with a log line; spike section 3.)
 
 Known differences live in `server/src/tensa/engines/known_differences.json`, one entry each:
 
@@ -280,7 +281,7 @@ Known differences live in `server/src/tensa/engines/known_differences.json`, one
  "check": "server/tests/engines/test_known_differences.py::test_tgov1_torque"}
 ```
 
-An entry needs a test that reproduces its evidence. ANDES is the reference engine for the models it has, since TENSA's own verification (`docs/examples-verification.md`) is against it; a model only Sienna has stays `unverified` until it is checked against a published result.
+An entry needs a test that reproduces its evidence. The other side of the comparison is ANDES for the models it has, since TENSA's own verification (`docs/examples-verification.md`) is against it; a model only Sienna has stays `unverified` until it is checked against a published result.
 
 ## 9. The engine interface
 
@@ -302,20 +303,21 @@ tensa/engines/
 
 - **The unit of an engine is a handler table, not a class.** The worker's handlers do not stay on the Wrapper's public methods: `run_tds`, `run_pflow`, `generate_report`, `save_case` and `export_bundle` reach its private state and the ANDES `System` itself. So an engine is `EngineRuntime`: a factory for its per-session state, a table `op -> handler` with the wire shapes the worker already uses, the names of its streaming ops, and a warm-up function. The existing handlers become the ANDES table without being rewritten; `tensa.core.wrapper.Wrapper` is its state. The Sienna runtime brings its own handlers for the ops it has. Result records (`core/wrapper/results.py`) are shared.
 - **An op the engine's table lacks** is answered by the worker's dispatch, not by the engine: an error reply with category `engine_unsupported` and the op's name, which the API turns into a 409 problem document whose `recovery` names the engines that have the op. (Today an unknown op is `AndesAppError("unknown op")`.)
-- **How the engine reaches the worker.** `POST /sessions` accepts one optional field, `engine` (default `andes`); the request model keeps `extra="forbid"`, and no body or `{}` still means ANDES. `create_session(engine)` passes the name in `worker_main`'s arguments, stores it on the session record, names the process `<engine>-worker-<id>`, and `GET /sessions/{id}` reports it. The worker warms up only its own engine (`_warm_andes` today runs unconditionally).
+- **How the engine is chosen.** Every request that calculates has one optional field, `engine`, and `engine_for` in `engines/registry.py` picks it. `POST /sessions` takes none; a body that names one is accepted and the name is not used. ANDES runs in the worker that holds the case, any other engine in a side worker of the session, which nothing outside `core/session/` can tell.
 - The worker module imports ANDES-linked modules at import time, so a Sienna worker still loads ANDES. That is accepted at first (ANDES is a hard dependency and costs about two seconds); moving those imports into the ANDES runtime is a later clean-up.
 - Snapshots, bundles and the edit journal record the engine; restoring into another engine is refused with a pointer to the case document route.
-- The Sienna engine holds Julia in the worker process through `juliacall` (decision 8). Julia is loaded on first use of a Sienna session, never in the server process and never for an ANDES session. If embedding fails under `multiprocessing` spawn or on a crash, the fallback is a Julia child process speaking JSON and Arrow over pipes, behind the same runtime. That child is owned by the worker, which ends it on every exit path and puts it in the worker's Windows Job Object, because the session registry tracks one process per session and would not see it.
+- The Sienna engine holds Julia in the worker process through `juliacall` (decision 8). Julia is loaded with the first run of Sienna in a session, never in the server process. If embedding fails under `multiprocessing` spawn or on a crash, the fallback is a Julia child process speaking JSON and Arrow over pipes, behind the same runtime. That child is owned by the worker, which ends it on every exit path and puts it in the worker's Windows Job Object, because the session registry tracks one process per session and would not see it.
 - Per-step streaming: `execute!` builds its callback set from the `Simulation`'s `callbacks` vector, so a `DiscreteCallback` pushed there before `execute!` runs on every accepted step and can call `terminate!` (verified in the spike, section 5; it relies on a field, not on documented API, so a test pins it per PSID version). It calls the worker's `on_step`, which checks the abort flag. The adapter maps the state vector to quantities with PSID's own indices.
-- Small-signal: `small_signal_analysis(sim)` (used in the spike) gives the eigenvalues and the reduced Jacobian; damping, frequency and participation factors are computed by the code ANDES sessions already use (`core/wrapper/eig.py`), from the same matrices.
+- Small-signal: `small_signal_analysis(sim)` (used in the spike) gives the eigenvalues and the reduced Jacobian; damping, frequency and participation factors are computed by the code ANDES's results use (`core/wrapper/eig.py`), from the same matrices.
 - Julia environments: `dyn-ops` (PSID, PowerSimulations and the PowerFlows they pin) and `pf` (current PowerFlows) at least. The adapter records the versions it ran with in every result.
-- `tensa warm-cache --engine sienna` instantiates the environments and builds the system image; `tensa serve` starts it in the background like the ANDES code cache, and a Sienna session waits for it with a progress message.
+- `tensa warm-cache --engine sienna` instantiates the environments and compiles the engine's own Julia modules into package images (decision 51). `tensa serve` never starts it, since it downloads.
 - Messages: Julia log records at warn and above go through the worker's `PathScrubber` into the session's message log.
 
 ## 10. Comparison
 
-- `POST /compare` holds no session. It takes two results documents (or their ids in the browser's archive) and returns, per quantity and key: largest and RMS difference on a common time grid, the swing of the reference series, and for eigenvalues the matched modes with frequency and damping side by side. Unmatched keys are listed, never ignored.
-- `POST /studies` (later phase) runs one study on several engines: it creates a session per engine from the same case, runs the study, and returns the results with their comparison.
+- `POST /compare` holds no session. It takes two results documents (or their ids in the browser's archive) and returns, per quantity and key: largest and RMS difference on a common time grid without the steps a switching event falls in, the swing of the reference series, and for eigenvalues the matched modes with frequency and damping side by side. Unmatched keys are listed, never ignored.
+- The bus and rotor angles of two runs are compared as seen from the island they are in: each engine measures from a frame of its own, and all the angles of a system move against it together once the frequency is off nominal. The frame is the mean angle, at each instant, of the half of the island's buses that stay nearest its median through both runs, over the buses both results have without a gap. A run of `POST /sessions/{id}/analyses` takes the islands from the case; `POST /compare`, which has no case, takes it to be one.
+- `POST /studies` (later phase) runs one study on several engines: it opens the case once, runs the study on each engine, and returns the results with their comparison.
 - Tolerances are part of the request, with defaults, and the response says which rows are inside them. A row that involves an element with a known difference links to it.
 - The UI overlays series from both engines on the existing plots and adds a difference table. A power flow comparison is always shown first: a dynamic difference that starts from a different operating point is reported as that.
 
@@ -340,8 +342,8 @@ Draft 1 was reviewed by ten readers, each against one body of source (`reports/s
 Seam (Phase 3):
 - Keys under editing: an added element takes the next free ordinal for its bus or bus pair; a key never changes within a session; replaying the edit journal rebuilds the same keys.
 - Every field that holds an `idx` today (`from_idx`, `to_idx`, `dev_idx`, a controller's `idx`, an edit step's `idx`) is covered by the response's `keys` lookup; a checklist per schema file holds it.
-- `POST /sessions` with an engine that is not available answers 409 with category `engine_unavailable` and the reason, distinct from the 429 of the session cap.
-- Creating a session stays cheap for every engine. Heavy start-up (Julia) happens on the first op that needs it, runs through the streaming path so the client sees progress, and a recovered session keeps its engine. The web session store holds `engine` and the capabilities.
+- A run that names an engine that is not available answers 409 with category `engine_unavailable` and the reason.
+- Creating a session and opening a case start no engine but what the reader of the file needs. Heavy start-up (Julia) happens on the first run that needs it.
 - The topology response gains `has_dynamics`, so the client stops inferring it from `GENROU` and `GENCLS`.
 - A table in `engines/` lists every existing worker op against the engines that have it (clone, snapshots, bundles, PMU, time series and sweeps are ANDES-only at first).
 - Run and sweep buffers, the abort event and `signal_abort` are engine-agnostic and are the abort channel for Sienna too.
@@ -357,7 +359,7 @@ Static (Phase 4):
 Dynamic (Phase 5):
 - Disturbance values are on the system base; each adapter converts. Every target is checked at build to exist and be of the right type. A disturbance that islands the network is refused or warned about by the study's `checks.islanding`.
 - A table maps the existing `CaseEvent` kinds to neutral kinds; events a restore replayed are not part of the case document.
-- `load_model` is a run option reported in the message log, never an edit. A `FixedAdmittance` cannot be the target of a `LoadChange`, so a study with a `load_step` keeps that load as a ZIP load, and the difference between how PowerFlows and PSID read its impedance part is handled there; the like-for-like `load_step` test decides the rule.
+- `load_model` is a run option reported in the message log, never an edit. A load that a `load_step` acts on stays a ZIP load whatever the `load_model`, since a `FixedAdmittance` is part of the network and cannot change by itself; with `impedance` all its power is in the impedance part. `test_engines_agree.py` holds the step to the one ANDES makes.
 - The stream's column plan moves behind the engine (`tds_stream_plan`: names, keys, a per-step `collect`), and the worker only encodes and sends. Names are fixed when the run starts and a resumed stream keeps them. `dae_vars` keep their engine names in every mode.
 - TENSA's `droop` and `ffr` controllers are ANDES-only until written for Sienna; capabilities say so.
 - `step` maps to the output grid (`saveat`) and the largest step (`dtmax`); capabilities publish which solver goes with which model (`ResidualModel` with `IDA`, `MassMatrixModel` with a mass-matrix solver).

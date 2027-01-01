@@ -42,7 +42,7 @@ import { useUiStore } from '@/store/ui';
  * adds and the distributed generation models of a case file. A case with none
  * says so and has the button that opens the battery's form, since the tile and
  * the menu entry that do the same are a long way from this tab; while nothing
- * can be added (a run has locked the system) the button says why.
+ * can be added (a run is under way) the button says why.
  *
  * The list lives in ``useUiStore.tdsConfig.controllers``, which ``RunButton``
  * sends with the run together with the variables that show each controller at
@@ -61,8 +61,10 @@ import { useUiStore } from '@/store/ui';
 
 // The drawer the form sits in is wide and short: fields and options go side by
 // side where they fit and stack where they do not.
-const FIELD_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] items-start gap-2';
-const OPTION_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] items-start gap-x-2';
+const FIELD_GRID =
+  'grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] items-start gap-2';
+const OPTION_GRID =
+  'grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] items-start gap-x-2';
 
 const FREQUENCY_OPTIONS = [
   {
@@ -120,7 +122,7 @@ export function ControllersEditor({ className }: { className?: string }) {
         A controller reads the frequency while the run goes and sets the power of a battery or a
         distributed generator: a droop, or a fast frequency response. Fixed at run-start. The run
         records what each device was told to add (<code className="font-mono">Pext</code>), its
-        current and its state of charge, and the plot lists them under ANDES variables.
+        current and its state of charge, and the plot lists them under Model variables.
       </p>
 
       {controllers.length > 0 ? (

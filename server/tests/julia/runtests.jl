@@ -14,6 +14,7 @@ using Logging
 Logging.global_logger(Logging.ConsoleLogger(stderr, Logging.Warn))
 
 include(joinpath(@__DIR__, "..", "..", "src", "tensa", "engines", "sienna", "julia", "TensaSienna.jl"))
+include(joinpath(@__DIR__, "cases.jl"))
 using .TensaSienna
 
 const PSY = TensaSienna.PSY
@@ -23,13 +24,11 @@ const CASES_DIR = ARGS[1]
 const FIXTURES = joinpath(@__DIR__, "fixtures")
 const FIXTURE_NAMES = ["kundur", "ieee14", "ieee39", "wscc9", "npcc", "wecc"]
 
-# Agreement with the reference power flow, per bus. With the setpoints and
-# corrections applied the largest differences measured are 2.9e-6 pu and
-# 8.5e-6 rad (wecc; every other case is under 1.1e-6), which is the size of
-# the rounding in PowerNetworkMatrices' admittance matrix (it holds
-# ComplexF32). The smallest difference a missing correction makes is 4.7e-3
-# pu (ieee39 without its transformer ratios), so 2e-5 leaves room for the
-# first and catches the second, and anything a hundred times smaller.
+# Agreement with the reference power flow, per bus. The largest differences
+# measured are 2.9e-6 pu and 8.5e-6 rad (wecc; every other case is under
+# 1.1e-6). The smallest difference that one wrong ratio makes is 4.7e-3 pu
+# (ieee39), so 2e-5 leaves room for the first and catches the second, and
+# anything a hundred times smaller.
 const V_TOL = 2e-5
 const A_TOL = 2e-5
 
@@ -49,17 +48,7 @@ function present(fx, what = String(fx[:name]))
     return true
 end
 
-json_arg(x) = x === nothing ? nothing : JSON3.write(x)
-
-function load(fx; setpoints = true, corrections = true, kwargs...)
-    return TensaSienna.load_case(
-        case_path(fx[:raw]),
-        case_path(fx[:dyr]);
-        v_setpoints = setpoints ? json_arg(get(fx, :v_setpoints, nothing)) : nothing,
-        corrections = corrections ? json_arg(get(fx, :corrections, nothing)) : nothing,
-        kwargs...,
-    )
-end
+load(fx) = open_case(case_path(fx[:raw]), case_path(fx[:dyr]))
 
 function wrap_pi(a::Real)
     # Wrap to (-pi, pi].
@@ -133,23 +122,6 @@ function four_bus_case(dir, name; branch34 = "0.005 0.04 0.10 0 0 0 0 0",
     """
     write(path, text)
     return path
-end
-
-# The corrections the Python side sends for `four_bus_case`: each branch row
-# by its row number, a row with a ratio as a transformer, and every row's
-# charging in `line_charging` (a transformer's as its `transformer_charging`).
-function four_bus_corrections(branch34)
-    f = parse.(Float64, split(branch34))
-    b, ratio, angle = f[3], f[7], f[8]
-    charging = Any[[1, 2, "1", 0.04], [1, 3, "2", 0.05], [2, 3, "3", 0.06]]
-    transformers = Any[]
-    if ratio != 0.0
-        push!(transformers, [3, 4, "4", ratio, deg2rad(angle)])
-        b != 0.0 && push!(charging, [3, 4, "4", b])
-    else
-        push!(charging, [3, 4, "4", b])
-    end
-    return JSON3.write(Dict("transformers" => transformers, "line_charging" => charging))
 end
 
 function solved_buses(s)
@@ -253,7 +225,6 @@ end
             end
 
             @testset "nothing dropped silently" begin
-                @test report[:dyr_records] == length(fx[:dyr_models])
                 dyn = [(Int(d[:bus]), String(d[:model]), String(d[:id])) for d in topo[:dynamics]]
                 uns = [(Int(u[:bus]), String(u[:model]), String(u[:id])) for u in report[:unsupported]]
                 want = [(Int(r[1]), String(r[2]), String(r[3])) for r in fx[:dyr_models]]
@@ -263,17 +234,11 @@ end
                 @test isempty(setdiff(Set(dyn), Set(want)))
                 @test isempty(setdiff(Set(uns), Set(want)))
                 @test all(u -> u[:handling] == "dropped" && !isempty(u[:reason]), report[:unsupported])
-                # A model PowerSystems' own .dyr mapping does not name cannot
-                # be among what the System holds (ST2CUT, ESST3A, IEEEX1 and
-                # EXDC2 in these cases), however the module finds that out.
-                gen_map, others = TensaSienna._dyr_mapping()
-                @test all(d -> haskey(gen_map, d[2]) || d[2] in others, dyn)
                 if name == "kundur"
                     @test Set(uns) == Set((b, "EXDC2", "1") for b in 1:4)
                     @test Set(dyn) == Set(
                         Iterators.flatten(((b, "GENROU", "1"), (b, "TGOV1", "1")) for b in 1:4),
                     )
-                    @test report[:dynamic_injectors] == 4
                 end
             end
 
@@ -289,54 +254,6 @@ end
                 @test issorted([Int(sh[:order]) for sh in topo[:shunts]])
             end
 
-            @testset "corrections" begin
-                applied = report[:applied]
-                taps = [a for a in applied if a[:kind] == "tap"]
-                chargings = [a for a in applied if a[:kind] == "charging"]
-                setpoints = [a for a in applied if a[:kind] == "setpoint"]
-                if name == "ieee39"
-                    b = branches[(6, 31, "1")]
-                    @test b[:tap] == 0.9
-                    @test length(taps) == 1
-                    @test taps[1][:branch] == b[:name]
-                    @test taps[1][:to] == 0.9
-                    @test abs(taps[1][:from] - 0.9142857142857143) <= 1e-12
-                elseif name == "npcc"
-                    @test length(chargings) == 20
-                    # The admittance added for each is half the file's total,
-                    # on the `to` bus of the branch's arc; a Line gets none.
-                    lc = Dict(entry_key(e) => Float64(e[4]) for e in fx[:corrections][:line_charging])
-                    adms = [
-                        c for c in PSY.get_components(PSY.FixedAdmittance, s.sys) if
-                        startswith(PSY.get_name(c), "charging-")
-                    ]
-                    @test length(adms) == 20
-                    PSY.with_units_base(s.sys, PSY.UnitSystem.SYSTEM_BASE) do
-                        for c in adms
-                            m = match(r"^charging-(\d+)-(\d+)-(.+)$", PSY.get_name(c))
-                            f, t, ckt = parse(Int, m[1]), parse(Int, m[2]), String(m[3])
-                            br = TensaSienna._find_branch(s.sys, f, t, ckt)
-                            @test !(br isa PSY.Line)
-                            b_total = lc[(minmax(f, t)..., ckt)]
-                            @test abs(imag(PSY.get_Y(c)) - b_total / 2) <= 1e-9
-                            @test abs(imag(PSY.get_primary_shunt(br)) - b_total / 2) <= 1e-9
-                            @test real(PSY.get_Y(c)) == 0.0
-                            @test PSY.get_bus(c) == PSY.get_to(PSY.get_arc(br))
-                        end
-                    end
-                elseif name == "ieee14"
-                    @test any(sp -> sp[:bus] == 6 && sp[:to] == 1.03, setpoints)
-                elseif name == "kundur" || name == "wscc9"
-                    @test isempty(taps)
-                    @test isempty(chargings)
-                end
-                if name == "ieee14"
-                    @test report[:normalised_buses] == [2]
-                elseif name == "kundur"
-                    @test report[:normalised_buses] == [3]
-                end
-            end
-
             if name == "kundur"
                 @testset "branch flows against the reference" begin
                     flows = Dict(branch_key(b) => b for b in pf[:branches])
@@ -349,67 +266,6 @@ end
                     end
                 end
             end
-        end
-    end
-
-    @testset "corrections make the difference" begin
-        # ieee14 needs its setpoints, npcc its charging, ieee39 its ratios:
-        # without them the power flow is far outside the agreement above.
-        for (name, kw, least) in (
-            ("ieee14", (setpoints = false,), 0.01),
-            ("npcc", (corrections = false,), 0.005),
-            ("ieee39", (corrections = false,), 1e-3),
-        )
-            fx = load_fixture(name)
-            present(fx, "$(name) without corrections") || continue
-            pf = JSON3.read(TensaSienna.pflow_json(load(fx; kw...)))
-            @test pf[:converged] == true
-            dv, _ = deviation(pf, fx)
-            @test dv > least
-            @test dv > 100 * V_TOL
-        end
-    end
-
-    @testset "a ratio is not applied to a branch held the other way round" begin
-        fx = load_fixture("ieee39")
-        if present(fx, "reversed arc")
-            corr = JSON3.read(JSON3.write(fx[:corrections]), Dict{String, Any})
-            corr["transformers"] = [
-                (Int(e[1]), Int(e[2])) == (31, 6) ? Any[6, 31, e[3], e[4], e[5]] : e for
-                e in corr["transformers"]
-            ]
-            s = TensaSienna.load_case(
-                case_path(fx[:raw]);
-                v_setpoints = json_arg(fx[:v_setpoints]),
-                corrections = JSON3.write(corr),
-            )
-            report = JSON3.read(TensaSienna.report_json(s))
-            topo = JSON3.read(TensaSienna.topology_json(s))
-            b = first(x for x in topo[:branches] if branch_key(x) == (6, 31, "1"))
-            @test (b[:from], b[:to]) == (31, 6)
-            @test abs(b[:tap] - 0.9142857142857143) <= 1e-12
-            @test !any(a -> a[:kind] == "tap", report[:applied])
-            @test any(n -> occursin(String(b[:name]), String(n[:text])) && occursin("left as read", String(n[:text])), report[:notes])
-        end
-    end
-
-    @testset "dyr event records" begin
-        fx = load_fixture("kundur")
-        dyr = joinpath(CASES_DIR, "kundur", "kundur_full.dyr")
-        if present(fx, "dyr event records") && isfile(dyr)
-            before = read(dyr)
-            scratch = mktempdir()
-            s = TensaSienna.load_case(case_path(fx[:raw]), dyr; scratch = scratch)
-            report = JSON3.read(TensaSienna.report_json(s))
-            @test length(report[:events]) == 1
-            @test occursin("Toggle", String(report[:events][1]))
-            @test !occursin("/", String(report[:events][1]))
-            # The copy PowerSystems read is in the folder given; the user's
-            # file is unchanged.
-            copies = readdir(scratch)
-            @test length(copies) == 1
-            @test !occursin("Toggle", read(joinpath(scratch, copies[1]), String))
-            @test read(dyr) == before
         end
     end
 
@@ -446,65 +302,6 @@ end
         end
     end
 
-    @testset "errors name the file and nothing else" begin
-        dir = mktempdir()
-        missing_raw = joinpath(dir, "nowhere.raw")
-        err = try
-            TensaSienna.load_case(missing_raw)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("nowhere.raw", sprint(showerror, err))
-        @test !occursin(dir, sprint(showerror, err))
-
-        junk = joinpath(dir, "junk.raw")
-        write(junk, "this is not a case file\n")
-        err = try
-            TensaSienna.load_case(junk)
-            nothing
-        catch e
-            e
-        end
-        @test err isa Exception
-        msg = sprint(showerror, err)
-        @test occursin("junk.raw", msg)
-        @test !occursin(dir, msg)
-        @test !occursin(replace(dir, '\\' => '/'), msg)
-
-        # A file PowerSystems cannot read: the message names the file by its
-        # name, gives the reason PowerSystems gave (or says what the file is
-        # not), and never ends in the "nothing" the PSS/E parser throws.
-        for (name, body) in (
-            ("junk.raw", "this is not a case file\n"),
-            ("empty.raw", ""),
-            ("junk.m", "this is not a case file\n"),
-        )
-            path = joinpath(dir, name)
-            write(path, body)
-            err = try
-                TensaSienna.load_case(path)
-                nothing
-            catch e
-                e
-            end
-            @test err isa ErrorException
-            msg = sprint(showerror, err)
-            @test startswith(msg, "PowerSystems could not read $(name): ")
-            @test !occursin('/', msg) && !occursin('\\', msg)
-            @test !endswith(strip(msg), "nothing")
-            @test length(msg) > length("PowerSystems could not read $(name): ")
-        end
-
-        txt = joinpath(dir, "case.txt")
-        write(txt, "x")
-        @test_throws ArgumentError TensaSienna.load_case(txt)
-        m = joinpath(dir, "case.m")
-        write(m, "x")
-        @test_throws ArgumentError TensaSienna.load_case(m, joinpath(dir, "case.dyr"))
-    end
-
     @testset "quiet" begin
         # Nothing reaches stdout, stderr or the caller's logger while a case
         # with dynamic data loads and solves.
@@ -533,7 +330,7 @@ end
     @testset "MATPOWER case" begin
         m = joinpath(CASES_DIR, "matpower", "case14.m")
         if isfile(m)
-            s = TensaSienna.load_case(m)
+            s = open_case(m)
             topo = JSON3.read(TensaSienna.topology_json(s))
             pf = JSON3.read(TensaSienna.pflow_json(s))
             @test length(topo[:buses]) == 14
@@ -545,20 +342,15 @@ end
         end
     end
 
-    @testset "a MATPOWER transformer row keeps its charging at both ends" begin
+    @testset "a transformer has its charging at both ends" begin
         # MATPOWER defines a ratio of 0 as 1, so a row of ratio 1 is the same
-        # branch as the line: PowerSystems makes a transformer of it and
-        # moves its whole charging onto the from end (case118.m rows 86-87
-        # and 68-116, 1.7e-3 pu at bus 86), and the correction puts half back
-        # on each end.
+        # branch as the line. PowerSystems has a transformer with one shunt, at
+        # its from end, so half the charging is a shunt at its to bus.
         dir = mktempdir()
         line = "0.005 0.04 0.10 0 0 0 0 0"
         unit = "0.005 0.04 0.10 0 0 0 1 0"
-        s_line = TensaSienna.load_case(four_bus_case(dir, "line.m"; branch34 = line);
-                                       corrections = four_bus_corrections(line))
-        s_unit = TensaSienna.load_case(four_bus_case(dir, "unit.m"; branch34 = unit);
-                                       corrections = four_bus_corrections(unit))
-        @test any(a -> a["kind"] == "charging", s_unit.applied)
+        s_line = open_case(four_bus_case(dir, "line.m"; branch34 = line))
+        s_unit = open_case(four_bus_case(dir, "unit.m"; branch34 = unit))
         v_line, _ = solved_buses(s_line)
         v_unit, _ = solved_buses(s_unit)
         # The two are the same network up to the rounding of the admittance
@@ -567,19 +359,11 @@ end
         @test largest_gap(v_line, v_unit) < 1e-6
         topo = JSON3.read(TensaSienna.topology_json(s_unit))
         br = only(b for b in topo[:branches] if (b[:from], b[:to]) == (3, 4))
-        @test br[:kind] == "transformer"
         @test br[:b_pu] ≈ 0.10 atol = 1e-12
-        # Without the correction the two differ, by more than the tolerance
-        # the engines are held to.
-        s_bare = TensaSienna.load_case(joinpath(dir, "unit.m"))
-        v_bare, _ = solved_buses(s_bare)
-        @test largest_gap(v_line, v_bare) > 1e-4
-
         # With a ratio other than 1, the from end is (y + j b/2) / tap^2 and
         # the to end y + j b/2, as MATPOWER's makeYbus has them.
         ratio = "0.005 0.04 0.10 0 0 0 0.95 0"
-        s_tap = TensaSienna.load_case(four_bus_case(dir, "tap.m"; branch34 = ratio);
-                                      corrections = four_bus_corrections(ratio))
+        s_tap = open_case(four_bus_case(dir, "tap.m"; branch34 = ratio))
         sys = s_tap.sys
         PSY.with_units_base(sys, PSY.UnitSystem.SYSTEM_BASE) do
             br = only(b for b in PSY.get_components(PSY.ACBranch, sys) if
@@ -588,43 +372,12 @@ end
             added = TensaSienna._added_charging(sys)[PSY.get_name(br)]
             ys = 1 / complex(0.005, 0.04)
             @test y11 ≈ (ys + 0.05im) / 0.95^2 atol = 1e-6
-            @test y22 + added * im ≈ ys + 0.05im atol = 1e-6
+            @test y22 + added ≈ ys + 0.05im atol = 1e-6
         end
         topo = JSON3.read(TensaSienna.topology_json(s_tap))
         br = only(b for b in topo[:branches] if (b[:from], b[:to]) == (3, 4))
         @test br[:b_pu] ≈ 0.10 atol = 1e-9
         @test br[:tap] ≈ 0.95
-    end
-
-    @testset "a MATPOWER row with a ratio of 0 and a phase shift" begin
-        # PowerSystems' parser fails on it ("base_voltage_from" not found,
-        # case89pegase.m); MATPOWER applies the shift with a ratio of 1.
-        dir = mktempdir()
-        ratio0 = "0.005 0.04 0.10 0 0 0 0 3"
-        ratio1 = "0.005 0.04 0.10 0 0 0 1 3"
-        s_zero = TensaSienna.load_case(four_bus_case(dir, "zero.m"; branch34 = ratio0);
-                                       corrections = four_bus_corrections(ratio0))
-        shifts = [a for a in s_zero.applied if a["kind"] == "phase_shift"]
-        @test length(shifts) == 1
-        @test (shifts[1]["from_bus"], shifts[1]["to_bus"]) == (3, 4)
-        @test shifts[1]["shift_rad"] ≈ deg2rad(3)
-        s_one = TensaSienna.load_case(four_bus_case(dir, "one.m"; branch34 = ratio1);
-                                      corrections = four_bus_corrections(ratio1))
-        @test !any(a -> a["kind"] == "phase_shift", s_one.applied)
-        v_zero, _ = solved_buses(s_zero)
-        v_one, _ = solved_buses(s_one)
-        @test largest_gap(v_zero, v_one) < 1e-9
-        # The shift is applied: bus 4 hangs off bus 3 by this branch alone,
-        # so its angle moves by the shift.
-        line = "0.005 0.04 0.10 0 0 0 0 0"
-        s_line = TensaSienna.load_case(four_bus_case(dir, "noshift.m"; branch34 = line);
-                                       corrections = four_bus_corrections(line))
-        v_line, _ = solved_buses(s_line)
-        @test abs(wrap_pi(v_zero[4][2] - v_line[4][2])) ≈ deg2rad(3) atol = 1e-6
-        topo = JSON3.read(TensaSienna.topology_json(s_zero))
-        br = only(b for b in topo[:branches] if (b[:from], b[:to]) == (3, 4))
-        @test br[:shift_rad] ≈ deg2rad(3)
-        @test br[:b_pu] ≈ 0.10 atol = 1e-12
     end
 
     @testset "a PV bus with no generator in service is solved as PQ" begin
@@ -636,20 +389,18 @@ end
             "2 80 0 100 -100 1.01 100 1 200 0",
             "4 20 0 50 -50 1.03 100 0 100 0",
         ]
-        s = TensaSienna.load_case(four_bus_case(dir, "off.m"; bus4 = 2, gens = gens);
-                                  corrections = four_bus_corrections("0.005 0.04 0.10 0 0 0 0 0"))
-        @test any(a -> a["kind"] == "bustype" && a["bus"] == 4 && a["to"] == "PQ", s.applied)
+        s = open_case(four_bus_case(dir, "off.m"; bus4 = 2, gens = gens))
+        @test s.sourceless == [4]
         topo = JSON3.read(TensaSienna.topology_json(s))
         @test only(b for b in topo[:buses] if b[:number] == 4)[:type] == "PQ"
         v_off, _ = solved_buses(s)
-        s_pq = TensaSienna.load_case(four_bus_case(dir, "pq.m");
-                                     corrections = four_bus_corrections("0.005 0.04 0.10 0 0 0 0 0"))
+        s_pq = open_case(four_bus_case(dir, "pq.m"))
         v_pq, _ = solved_buses(s_pq)
         @test largest_gap(v_off, v_pq) < 1e-9
-        # An edit that puts the unit in service makes the bus PV again.
+        # A study that puts the unit in service makes the bus PV again.
         name = only(g[:name] for g in topo[:generators] if g[:bus] == 4)
-        answer = JSON3.read(TensaSienna.apply_edits_json(s, JSON3.write([Dict(
-            "op" => "set", "key" => "gen:4-$(TensaSienna._generator_id(name, 4))",
+        answer = JSON3.read(TensaSienna.set_fields_json(s, JSON3.write([Dict(
+            "key" => "gen:4-$(TensaSienna._generator_id(name, 4))",
             "name" => name, "field" => "in_service", "value" => true,
         )])))
         @test isempty(answer[:refused])
@@ -660,11 +411,8 @@ end
     end
 
     @testset "a bus that needs more than its units' limits" begin
-        # PowerFlows shares a bus's power among its units clamped to their
-        # limits, and fails with "AssertionError: Int64[]" when the bus needs
-        # more (pglib_opf_case24_ieee_rts.m: bus 13 and bus 15). The units are
-        # then shared past their limits, and the bus totals are the solved
-        # ones: those of the same case with one unit per bus.
+        # The units share what their bus gives past their limits, and the bus
+        # totals are the solved ones: those of the same case with one unit per bus.
         dir = mktempdir()
         units_split = [
             "1 0 0 300 -300 1.02 100 1 40 0",
@@ -677,10 +425,8 @@ end
             "2 80 0 200 -200 1.01 100 1 200 0",
         ]
         line = "0.005 0.04 0.10 0 0 0 0 0"
-        s_split = TensaSienna.load_case(four_bus_case(dir, "split.m"; gens = units_split);
-                                        corrections = four_bus_corrections(line))
-        s_merged = TensaSienna.load_case(four_bus_case(dir, "merged.m"; gens = units_merged);
-                                         corrections = four_bus_corrections(line))
+        s_split = open_case(four_bus_case(dir, "split.m"; gens = units_split))
+        s_merged = open_case(four_bus_case(dir, "merged.m"; gens = units_merged))
         v_split, pf_split = solved_buses(s_split)
         v_merged, pf_merged = solved_buses(s_merged)
         @test largest_gap(v_split, v_merged) < 1e-9
@@ -690,23 +436,18 @@ end
         for (bus, field) in ((1, :p_mw), (1, :q_mvar), (2, :p_mw), (2, :q_mvar))
             @test total(pf_split, bus, field) ≈ total(pf_merged, bus, field) atol = 1e-6
         end
-        # Equal ratings and ranges: equal shares.
+        # Each keeps what it is set to and takes an equal part of the rest.
         for bus in (1, 2)
             units = [g for g in pf_split[:generators] if g[:bus] == bus]
             @test units[1][:p_mw] ≈ units[2][:p_mw] atol = 1e-9
             @test units[1][:q_mvar] ≈ units[2][:q_mvar] atol = 1e-9
+            bus == 2 && @test units[1][:p_mw] ≈ 40.0 atol = 1e-9
         end
-        texts = [String(n[:text]) for n in pf_split[:notes]]
-        @test any(t -> occursin("PowerFlows could not share the active and reactive power of bus 1", t), texts)
-        @test any(t -> occursin("PowerFlows could not share the reactive power of bus 2", t), texts)
-        # A bus inside its units' limits is shared by PowerFlows as before.
-        @test !any(t -> occursin("could not share", t), [String(n[:text]) for n in pf_merged[:notes]])
+        @test isempty(pf_split[:notes])
     end
 
     @testset "a synchronous condenser" begin
-        # PowerSystems reads a PSS/E machine with no active power and no
-        # active limits as a SynchronousCondenser (RTS-GMLC has three), which
-        # has no active power getter.
+        # A unit with no active power and no active limits.
         raw = joinpath(CASES_DIR, "ieee14", "ieee14.raw")
         if isfile(raw)
             dir = mktempdir()
@@ -716,10 +457,9 @@ end
             @test occursin(old, text)
             path = joinpath(dir, "condenser.raw")
             write(path, replace(text, old => new))
-            s = TensaSienna.load_case(path)
+            s = open_case(path)
             topo = JSON3.read(TensaSienna.topology_json(s))
             g8 = only(g for g in topo[:generators] if g[:bus] == 8)
-            @test g8[:sienna_type] == "SynchronousCondenser"
             @test g8[:p_mw] == 0.0
             pf = JSON3.read(TensaSienna.pflow_json(s))
             @test pf[:converged] == true

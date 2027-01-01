@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from typing import Any
 
 from tensa.core.errors import (
+    SeMeasurementsMissingError,
     SeNonConvergentError,
     SeOptionError,
     SePrerequisiteError,
@@ -19,7 +22,7 @@ class SeMixin(WrapperBase):
     """Static state estimation: the measurement set and the WLS or LAV run on it."""
 
     def generate_measurements_from_pflow(
-        self, *, noise_seed: int | None = None
+        self, *, noise_seed: int | None = None, pflow: Mapping[str, Any] | None = None
     ) -> MeasurementsGenerated:
         """Generate the default measurement set from the PF solution.
 
@@ -32,11 +35,12 @@ class SeMixin(WrapperBase):
         (the user might want to compare WLS vs LAV against the same
         measurement set, which requires a stable ``z``).
 
-        Substrate-side gate (per Unit 1a spike): ANDES's ``SE.init`` only
-        logs an error when ``ss.PFlow.converged`` is False before
-        returning False. We MUST gate independently and raise
-        :class:`SePrerequisiteError` for a clean 409 — same discipline
-        as :meth:`run_eig` and :meth:`run_cpf`.
+        ``pflow`` has the settings of that power flow, by the names of
+        :meth:`run_pflow`. The estimates made of the set stand on the same one.
+
+        That power flow is solved here where the System does not stand at it already.
+        One that does not converge raises :class:`SePrerequisiteError` → 409, as for
+        :meth:`run_eig` and :meth:`run_cpf`.
 
         Note: ANDES's ``SE.init`` (called from ``run``) injects an
         ``_ensure_angle_reference`` pseudo-measurement at the slack bus
@@ -49,12 +53,7 @@ class SeMixin(WrapperBase):
         """
         from andes.se import Measurements  # heavy import — kept lazy
 
-        ss = self._require_loaded()
-        self._ensure_setup()
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise SePrerequisiteError(
-                "Run PFlow first; SE requires a converged operating point."
-            )
+        ss = self._solved(SePrerequisiteError, pflow)
 
         m = Measurements(ss)
         # Default measurement set mirrors ANDES's own
@@ -70,6 +69,7 @@ class SeMixin(WrapperBase):
             ) from exc
 
         self._se_measurements = m
+        self._measured_at = dict(pflow or {})
         return MeasurementsGenerated(count=int(m.nm))
 
     def run_se(
@@ -105,13 +105,10 @@ class SeMixin(WrapperBase):
         A bad option raises :class:`SeOptionError` → 422 before any
         ANDES call; the worker does not rely on the REST body's checks.
 
-        Pre-conditions (raise :class:`SePrerequisiteError` → 409):
-
-        - ``ss.PFlow.converged is True`` — independent gate (ANDES's own
-          ``SE.init`` only logs an error before returning False).
-        - ``self._se_measurements is not None`` — the user must call
-          ``generate_measurements_from_pflow`` first. The route layer
-          surfaces this with "Generate measurements first".
+        The power flow it starts from is solved here, and one that does not converge
+        raises :class:`SePrerequisiteError` → 409. A session without measurements
+        raises :class:`SeMeasurementsMissingError` → 409, since
+        ``generate_measurements_from_pflow`` comes first.
 
         Failure modes:
 
@@ -168,14 +165,9 @@ class SeMixin(WrapperBase):
                 f"noise_seed must be a non-negative integer, got {short_repr(noise_seed)}"
             )
 
-        ss = self._require_loaded()
-        self._ensure_setup()
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise SePrerequisiteError(
-                "Run PFlow first; SE requires a converged operating point."
-            )
+        ss = self._solved(SePrerequisiteError, self._measured_at)
         if self._se_measurements is None:
-            raise SePrerequisiteError(
+            raise SeMeasurementsMissingError(
                 "Generate measurements first, then run SE "
                 "(POST /sessions/{id}/se/measurements/generate)."
             )

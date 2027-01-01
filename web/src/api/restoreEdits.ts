@@ -4,31 +4,36 @@
  * result into the stores and the query cache. The journal and the replay are
  * documented in ``store/editJournal.ts`` and ``replayJournal.ts``.
  */
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { andesClient, ProblemDetailsError, TIMEOUTS } from './client';
 import { queryKeys } from './queries';
 import { replayJournal, retryWhileBusy } from './replayJournal';
 import type { ReplayOutcome } from './replayJournal';
 import type { BlankSystemResponse, SessionId } from './types';
+import { blankBody, baseOf } from '@/lib/blankSystem';
 import { useCaseStore } from '@/store/case';
+import type { CaseSelection } from '@/store/case';
 import { isWorkOp, useEditJournalStore, withoutKeeping } from '@/store/editJournal';
 import type { JournalEntry } from '@/store/editJournal';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { toast } from '@/lib/toast';
 
 /**
- * ``POST /sessions/{id}/blank`` into the replacement session, seeding the topology
- * cache with the empty system the way the New system button does. Throws when the
- * substrate refuses.
+ * ``POST /sessions/{id}/blank`` into the replacement session, with the frequency and the
+ * base power ``held`` (the open case, or the mark of it) says the system was started with,
+ * seeding the topology cache with the empty system the way the New system button does.
+ * Throws when the substrate refuses.
  */
 export async function recreateBlankSystem(
   sessionId: SessionId,
   queryClient: QueryClient,
+  held: Pick<CaseSelection, 'freqHz' | 'baseMva'>,
 ): Promise<void> {
   const response = await retryWhileBusy(() =>
     andesClient.post<BlankSystemResponse>(`/sessions/${encodeURIComponent(sessionId)}/blank`, {
-      body: {},
-      timeoutMs: TIMEOUTS.workspace,
+      body: blankBody(baseOf(held)),
+      // The first request of a new session waits for its engine to start.
+      timeoutMs: TIMEOUTS.caseLoad,
     }),
   );
   queryClient.setQueryData(queryKeys.topology(sessionId), response.topology);
@@ -39,8 +44,7 @@ export async function recreateBlankSystem(
  * Replay ``entries`` into the replacement session, then bring the client in line
  * with what the session now holds: the journal is cut back to the entries that
  * were applied (a refused one ends the replay, and later entries would build on a
- * session that lacks it), the clone-on-write flags and stack depths come from the
- * last clone response, and the topology and clone-diff queries are refetched.
+ * session that lacks it), and what the page has read of the session is read again.
  *
  * A replay that ends without an answer (the connection, a timeout, a page that
  * is going away) was not refused. The page goes on with what was applied, and
@@ -58,14 +62,12 @@ export async function replayEditsInto(
     if (outcome.error instanceof ProblemDetailsError) cut();
     else withoutKeeping(cut);
   }
-  const clone = outcome.clone;
-  useCaseStore.setState({
-    cloneInitialized: clone?.initialized ?? false,
-    cloneUndoDepth: clone?.undoDepth ?? 0,
-    cloneRedoDepth: clone?.redoDepth ?? 0,
-  });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
-  void queryClient.invalidateQueries({ queryKey: ['clone-diff', sessionId] });
+  // What was read of the session while the edits were on their way (the topology, what each
+  // analysis still needs) is of a case that had only some of them. A first read that is still on
+  // its way is dropped: it is not started again by itself, and its answer would stay.
+  const ofSession = { predicate: (query: Query) => query.queryKey.includes(sessionId) };
+  await queryClient.cancelQueries(ofSession);
+  void queryClient.invalidateQueries(ofSession);
   return outcome;
 }
 
@@ -83,8 +85,7 @@ function changeCount(n: number): string {
 
 /**
  * Tell the user how the replay went. Only the user's own work is counted (a reload
- * or Edit mode being switched on is not a change), and a replay with none says
- * nothing: the user lost nothing, so there is nothing to report.
+ * is not a change), and a replay with none says nothing: the user lost nothing, so there is nothing to report.
  *
  * ``target`` completes "replayed onto ...", and ``why`` says what made a replay
  * necessary: the session expired, or the page was reloaded. ``also`` is a sentence

@@ -15,17 +15,10 @@ import {
   useAddElement,
   useAddPmu,
   useAddProfile,
-  useCloneEdit,
-  useCloneRedo,
-  useCloneReset,
-  useCloneSaveAs,
-  useCloneUndo,
   useDeleteElement,
   useEditElement,
-  useInitClone,
   useRedoEdit,
   useReloadCase,
-  useResetRun,
   useRestoreSnapshot,
   useSaveCase,
   useUndoLastEdit,
@@ -36,6 +29,8 @@ import { useDisturbanceStore } from '@/store/disturbance';
 import { hasUnsavedEdits, useEditJournalStore } from '@/store/editJournal';
 import { useJobsStore } from '@/store/jobs';
 import { parseWorkspacePath } from '@/api/types';
+import type { TopologySummary } from '@/api/types';
+import { blankFault, blankTrip } from '@/lib/disturbances';
 
 const SESSION = parseSessionId('sess-1');
 
@@ -49,13 +44,14 @@ const TOPOLOGY = {
   shunts: [],
   controllers: [],
 };
-const CLONE_EDIT = {
-  model: 'EXST1',
-  idx: '1',
-  param: 'KA',
-  new_value: 50,
-  undo_depth: 1,
-  redo_depth: 0,
+
+const WITH_A_LINE: TopologySummary = {
+  state: 'pre-setup',
+  buses: [{ idx: 3, name: 'B3', kind: 'Bus', key: 'bus:3', params: {} }],
+  lines: [{ idx: 'L1', name: 'L1', kind: 'Line', key: 'branch:3-5-1', params: {} }],
+  transformers: [],
+  generators: [],
+  loads: [],
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -179,28 +175,11 @@ describe('edit journal recording', () => {
   it('takes the timeline disturbances on a deleted element off, and an undo and a redo follow', async () => {
     const timeline = useDisturbanceStore.getState();
     timeline.clearDisturbances();
-    const elsewhere = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '5',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.05,
-      rf: 0,
-    });
-    const onTheBus = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '3',
-      tf: 2,
-      tc: 2.1,
-      xf: 0.05,
-      rf: 0,
-    });
-    const onItsLine = timeline.addDisturbance({
-      kind: 'toggle',
-      model: 'Line',
-      dev_idx: 'L1',
-      t: 3,
-    });
+    // The page has the elements when they are deleted, and finds them by their keys.
+    useCaseStore.setState({ topology: WITH_A_LINE });
+    const elsewhere = timeline.addDisturbance(blankFault('bus:5'));
+    const onTheBus = timeline.addDisturbance(blankFault('bus:3'));
+    const onItsLine = timeline.addDisturbance(blankTrip('branch:3-5-1'));
     useDisturbanceStore.getState().markCommitted();
     const list = () => useDisturbanceStore.getState().disturbances;
     const step = { op: 'delete', model: 'Bus', idx: 3, params: [], also: 1 };
@@ -245,28 +224,11 @@ describe('edit journal recording', () => {
     // and a bus that are gone.
     const timeline = useDisturbanceStore.getState();
     timeline.clearDisturbances();
-    const elsewhere = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '5',
-      tf: 1,
-      tc: 1.1,
-      xf: 0.05,
-      rf: 0,
-    });
-    const onItsLine = timeline.addDisturbance({
-      kind: 'toggle',
-      model: 'Line',
-      dev_idx: 'L1',
-      t: 3,
-    });
-    const onTheBus = timeline.addDisturbance({
-      kind: 'fault',
-      bus_idx: '3',
-      tf: 2,
-      tc: 2.1,
-      xf: 0.05,
-      rf: 0,
-    });
+    // The page has the elements when they are deleted, and finds them by their keys.
+    useCaseStore.setState({ topology: WITH_A_LINE });
+    const elsewhere = timeline.addDisturbance(blankFault('bus:5'));
+    const onItsLine = timeline.addDisturbance(blankTrip('branch:3-5-1'));
+    const onTheBus = timeline.addDisturbance(blankFault('bus:3'));
     const list = () => useDisturbanceStore.getState().disturbances;
     const step = { op: 'delete', model: 'Bus', idx: 3, params: [], also: 1 };
     const bus5 = { idx: 5, name: 'B5', kind: 'Bus' };
@@ -274,8 +236,8 @@ describe('edit journal recording', () => {
     const client = makeQueryClient();
     client.setQueryData(queryKeys.topology(SESSION), {
       ...TOPOLOGY,
-      buses: [{ idx: 3, name: 'B3', kind: 'Bus' }, bus5],
-      lines: [{ idx: 'L1', name: 'L1', kind: 'Line' }],
+      buses: [...WITH_A_LINE.buses, bus5],
+      lines: WITH_A_LINE.lines,
       redo: step,
     });
     fetchSpy.mockImplementation(async () =>
@@ -301,46 +263,6 @@ describe('edit journal recording', () => {
     useDisturbanceStore.getState().clearDisturbances();
   });
 
-  it('records the Reset run reload the same way as a reload', async () => {
-    fetchSpy.mockImplementation(async () => jsonResponse(TOPOLOGY));
-    useEditJournalStore.getState().record({ op: 'clone-init' });
-
-    await run(useResetRun, SESSION);
-
-    expect(journalOps()).toEqual([{ op: 'clone-init' }, { op: 'reload' }]);
-  });
-
-  it('records the clone operations', async () => {
-    fetchSpy.mockImplementation(async (input) =>
-      String(input).endsWith('/case/clone')
-        ? jsonResponse({ clone_dir: '/x', clone_files: [], already_initialized: false })
-        : jsonResponse(CLONE_EDIT),
-    );
-
-    await run(useInitClone, SESSION);
-    await run(useCloneEdit, {
-      sessionId: SESSION,
-      model: 'EXST1',
-      idx: '1',
-      param: 'KA',
-      value: 50,
-    });
-    await run(useCloneUndo, SESSION);
-    await run(useCloneRedo, SESSION);
-
-    expect(journalOps()).toEqual([
-      { op: 'clone-init' },
-      { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 50 },
-      { op: 'clone-undo' },
-      { op: 'clone-redo' },
-    ]);
-
-    fetchSpy.mockImplementation(async () => jsonResponse({ reset: true }));
-    await run(useCloneReset, SESSION);
-    // Resetting the clone on a file-backed case leaves a pristine case.
-    expect(journalOps()).toEqual([]);
-  });
-
   it('records nothing for an edit the substrate refused', async () => {
     fetchSpy.mockImplementation(async () =>
       jsonResponse({ type: 'about:blank', title: 'Unprocessable', status: 422, detail: 'no' }, 422),
@@ -349,19 +271,11 @@ describe('edit journal recording', () => {
     await run(useAddElement, { sessionId: SESSION, body: { model: 'Bus', params: { idx: 1 } } });
     await run(useEditElement, { sessionId: SESSION, model: 'Bus', idx: '1', params: { Vn: 1 } });
     await run(useDeleteElement, { sessionId: SESSION, model: 'Bus', idx: '1' });
-    await run(useCloneEdit, {
-      sessionId: SESSION,
-      model: 'EXST1',
-      idx: '1',
-      param: 'KA',
-      value: 1,
-    });
-
     expect(journalOps()).toEqual([]);
     expect(hasUnsavedEdits()).toBe(false);
   });
 
-  it('counts the work as saved once the system or the clone is written out', async () => {
+  it('counts the work as saved once the system is written out', async () => {
     useEditJournalStore.getState().record({
       op: 'add',
       model: 'Bus',
@@ -376,15 +290,6 @@ describe('edit journal recording', () => {
       sessionId: SESSION,
       body: { filename: 'x.xlsx', format: 'xlsx' as const, overwrite: false },
     });
-    expect(hasUnsavedEdits()).toBe(false);
-
-    useEditJournalStore.getState().record({ op: 'edit', model: 'Bus', idx: '1', params: { a: 1 } });
-    expect(hasUnsavedEdits()).toBe(true);
-
-    fetchSpy.mockImplementation(async () =>
-      jsonResponse({ name: 'mine', files: [], job_id: 'j' }, 201),
-    );
-    await run(useCloneSaveAs, { sessionId: SESSION, name: 'mine' });
     expect(hasUnsavedEdits()).toBe(false);
   });
 

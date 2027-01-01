@@ -18,6 +18,7 @@
  * to respond to without a fault being added.
  */
 import { test, expect, type Locator } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 
@@ -65,8 +66,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   await expect(page.getByTestId('run-pflow-button')).toBeEnabled({ timeout: 90_000 });
 
   // ---- find the variables and add them -------------------------------------
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.getByTestId('tds-config-dae-search').fill('omega genrou');
   const results = page.getByTestId('tds-config-dae-results');
   await expect(results.getByRole('checkbox')).toHaveCount(4);
@@ -75,8 +75,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   await expect(page.getByTestId('tds-config-dae-count')).toHaveText('4 selected');
 
   // ---- run it --------------------------------------------------------------
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });
@@ -85,8 +84,8 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   // four generators on it.
   const omega = page.getByTestId('time-series-plot-group-dae:omega');
   await expect(omega).toBeVisible();
-  await expect(omega).toContainText('omega · ANDES variable');
-  await expect(omega).toContainText('omega GENROU 4');
+  await expect(omega).toContainText('omega · model variable');
+  await expect(omega).toContainText('gen:4-1/machine omega');
   await expect(page.getByTestId('time-series-plot-group-bus_v')).toBeVisible();
 
   // ---- zoom: a drag on one chart zooms time on all of them -------------------
@@ -142,7 +141,7 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   await expect(page.getByTestId('cursor-readout-a')).not.toHaveValue('');
   await over.click({ position: { x: box!.width * 0.7, y: box!.height / 2 } });
   const row = page.getByTestId('cursor-readout-row-dae:omega:1');
-  await expect(row).toContainText('omega GENROU 1');
+  await expect(row).toContainText('gen:1-1/machine omega');
   // A, B, B - A and the rate: four numbers that are not dashes.
   for (const cell of (await row.getByRole('cell').allTextContents()).slice(1)) {
     expect(cell).toMatch(/\d/);
@@ -155,9 +154,11 @@ test('ANDES variables: pick omega GENROU -> run TDS -> zoom -> cursors -> respon
   const table = page.getByTestId('response-metrics-table');
   await expect(table).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('response-metrics-window')).toContainText('A to B');
-  const nadir = page.getByTestId('response-metrics-nadir-omega GENROU 1');
+  const nadir = page.getByTestId('response-metrics-nadir-state|gen:1-1/machine#omega');
   await expect(nadir).toContainText(/\d/);
-  await expect(page.getByTestId('response-metrics-damping-omega GENROU 1')).toContainText(/ζ|–/);
+  await expect(
+    page.getByTestId('response-metrics-damping-state|gen:1-1/machine#omega'),
+  ).toContainText(/ζ|–/);
 
   // A canvas chart fed a range it cannot number throws from a microtask: nothing
   // above would notice, and this does.

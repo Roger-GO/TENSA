@@ -32,6 +32,7 @@ const NAMES: ElementNames = {
 
 function pf(overrides: Partial<PflowResult> = {}): PflowResult {
   return {
+    engine: 'andes',
     run_id: parseRunId('pf-1'),
     converged: true,
     iterations: 4,
@@ -75,6 +76,7 @@ function data(overrides: Partial<HtmlReportData> = {}): HtmlReportData {
     comparison: null,
     runs: [],
     eig: null,
+    analyses: [],
     andesReports: [],
     ...overrides,
   };
@@ -138,6 +140,13 @@ describe('buildHtmlReport: the document', () => {
     expect(meta).toBe(
       'Report made 2026-10-05 14:02 by TENSA 0.4.0 with ANDES 2.0.0. Case files: two_bus.raw, two_bus.dyr.',
     );
+  });
+
+  it('names one file as one', () => {
+    const meta = parse(buildHtmlReport(data({ files: ['two_bus.xlsx'] }))).querySelector(
+      'header .meta',
+    );
+    expect(meta?.textContent).toMatch(/ Case file: two_bus\.xlsx\.$/);
   });
 
   it('does without the versions when the server did not give them', () => {
@@ -239,6 +248,7 @@ describe('buildHtmlReport: a name from a case file cannot become markup', () => 
     // it is as far as it was checked.
     const markup = '<form action="//x"><base href="//x">' as unknown as number;
     const eig: EigResult = {
+      engine: 'andes',
       eigenvalues: [{ real: -1, imag: 0 }],
       damping_ratios: [1],
       frequencies_hz: [0],
@@ -332,10 +342,10 @@ describe('buildHtmlReport: the power flow', () => {
     expect(headersOf(table)).toEqual(['quantity', 'P (MW)', 'Q (MVAr)']);
     expect(rowsOf(table)).toEqual([
       ['Generation', '60.00', '10.00'],
+      ['of which slack', '60.00', '10.00'],
       ['Load', '58.80', '9.00'],
       ['Bus shunts', '0.00', '0.00'],
       ['Line losses', '1.20', '1.00'],
-      ['of which slack', '60.00', '10.00'],
     ]);
     expect(report().querySelector('#power-flow')?.textContent).toContain(
       'the lines lose 2.00% of the active generation',
@@ -699,6 +709,7 @@ describe('buildHtmlReport: the time-domain runs', () => {
 
 describe('buildHtmlReport: the eigenvalues and the ANDES reports', () => {
   const eig: EigResult = {
+    engine: 'andes',
     eigenvalues: [
       { real: -0.5, imag: 6.2832 },
       { real: 0.02, imag: 3.1 },
@@ -740,7 +751,7 @@ describe('buildHtmlReport: the eigenvalues and the ANDES reports', () => {
 });
 
 describe('hasReportContent', () => {
-  const nothing = { pflow: null, comparison: null, runs: [], eig: null };
+  const nothing = { pflow: null, comparison: null, runs: [], eig: null, analyses: [] };
 
   it('is false with no result of any kind, and true with any one', () => {
     expect(hasReportContent(nothing)).toBe(false);

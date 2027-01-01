@@ -94,13 +94,13 @@ describe('<SldCanvasHint />', () => {
         selectedName="PQ_3"
         onZoomIn={vi.fn()}
         movable="load PQ_3"
-        movableBlocked="A run has fixed the system."
+        movableBlocked="Wait for the power flow to finish."
       />,
     );
     const blocked = screen.getByTestId('sld-canvas-hint');
     expect(blocked).toHaveAttribute('data-hint', 'immovable');
     expect(blocked).toHaveTextContent(
-      'Load PQ_3 is selected. It cannot be moved to another bus now, which is why the ring on its bar is greyed out. A run has fixed the system.',
+      'Load PQ_3 is selected. It cannot be moved to another bus now, which is why the ring on its bar is greyed out. Wait for the power flow to finish.',
     );
     // The lock comes first, as before anything else.
     rerender(<SldCanvasHint locked selectedName="PQ_3" onZoomIn={vi.fn()} movable="load PQ_3" />);
@@ -114,14 +114,14 @@ describe('<SldCanvasHint />', () => {
         locked={false}
         selectedName={null}
         onZoomIn={vi.fn()}
-        connectable="draft PQ load PQ_12"
+        connectable="draft Load PQ_12"
       />,
     );
     const hint = screen.getByTestId('sld-canvas-hint');
     expect(hint).toHaveAttribute('data-hint', 'connectable');
     // That it is on no bus is said first: it stands near one and looks connected.
     expect(hint).toHaveTextContent(
-      'Draft PQ load PQ_12 is selected and is on no bus yet. To connect it, drag it onto the bar of a bus (the bar is marked while the draft lies on it), or pick the bus in its form in the Inspector.',
+      'Draft Load PQ_12 is selected and is on no bus yet. To connect it, drag it onto the bar of a bus (the bar is marked while the draft lies on it), or pick the bus in its form in the Properties tab.',
     );
   });
 

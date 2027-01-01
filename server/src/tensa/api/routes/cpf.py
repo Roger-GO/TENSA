@@ -32,15 +32,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from tensa.api._run_as_job import _run_as_job
-from tensa.api.error_mapping import map_worker_error
+from tensa.api.calculation import calculate_as_job
 from tensa.api.schemas import ProblemDetails
+from tensa.api.schemas.engine_choice import RanInAnEngine, RunsInAnEngine
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
 from tensa.core.cpf_options import MAX_TOL, MIN_CORRECTOR_ITER
-from tensa.core.session import (
-    SessionExpiredError,
-    SessionManager,
-    WorkerError,
-)
 
 router = APIRouter()
 
@@ -93,7 +89,7 @@ class CpfGeneratorIncrease(BaseModel):
     )
 
 
-class CpfRunRequest(BaseModel):
+class CpfRunRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/cpf``.
 
     All fields are optional, and each applies to this run only.
@@ -148,9 +144,9 @@ class CpfRunRequest(BaseModel):
             "Switch a PV or slack generator to a PQ bus held at ``qmin`` or "
             "``qmax`` when its reactive output reaches one along the path. "
             "Left out, the case's own setting stands (off unless the case "
-            "file turns ``pv2pq`` on). The continuation starts from the power "
-            "flow as solved, so run that with ``enforce_q_limits`` as well: "
-            "the request is refused with 409 when the solved power flow "
+            "file turns ``pv2pq`` on). The power flow the continuation starts "
+            "from then keeps the limits too, unless ``pflow`` turns that off: "
+            "the request is refused with 409 when it "
             "leaves a generator past a limit. Without it, the generators the "
             "power flow holds at a limit stay held and no other switches. A "
             "generator held at a limit stays held for the rest of the path "
@@ -290,7 +286,7 @@ class CpfRunRequest(BaseModel):
         return self
 
 
-class CpfQvRunRequest(BaseModel):
+class CpfQvRunRequest(StartsFromAPowerFlow, RunsInAnEngine):
     """Request body for ``POST /sessions/{id}/cpf/qv``."""
 
     model_config = ConfigDict(extra="forbid")
@@ -385,7 +381,7 @@ class CpfLimitEventSchema(BaseModel):
     )
 
 
-class CpfResultResponse(BaseModel):
+class CpfResultResponse(RanInAnEngine):
     """Wire shape of ``POST /sessions/{id}/cpf`` and
     ``POST /sessions/{id}/cpf/qv``.
 
@@ -582,32 +578,6 @@ class CpfResultResponse(BaseModel):
 # ---- helpers --------------------------------------------------------------
 
 
-def _manager(request: Request) -> SessionManager:
-    mgr = getattr(request.app.state, "session_manager", None)
-    if mgr is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="session manager is not configured",
-        )
-    assert isinstance(mgr, SessionManager)
-    return mgr
-
-
-def _to_http_error(exc: WorkerError) -> HTTPException:
-    """Route-local adapter over the shared ``map_worker_error`` (Unit 4b).
-
-    The shared mapper owns the canonical category→status table (``no-case-loaded``
-    → 409, ``CpfPrerequisiteError`` → 409, ``CpfDivergedError`` → 422,
-    ``SetupFailedError`` → 422), recovery, and the body shape. This route only
-    appends the documented "reload to recover" hint to ``SetupFailedError``.
-    """
-    if exc.category == "SetupFailedError":
-        exc.detail = (
-            f"{exc.detail} — call POST /api/sessions/{{id}}/reload to recover."
-        )
-    return map_worker_error(exc)
-
-
 def _summary(body: CpfRunRequest) -> dict[str, Any]:
     """What the job record keeps of a request: its settings, and how many
     devices a custom direction names in place of the lists themselves."""
@@ -619,7 +589,7 @@ def _summary(body: CpfRunRequest) -> dict[str, Any]:
 
 
 def _payload_to_response(
-    payload: object, job_id: str | None = None
+    payload: object, engine: str, job_id: str | None = None
 ) -> CpfResultResponse:
     """Coerce a worker payload dict into a typed response model.
 
@@ -636,6 +606,7 @@ def _payload_to_response(
             ),
         )
     return CpfResultResponse(
+        engine=engine,
         lambdas=[float(x) for x in (payload.get("lambdas") or [])],
         voltages_per_bus=_series_by_bus(payload.get("voltages_per_bus")),
         bus_idxes=[str(b) for b in (payload.get("bus_idxes") or [])],
@@ -692,12 +663,10 @@ def _rows(raw: object) -> list[Any]:
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case loaded OR the session has no converged PFlow result. "
-                "Run /pflow first; ``CPF.init`` only warns and would otherwise "
-                "fall through to a non-actionable internal error. Also when "
-                "``enforce_q_limits`` is on and the solved power flow leaves a "
-                "generator past a reactive limit: run /pflow with "
-                "``enforce_q_limits`` first."
+                "No case loaded, or the power flow of the case, which is solved first, does "
+                "not converge. Also when "
+                "``enforce_q_limits`` is on and ``pflow`` turns it off for the power flow "
+                "the curve starts from, which leaves a generator past a reactive limit."
             ),
         },
         422: {
@@ -723,8 +692,9 @@ async def run_cpf(
     can show the "did not reach nose" note inline rather than as an
     error banner.
     """
-    mgr = _manager(request)
-    args: dict[str, object] = {"direction": body.direction, "stop_at": body.stop_at}
+    args: dict[str, object] = {
+        "direction": body.direction, "stop_at": body.stop_at, **body.start(),
+    }
     if body.step is not None:
         args["step"] = body.step
     if body.max_iter is not None:
@@ -739,20 +709,11 @@ async def run_cpf(
         args["load_increase"] = [item.model_dump() for item in body.load_increase]
     if body.generator_increase is not None:
         args["generator_increase"] = [item.model_dump() for item in body.generator_increase]
-    try:
-        async with _run_as_job(
-            mgr, session_id, "cpf", request_summary=_summary(body)
-        ) as job_id:
-            payload = await mgr.invoke(session_id, "run_cpf", args)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    ran, job_id = await calculate_as_job(
+        request, session_id, "cpf", "run_cpf", args, summary=_summary(body), engine=body.engine
+    )
 
-    return _payload_to_response(payload, job_id)
+    return _payload_to_response(ran.payload, ran.engine, job_id)
 
 
 @router.post(
@@ -766,8 +727,8 @@ async def run_cpf(
         409: {
             "model": ProblemDetails,
             "description": (
-                "No case loaded OR the session has no converged PFlow result. "
-                "Run /pflow first."
+                "No case loaded, or the power flow of the case, which is solved first, does "
+                "not converge."
             ),
         },
         422: {
@@ -786,23 +747,13 @@ async def run_cpf_qv(
     request: Request,
 ) -> CpfResultResponse:
     """Synchronously run ``ss.CPF.run_qv(bus_idx)`` and return the trace."""
-    mgr = _manager(request)
-    args: dict[str, object] = {"bus_idx": body.bus_idx}
+    args: dict[str, object] = {"bus_idx": body.bus_idx, **body.start()}
     if body.q_range is not None:
         args["q_range"] = body.q_range
     if body.enforce_q_limits is not None:
         args["enforce_q_limits"] = body.enforce_q_limits
-    try:
-        async with _run_as_job(
-            mgr, session_id, "cpf-qv", request_summary=body.model_dump()
-        ) as job_id:
-            payload = await mgr.invoke(session_id, "run_cpf_qv", args)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except WorkerError as exc:
-        raise _to_http_error(exc) from exc
+    ran, job_id = await calculate_as_job(
+        request, session_id, "cpf-qv", "run_cpf_qv", args, summary=body.model_dump(), engine=body.engine
+    )
 
-    return _payload_to_response(payload, job_id)
+    return _payload_to_response(ran.payload, ran.engine, job_id)

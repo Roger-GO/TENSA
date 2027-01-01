@@ -12,7 +12,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 
-import { SAVE_CASE_MUTATION_KEY, usePutSidecar, useSaveCase } from '@/api/queries';
+import { SAVE_CASE_MUTATION_KEY, queryKeys, usePutSidecar, useSaveCase } from '@/api/queries';
 import { parseWorkspacePath } from '@/api/types';
 import { layoutForRenumberedCopy } from '@/components/sld/sidecarCore';
 import { diagramLayoutForSave } from '@/lib/diagramLayout';
@@ -27,9 +27,8 @@ import { describeError } from '@/lib/describeError';
 /**
  * Returns a function that writes the layout sidecar of a case file just saved, from
  * the diagram as it is drawn at the time it is called. Not only what was dragged: a
- * case opened in its curated or automatic layout and saved under a new name would
- * otherwise come back laid out differently, since the curated layout goes by the
- * file's name and the automatic one is worked out again. The case file is on disk
+ * case opened in its automatic layout and saved under a new name would otherwise be
+ * worked out again. The case file is on disk
  * whether or not this succeeds, so a failure is not reported. With no diagram drawn
  * there is nothing to write, and the copy the server made of the open case's layout
  * stands.
@@ -37,30 +36,28 @@ import { describeError } from '@/lib/describeError';
  * A `.raw` file the PSS/E writer wrote keeps no idx: the system read back from it
  * has its devices and branches numbered afresh. The layout written beside one is
  * therefore cut down to what can still be matched then (`layoutForRenumberedCopy`),
- * and that is what a `.raw` name gets unless the caller says otherwise. A copy of the
- * open case's own files (Save parameter edits as case) reads back with the idx values
- * the session has, whatever its format, and passes `renumbered: false` to keep the
- * whole layout, as the server does for the copy it makes.
+ * and that is what a `.raw` name gets.
  */
-export function useWriteLayoutSidecar(): (
-  caseFilename: string,
-  options?: { renumbered?: boolean },
-) => void {
+export function useWriteLayoutSidecar(): (caseFilename: string) => void {
+  const queryClient = useQueryClient();
   const { mutate: putSidecar } = usePutSidecar();
   return useCallback(
-    (caseFilename: string, options: { renumbered?: boolean } = {}) => {
+    (caseFilename: string) => {
       const drawn = diagramLayoutForSave();
       if (drawn === null) return;
-      const renumbered = options.renumbered ?? extensionOf(caseFilename).toLowerCase() === '.raw';
+      const renumbered = extensionOf(caseFilename).toLowerCase() === '.raw';
       const layout = renumbered ? layoutForRenumberedCopy(drawn) : drawn;
       try {
-        putSidecar({ casePath: parseWorkspacePath(caseFilename), layout });
+        const casePath = parseWorkspacePath(caseFilename);
+        // Known to the page at once: a system saved for the first time is drawn from it.
+        queryClient.setQueryData(queryKeys.sidecar(casePath), layout);
+        putSidecar({ casePath, layout });
       } catch {
         // Only a file name with traversal segments fails to parse, which the server has
         // already refused, so the case file itself was not written either.
       }
     },
-    [putSidecar],
+    [putSidecar, queryClient],
   );
 }
 
@@ -78,16 +75,12 @@ export interface SaveOpenCase {
 export function useSaveOpenCase(): SaveOpenCase {
   const sessionId = useSessionStore((s) => s.sessionId);
   const selection = useCaseStore((s) => s.selection);
-  const cloneInitialized = useCaseStore((s) => s.cloneInitialized);
   const replaced = useEditJournalStore((s) => s.replaced);
   const queryClient = useQueryClient();
   const { mutateAsync: saveCase } = useSaveCase();
   const writeSidecar = useWriteLayoutSidecar();
 
-  const target = useMemo(
-    () => saveInPlaceTarget(selection, { cloneInitialized, replaced }),
-    [selection, cloneInitialized, replaced],
-  );
+  const target = useMemo(() => saveInPlaceTarget(selection, { replaced }), [selection, replaced]);
 
   const save = useCallback(() => {
     if (!target.ok || sessionId === null) return;

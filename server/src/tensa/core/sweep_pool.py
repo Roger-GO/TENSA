@@ -59,7 +59,12 @@ from typing import Any, Protocol
 
 from tensa.core.errors import AndesAppError
 from tensa.core.worker import worker_main
-from tensa.core.worker_spawn import attach_kill_on_close_job, worker_spawn_env
+from tensa.core.worker_spawn import (
+    AnswerPipe,
+    CommandPipe,
+    attach_kill_on_close_job,
+    worker_spawn_env,
+)
 
 log = logging.getLogger("tensa.sweep_pool")
 
@@ -269,8 +274,8 @@ class _ProcessWorker:
     def __init__(
         self,
         process: Any,
-        ctrl: multiprocessing.connection.Connection,
-        data: multiprocessing.connection.Connection,
+        ctrl: CommandPipe,
+        data: AnswerPipe,
         abort: multiprocessing.connection.Connection,
     ) -> None:
         self.process = process
@@ -368,7 +373,7 @@ class SweepWorkerPool:
                     child_data,
                     PipeAbortEvent(child_abort),
                     self._workspace,
-                    None,  # no session id: a sub-worker never uses the clone scratch dir
+                    None,  # no session id: a sub-worker never uses a scratch dir
                     self._owner_pid,
                 ),
                 name=f"{self._name}-{number}",
@@ -388,7 +393,8 @@ class SweepWorkerPool:
         child_ctrl.close()
         child_data.close()
         child_abort.close()
-        worker = _ProcessWorker(process, parent_ctrl, parent_data, parent_abort)
+        answers = AnswerPipe(parent_data, process)
+        worker = _ProcessWorker(process, CommandPipe(parent_ctrl, answers), answers, parent_abort)
         with self._lock:
             if not self._closed:
                 self._workers.append(worker)
@@ -481,7 +487,9 @@ def _terminate(workers: list[_ProcessWorker], *, graceful: bool) -> None:
             worker.process.join()
 
 
-def _close_all(conns: Sequence[multiprocessing.connection.Connection]) -> None:
+def _close_all(
+    conns: Sequence[multiprocessing.connection.Connection | AnswerPipe | CommandPipe],
+) -> None:
     for conn in conns:
         with contextlib.suppress(OSError):
             conn.close()

@@ -1,24 +1,52 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ModelDocButton } from '@/components/models/ModelDocButton';
 import { useCurrentTopology, useTopologyRefetching, useTopologySchema } from '@/api/queries';
 import type { ParamValue, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { cn } from '@/lib/cn';
+import { andesHas, enginesInFull, kindInfoOf } from '@/lib/kindEngines';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { BusIdxSelect } from './BusIdxSelect';
+import { DeviceIdxSelect } from './DeviceIdxSelect';
+import { elementKindOf } from './elementKinds';
+import { perUnitText } from './branchData';
+import {
+  askedOf,
+  asksInertia,
+  fieldsOf,
+  GIVEN_AS,
+  inOwnWords,
+  isMain,
+  saidAs,
+  waysOf,
+} from './formFields';
 import { GenIdxSelect } from './GenIdxSelect';
 import { SynIdxSelect } from './SynIdxSelect';
-import { elementHelp, elementWarnings, namedAfterIdx, systemBaseEquivalent } from './elementHelp';
+import {
+  branchBaseEquivalent,
+  elementHelp,
+  elementWarnings,
+  fieldText,
+  startingTime,
+  systemBaseEquivalent,
+} from './elementHelp';
 import {
   checkElementValues,
   emptyValueFor,
   existingIdxSetFor,
+  isTerminalBus,
   busRatedVoltage,
+  generatorRating,
+  namesItself,
   nextAvailableIdx,
+  pickTarget,
   pickTargets,
   ratedForBus,
+  ratedForGenerator,
   seedElementValues,
+  takesGenerator,
   withBusRating,
+  withGeneratorRating,
   withHeldValues,
 } from './elementValues';
 import {
@@ -30,13 +58,21 @@ import {
 } from './genLink';
 
 /**
- * ElementForm — polymorphic form generated from `_PARAMS_BY_MODEL`
- * (server-side; consumed via `GET /api/topology/schema`).
+ * ElementForm: the form of any kind of element, drawn from what the server says
+ * of it (`GET /api/topology/schema`).
  *
- * Layout:
+ * An element of the network is asked for in TENSA's own words (`formFields`):
+ * each field by what it is and in its unit, with the name the case has for it
+ * beside it, in the order a person thinks of them. What is seldom set, the ID
+ * among it, is under More. The impedance of a line or a transformer can be
+ * given in the way its data comes in, and a line under it says what that is
+ * per unit (`branchData`).
+ *
+ * The form of any other model asks for its parameters:
  *
  * - Required fields render first under a "Required" header.
- * - Optional fields collapse under a "Show advanced ▾" disclosure.
+ * - Optional fields collapse under a "More parameters" disclosure, each with
+ *   what ANDES says of it and the value it takes when it is left empty.
  * - Forms with >10 fields get a section divider between groups.
  *
  * Each numeric input shows its `unit` suffix inline. Each `bus_idx`
@@ -88,7 +124,7 @@ export interface ElementFormProps {
    *  shows "Transformer2W" but the model is "Line"). */
   kindHint?: string;
   /** Initial values applied when the form mounts and the user hasn't
-   *  touched a field yet (e.g., transformer adds default tap to 1.05). */
+   *  touched a field yet (e.g., a transformer opens at a tap of 1). */
   defaultParams?: Record<string, string | number | boolean>;
   saving: boolean;
   serverError: string | null;
@@ -128,7 +164,7 @@ export interface ElementFormProps {
   submitLabel?: string;
   /** What the button beside it says. Default: Cancel. */
   cancelLabel?: string;
-  /** Why the form cannot be sent whatever it holds (a run has locked the system), or nothing. */
+  /** Why the form cannot be sent whatever it holds (a run is under way), or nothing. */
   blockedReason?: string | null;
   /**
    * A field to put the cursor in, asked for from outside the form (the Pick
@@ -141,6 +177,21 @@ export interface ElementFormProps {
 }
 
 const ADVANCED_THRESHOLD = 10;
+
+/** The numbers a form holds, by field; what is empty or no number is left out. */
+function numbersOf(
+  metas: readonly TopologyParamMeta[],
+  values: Readonly<Record<string, ParamValue>>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const m of metas) {
+    const value = values[m.name];
+    if (m.kind !== 'number' || value === undefined || value === '') continue;
+    const number = Number(value);
+    if (Number.isFinite(number)) out[m.name] = number;
+  }
+  return out;
+}
 
 /** A line under a field that a pick elsewhere set, saying why. */
 interface LinkNote {
@@ -204,20 +255,29 @@ export function ElementForm({
   const topology = useCurrentTopology();
   // The case is being read again, so `topology` may be behind it.
   const refetching = useTopologyRefetching();
-  const params: TopologyParamMeta[] = useMemo(
-    () => schema.data?.models[model] ?? [],
-    [schema.data, model],
+  const kindValue = kindHint ?? model;
+  const params = useMemo(
+    () => fieldsOf(schema.data, kindValue, model),
+    [schema.data, kindValue, model],
   );
+  const ownWords = inOwnWords(params);
+  const ways = waysOf(schema.data, kindValue);
+  const nameFollows = namesItself(model, params);
 
   const existingIdxs = useMemo(() => existingIdxSetFor(topology, model), [topology, model]);
   // What the lists offer: a value that was kept can name something that has gone.
   const targets = useMemo(() => pickTargets(topology), [topology]);
   const baseMva = topology?.base_mva ?? null;
-  const help = useMemo(() => elementHelp(model, { baseMva }), [model, baseMva]);
+  const info = kindInfoOf(model, schema.data);
+  const transformer = kindHint === 'Transformer2W';
+  const help = useMemo(
+    () => (inOwnWords(params) ? null : elementHelp(model, { baseMva, transformer })),
+    [model, baseMva, transformer, params],
+  );
+  // A transformer is sent as a Line: the form goes by what was picked.
+  const title = kindHint === undefined ? model : elementKindOf(kindHint).label;
   // Only a form with both fields ties them: a PV has a bus and no `gen`.
-  const linksGen =
-    params.some((m) => m.name === 'bus' && m.kind === 'bus_idx') &&
-    params.some((m) => m.name === 'gen' && m.kind === 'gen_idx');
+  const linksGen = takesGenerator(params);
   const staticGens = useMemo(
     () => (linksGen ? staticGenerators(topology) : []),
     [linksGen, topology],
@@ -227,7 +287,7 @@ export function ElementForm({
   // What the form opens with: the values, the generator a seeded bus brought
   // along (`suggested`), and what to say under it.
   const seed = (
-    metas: TopologyParamMeta[],
+    metas: readonly TopologyParamMeta[],
     topo: TopologySummary | null,
     defaults: Record<string, string | number | boolean> | undefined,
   ): { values: Record<string, ParamValue>; suggested: string | null; note: LinkNote | null } => {
@@ -237,10 +297,15 @@ export function ElementForm({
       heldValues ?? {},
     );
     // A line has two bus fields: the bus it was opened on is where it starts.
-    const busField = metas.find((m) => m.kind === 'bus_idx');
+    const busField = metas.find(isTerminalBus);
     const onCase = (topo?.buses ?? []).some((b) => String(b.idx) === seedBus);
     const rated = (values: Record<string, ParamValue>) =>
-      withBusRating(metas, values, heldValues ?? {}, topo);
+      withGeneratorRating(
+        metas,
+        withBusRating(metas, values, heldValues ?? {}, topo),
+        heldValues ?? {},
+        topo,
+      );
     if (!seedBus || busField === undefined || !onCase) {
       return { values: rated(init), suggested: null, note: null };
     }
@@ -264,9 +329,17 @@ export function ElementForm({
   // one of them set: what was entered there is shown, and so is what is
   // wrong with it.
   const heldAdvanced = (metas: readonly TopologyParamMeta[]): boolean =>
-    metas.some((m) => !m.required && heldValues !== undefined && m.name in heldValues);
-  const [showAdvanced, setShowAdvanced] = useState(() => heldAdvanced(params));
+    metas.some((m) => !isMain(m, ownWords) && heldValues !== undefined && m.name in heldValues);
+  const isOperation = (m: TopologyParamMeta): boolean => m.group === 'operation';
+  const [showAdvanced, setShowAdvanced] = useState(() =>
+    heldAdvanced(params.filter((m) => !isOperation(m))),
+  );
+  const [showOperation, setShowOperation] = useState(() =>
+    heldAdvanced(params.filter(isOperation)),
+  );
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  // What the refused submit held: an error is of the value it was found for.
+  const [refusedValues, setRefusedValues] = useState<Record<string, ParamValue>>({});
   // Track which fields the USER has touched (vs. fields seeded by
   // prefill / defaults). Dirty state hangs off this rather than a
   // values-vs-empty comparison so prefilled idxs don't trip the
@@ -290,7 +363,8 @@ export function ElementForm({
   if (useDepsChanged([params, model, kindHint])) {
     const fresh = seed(params, topology, defaultParams);
     setValues(fresh.values);
-    setShowAdvanced(heldAdvanced(params));
+    setShowAdvanced(heldAdvanced(params.filter((m) => !isOperation(m))));
+    setShowOperation(heldAdvanced(params.filter(isOperation)));
     setValidationErrors({});
     setTouched(new Set(Object.keys(heldValues ?? {})));
     setLinkNote(fresh.note);
@@ -315,7 +389,8 @@ export function ElementForm({
   const askedMeta =
     focusField === null ? undefined : params.find((m) => m.name === focusField.name);
   if (useDepsChanged([focusField, params]) && askedMeta !== undefined) {
-    if (!askedMeta.required) setShowAdvanced(true);
+    if (isOperation(askedMeta)) setShowOperation(true);
+    else if (!isMain(askedMeta, ownWords)) setShowAdvanced(true);
     setFocusRequest({ name: askedMeta.name });
   }
   useEffect(() => {
@@ -342,7 +417,7 @@ export function ElementForm({
     const proposed = nextAvailableIdx(model, topology, JSON.parse(reservedKey) as string[]);
     setValues((curr) => {
       if (!('idx' in curr) || curr.idx === proposed) return curr;
-      const follows = namedAfterIdx(model) && 'name' in curr && !nameTouched;
+      const follows = nameFollows && 'name' in curr && !nameTouched;
       return follows ? { ...curr, idx: proposed, name: proposed } : { ...curr, idx: proposed };
     });
   }
@@ -386,7 +461,7 @@ export function ElementForm({
 
   // The rated voltage goes with the bus until one is typed: picking another
   // bus, or the case gaining the rating of the one that is picked, sets it.
-  const ratesFromBus = useMemo(() => ratedForBus(params), [params]);
+  const ratesFromBus = ratedForBus(params);
   const vnTouched = touched.has('Vn');
   const busRating = ratesFromBus ? busRatedVoltage(topology, busValue) : null;
   if (useDepsChanged([vnTouched, busRating]) && !vnTouched && busRating !== null) {
@@ -399,6 +474,22 @@ export function ElementForm({
     !vnTouched && busRating !== null && values.Vn !== '' && Number(values.Vn) === busRating
       ? `Taken from bus ${busValue}, which is rated ${busRating} kV. Type another value for a device rated otherwise.`
       : undefined;
+
+  // The rating goes with the generator the same way. One the case gives no rating
+  // leaves the value the form opens with, not that of the generator picked before.
+  const ratesFromGen = ratedForGenerator(params);
+  const snTouched = touched.has('Sn');
+  const genRating = ratesFromGen ? generatorRating(topology, genValue) : null;
+  const usualRating = defaultParams?.Sn ?? '';
+  if (useDepsChanged([snTouched, genRating]) && ratesFromGen && !snTouched) {
+    const rating = genRating ?? usualRating;
+    setValues((curr) => (curr.Sn === rating ? curr : { ...curr, Sn: rating }));
+  }
+  const genRatedNote =
+    !snTouched && genRating !== null && values.Sn !== '' && Number(values.Sn) === genRating
+      ? `Taken from generator ${genValue}, which is rated ${genRating} MVA. Type another value for a device rated otherwise.`
+      : undefined;
+  const ratingNotes: Partial<Record<string, string>> = { Vn: ratedNote, Sn: genRatedNote };
 
   // A draft is checked while its form is closed, from the values it holds: the
   // generator the form chose goes to it like one that was picked, though the
@@ -430,16 +521,20 @@ export function ElementForm({
   const busLacksGenerator =
     linksGen && busValue !== '' && !staticGens.some((g) => g.bus === busValue);
 
-  const required = params.filter((m) => m.required);
-  const optional = params.filter((m) => !m.required);
-  const hasAdvanced = optional.length > 0;
-  const useDivider = params.length > ADVANCED_THRESHOLD;
+  // The fields as they stand: those of another way of giving the impedance are not asked.
+  const asked = askedOf(params, values);
+  const required = asked.filter((m) => isMain(m, ownWords));
+  const optional = asked.filter((m) => !isMain(m, ownWords));
+  const operation = optional.filter((m) => m.group === 'operation');
+  const advanced = optional.filter((m) => m.group !== 'operation');
+  const hasAdvanced = advanced.length > 0;
+  const useDivider = asked.length > ADVANCED_THRESHOLD;
 
   const setField = (name: string, value: ParamValue) => {
     onEdit?.();
     const next = { ...values, [name]: value };
     // The name goes with the idx until the user gives it one of its own.
-    if (name === 'idx' && namedAfterIdx(model) && 'name' in values && !touched.has('name')) {
+    if (name === 'idx' && nameFollows && 'name' in values && !touched.has('name')) {
       next.name = value;
     }
     if (linksGen && (name === 'bus' || name === 'gen')) {
@@ -491,10 +586,12 @@ export function ElementForm({
     );
     if (Object.keys(errs).length > 0) {
       setValidationErrors(errs);
+      setRefusedValues(values);
       // In the order the fields are shown: the required ones, then the advanced.
       const first = [...required, ...optional].find((m) => m.name in errs);
       if (first !== undefined) {
-        if (!first.required) setShowAdvanced(true);
+        if (isOperation(first)) setShowOperation(true);
+        else if (!isMain(first, ownWords)) setShowAdvanced(true);
         setFocusRequest({ name: first.name });
       }
       return;
@@ -503,15 +600,18 @@ export function ElementForm({
   };
 
   // What is wrong with each field: found when a submit was refused, or, for a
-  // form that is checked as it is typed, with what it holds now.
+  // form that is checked as it is typed, with what it holds now. An error goes with the value it
+  // was found for, whoever sets another: the user, or the form, which follows the bus and the case.
   const shownErrors = live
     ? checkElementValues(params, values, existingIdxs, targets).errors
-    : validationErrors;
+    : Object.fromEntries(
+        Object.entries(validationErrors).filter(([name]) => values[name] === refusedValues[name]),
+      );
   // Follows the fields as they are put right: an edit takes its field's error away.
   const problems = [...required, ...optional].filter((m) => m.name in shownErrors);
   const isEmpty = (m: TopologyParamMeta) => values[m.name] === '' || values[m.name] === undefined;
-  const missing = problems.filter(isEmpty).map((m) => m.name);
-  const refused = problems.filter((m) => !isEmpty(m)).map((m) => m.name);
+  const missing = problems.filter(isEmpty).map(saidAs);
+  const refused = problems.filter((m) => !isEmpty(m)).map(saidAs);
 
   // A form that is checked as it is typed cannot be sent while anything is
   // wrong with it; no form can while the system takes no new element.
@@ -531,6 +631,10 @@ export function ElementForm({
     );
   }
 
+  const limitsNamed = ownWords
+    ? 'the least and the most active power, which are above'
+    : 'pmin and pmax, which are under More parameters';
+
   const renderField = (m: TopologyParamMeta) => {
     const inputId = `${baseId}-${m.name}`;
     const errorId = `${inputId}-error`;
@@ -539,12 +643,19 @@ export function ElementForm({
     const warningId = `${inputId}-warning`;
     const value = values[m.name] ?? emptyValueFor(m);
     const error = shownErrors[m.name];
-    const fieldHelp = help?.fields[m.name];
-    const note =
-      linkNote?.field === m.name ? linkNote.text : m.name === 'Vn' ? ratedNote : undefined;
+    const fieldHelp = fieldText(m, help?.fields[m.name]);
+    const target = m.kind === 'string' ? pickTarget(m) : null;
+    const note = linkNote?.field === m.name ? linkNote.text : ratingNotes[m.name];
     const warning = warnings[m.name];
     // A power per unit of the system base, in the unit a user thinks in.
-    const equivalent = systemBaseEquivalent(model, m.name, value, { baseMva });
+    // An impedance on a rating of its own is said on the system base.
+    const equivalent =
+      systemBaseEquivalent(model, m.name, value, { baseMva }) ??
+      (asksInertia(schema.data?.models[model] ?? []) ? startingTime(m.name, value) : null) ??
+      branchBaseEquivalent(model, m.name, values, {
+        baseMva,
+        busKv: busRatedVoltage(topology, String(values.bus1 ?? '')),
+      });
     // Everything said about the field is read out with it.
     const describedBy =
       [
@@ -557,14 +668,29 @@ export function ElementForm({
         .join(' ') || undefined;
     const field = (
       <label htmlFor={inputId} className="flex flex-col gap-0.5" data-testid={`field-${m.name}`}>
-        <span className="text-muted-foreground flex items-center gap-1 font-mono text-xs">
-          <span>{m.name}</span>
-          {m.required ? (
-            <span className="text-danger" aria-hidden="true">
-              *
+        {ownWords ? (
+          <span className="text-foreground flex items-baseline gap-1.5 text-xs">
+            <span>{m.label}</span>
+            {m.required ? (
+              <span className="text-danger" aria-hidden="true">
+                *
+              </span>
+            ) : null}
+            {/* What a script and the case call it; the label is the name of the field. */}
+            <span aria-hidden="true" className="text-muted-foreground font-mono text-[10px]">
+              {m.name}
             </span>
-          ) : null}
-        </span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground flex items-center gap-1 font-mono text-xs">
+            <span>{m.label ?? m.name}</span>
+            {m.required ? (
+              <span className="text-danger" aria-hidden="true">
+                *
+              </span>
+            ) : null}
+          </span>
+        )}
         <span className="flex items-center gap-1">
           {m.kind === 'bus_idx' ? (
             <BusIdxSelect
@@ -576,7 +702,7 @@ export function ElementForm({
               aria-invalid={error !== undefined}
               notes={linksGen && m.name === 'bus' ? busNotes : undefined}
             />
-          ) : m.kind === 'gen_idx' ? (
+          ) : pickTarget(m) === 'StaticGen' ? (
             <GenIdxSelect
               id={inputId}
               value={String(value)}
@@ -587,6 +713,16 @@ export function ElementForm({
             />
           ) : m.kind === 'syn_idx' ? (
             <SynIdxSelect
+              id={inputId}
+              value={String(value)}
+              onChange={(v) => setField(m.name, v)}
+              required={m.required}
+              aria-describedby={describedBy}
+              aria-invalid={error !== undefined}
+            />
+          ) : target !== null ? (
+            <DeviceIdxSelect
+              target={target}
               id={inputId}
               value={String(value)}
               onChange={(v) => setField(m.name, v)}
@@ -617,7 +753,7 @@ export function ElementForm({
               // is picked whole when the field is entered, so that typing a
               // name of one's own takes its place.
               onFocus={
-                m.name === 'name' && namedAfterIdx(model) && !nameTouched
+                m.name === 'name' && nameFollows && !nameTouched
                   ? (e) => e.currentTarget.select()
                   : undefined
               }
@@ -702,12 +838,57 @@ export function ElementForm({
             data-testid="field-action-add-generator"
             className="self-start"
           >
-            Add a PV generator on bus {busValue}
+            Add a generator on bus {busValue}
           </Button>
         ) : null}
       </div>
     );
   };
+
+  // How the impedance is given goes before the first field that depends on it, and what it
+  // comes to after the last.
+  const byWay = required.filter((m) => m.given_as?.length);
+  const comesTo =
+    byWay.length === 0
+      ? null
+      : perUnitText(kindValue === 'Line' ? 'Line' : 'Transformer', numbersOf(asked, values), {
+          vnKv: busRatedVoltage(topology, String(values.from_bus ?? '')),
+          baseMva,
+          freqHz: topology?.freq_hz ?? null,
+        });
+  const wayId = `${baseId}-${GIVEN_AS}`;
+  const renderMain = (m: TopologyParamMeta) => (
+    <Fragment key={m.name}>
+      {m === byWay[0] ? (
+        <label htmlFor={wayId} className="flex flex-col gap-0.5" data-testid="field-given_as">
+          <span className="text-foreground text-xs">Impedance</span>
+          <select
+            id={wayId}
+            value={String(values[GIVEN_AS] ?? '')}
+            disabled={saving}
+            onChange={(e) => setField(GIVEN_AS, e.target.value)}
+            className="bg-background border-border h-7 rounded border px-2 text-xs"
+          >
+            {ways.map((way) => (
+              <option key={way.name} value={way.name}>
+                {way.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {renderField(m)}
+      {m === byWay[byWay.length - 1] ? (
+        <p
+          role="status"
+          data-testid="form-per-unit"
+          className="text-foreground text-[11px] leading-snug empty:hidden"
+        >
+          {comesTo}
+        </p>
+      ) : null}
+    </Fragment>
+  );
 
   return (
     <form
@@ -717,9 +898,19 @@ export function ElementForm({
       data-testid={`element-form-${model}`}
     >
       <div className="flex items-center gap-1">
-        <span className="text-foreground font-mono text-xs font-semibold">{model}</span>
-        <ModelDocButton model={model} />
+        <span data-testid="element-form-title" className="text-foreground text-xs font-semibold">
+          {title}
+        </span>
+        {info === null || andesHas(info) ? <ModelDocButton model={model} /> : null}
       </div>
+      {info === null ? null : (
+        <p
+          data-testid="element-form-engines"
+          className="text-muted-foreground -mt-2 text-[11px] leading-snug"
+        >
+          {enginesInFull(info)}
+        </p>
+      )}
       {help && help.note.length > 0 ? (
         <div
           role="note"
@@ -737,8 +928,22 @@ export function ElementForm({
       ) : null}
       {required.length > 0 ? (
         <fieldset className="flex flex-col gap-2">
-          <legend className="text-foreground text-xs font-semibold">Required</legend>
-          {required.map(renderField)}
+          <legend className={ownWords ? 'sr-only' : 'text-foreground text-xs font-semibold'}>
+            {ownWords ? title : 'Required'}
+          </legend>
+          {!ownWords &&
+          required.some(
+            (m) =>
+              m.kind === 'number' && !(m.name in opening.values && opening.values[m.name] !== ''),
+          ) ? (
+            <p
+              data-testid="element-form-no-usual-value"
+              className="text-muted-foreground text-[11px] leading-snug"
+            >
+              The empty ones have no usual value: take them from the data of the device.
+            </p>
+          ) : null}
+          {required.map(renderMain)}
         </fieldset>
       ) : null}
       {hasAdvanced ? (
@@ -749,9 +954,26 @@ export function ElementForm({
           data-testid="form-advanced-disclosure"
         >
           <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
-            Show advanced ▾
+            {ownWords ? 'More' : `More parameters (${advanced.length})`} ▾
           </summary>
-          <fieldset className="mt-2 flex flex-col gap-2">{optional.map(renderField)}</fieldset>
+          <fieldset className="mt-2 flex flex-col gap-2">{advanced.map(renderField)}</fieldset>
+        </details>
+      ) : null}
+      {operation.length > 0 ? (
+        <details
+          open={showOperation}
+          className="border-border border-t pt-2"
+          onToggle={(e) => setShowOperation((e.target as HTMLDetailsElement).open)}
+          data-testid="form-operation-disclosure"
+        >
+          <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
+            Costs and ramp rates ▾
+          </summary>
+          <p className="text-muted-foreground mt-1 text-[10px] leading-snug">
+            For the studies that choose the cheapest generation, such as an optimal power flow. They
+            also need {limitsNamed}. A power flow reads none of these.
+          </p>
+          <fieldset className="mt-2 flex flex-col gap-2">{operation.map(renderField)}</fieldset>
         </details>
       ) : null}
       {problems.length > 0 ? (
@@ -800,7 +1022,7 @@ export function ElementForm({
           aria-describedby={submitOff ? submitOffBy : undefined}
           data-testid="element-form-submit"
         >
-          {saving ? 'Saving…' : (submitLabel ?? `Add ${model}`)}
+          {saving ? 'Saving…' : (submitLabel ?? `Add ${title}`)}
         </Button>
       </div>
     </form>

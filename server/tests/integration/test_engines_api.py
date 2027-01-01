@@ -23,31 +23,20 @@ from tensa.engines.sienna.environment import sienna_unavailable_reason
 pytestmark = pytest.mark.integration
 
 _SIENNA_REASON = sienna_unavailable_reason()
+#: The analyses alone: the case is TENSA's, and no engine opens, edits or keeps one.
 _SIENNA_OPS = [
-    "add_disturbance",
-    "add_element",
-    "case_document",
-    "clear_disturbances",
-    "delete_element",
-    "edit_element",
     "eig_participation",
+    "export_case",
     "fidelity",
     "init_tds",
-    "list_disturbances",
-    "list_keys",
-    "load_case",
     "network_matrix",
-    "operating_point",
-    "redo_edit",
-    "reload_case",
     "run_dispatch",
     "run_eig",
     "run_pflow",
+    "run_routine",
     "run_sim",
     "run_tds",
     "run_uc",
-    "topology",
-    "undo_last_edit",
 ]
 
 
@@ -84,12 +73,12 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
     resp = await client.get("/api/engines")
     assert resp.status_code == 200, resp.text
     engines = resp.json()["engines"]
-    assert [e["name"] for e in engines] == ["andes", "sienna"]
-    andes, sienna = engines
+    assert [e["name"] for e in engines] == ["andes", "sienna", "pandapower", "veragrid"]
+    andes, sienna = engines[:2]
     assert andes["available"] is True
     assert andes["unavailable_reason"] is None
     assert andes["versions"]["andes"]
-    assert andes["editing"] is True
+    assert "editing" not in andes
     assert "run_tds" in andes["ops"]
     if _SIENNA_REASON is None:
         assert sienna["available"] is True
@@ -102,8 +91,8 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
             for k, v in sienna["versions"].items()
         )
         assert sienna["formats"] == {
-            "read": ["psse-raw", "psse-dyr", "matpower"],
-            "write": [],
+            "read": [],
+            "write": ["sienna"],
         }
         assert sienna["routines"] == [
             "matrices",
@@ -115,7 +104,6 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
             "sim",
         ]
         assert sienna["ops"] == _SIENNA_OPS
-        assert sienna["editing"] is True
     else:
         assert sienna["available"] is False
         assert sienna["unavailable_reason"] == _SIENNA_REASON
@@ -123,40 +111,30 @@ async def test_list_engines(client: httpx.AsyncClient) -> None:
         assert sienna["formats"] == {"read": [], "write": []}
         assert sienna["routines"] == []
         assert sienna["ops"] == []
-        assert sienna["editing"] is False
+
+
+async def test_a_session_is_made_whatever_engine_is_named_and_reports_none(
+    client: httpx.AsyncClient,
+) -> None:
+    for body in (None, {}, {"engine": "sienna"}, {"engine": "pandapower"}, {"engine": "nope"}):
+        resp = await client.post("/api/sessions", json=body)
+        assert resp.status_code == 201, resp.text
+        assert set(resp.json()) == {"session_id", "state", "workspace_id"}
+        path = f"/api/sessions/{resp.json()['session_id']}"
+        assert set((await client.get(path)).json()) == {"session_id", "state", "workspace_id"}
+        assert (await client.delete(path)).status_code == 204
 
 
 @pytest.mark.skipif(
     _SIENNA_REASON is None,
     reason="Sienna's Julia runtime is available on this machine",
 )
-async def test_create_session_with_sienna_is_409(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "sienna"})
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    assert body["detail"] == f"the sienna engine is not available: {_SIENNA_REASON}"
-
-
-@pytest.mark.skipif(
-    _SIENNA_REASON is not None,
-    reason="Sienna's Julia runtime is not available",
-)
-async def test_create_session_with_sienna_starts(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "sienna"})
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["engine"] == "sienna"
-    assert body["state"] == "live"
-
-
-async def test_create_session_with_an_unknown_engine_is_422(
+async def test_a_run_of_an_engine_that_cannot_start_is_refused_with_the_reason(
     client: httpx.AsyncClient,
 ) -> None:
-    resp = await client.post("/api/sessions", json={"engine": "nope"})
-    assert resp.status_code == 422, resp.text
-
-
-async def test_create_session_defaults_to_andes(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions")
-    assert resp.status_code == 201, resp.text
-    assert resp.json()["engine"] == "andes"
+    sid = (await client.post("/api/sessions")).json()["session_id"]
+    made = await client.post(f"/api/sessions/{sid}/blank", json={})
+    assert made.status_code == 201, made.text
+    resp = await client.post(f"/api/sessions/{sid}/pflow", json={"engine": "sienna"})
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"] == f"the sienna engine is not available: {_SIENNA_REASON}"

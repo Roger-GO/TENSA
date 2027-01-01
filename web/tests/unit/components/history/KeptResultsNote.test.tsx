@@ -37,6 +37,7 @@ function seedKeptRun(runId: string): void {
 
 function seedKeptPflow(id: string): void {
   const result: PflowResult = {
+    engine: 'andes',
     run_id: parseRunId(id),
     converged: true,
     iterations: 3,
@@ -65,7 +66,7 @@ describe('<KeptResultsNote />', () => {
       'Kept in this browser: 1 time-domain run and 2 power flows. A reload does not lose them, and they open without a case.',
     );
     expect(screen.getByRole('button', { name: 'Open run history' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open the Compare tab' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare the power flows' })).toBeInTheDocument();
   });
 
   it('with runs only, offers the run history alone', () => {
@@ -79,14 +80,14 @@ describe('<KeptResultsNote />', () => {
     expect(screen.queryByTestId('kept-results-open-compare')).not.toBeInTheDocument();
   });
 
-  it('with power flows only, offers the Compare tab alone', () => {
+  it('with one power flow, says so and offers no comparison', () => {
     seedKeptPflow('pf-1');
     render(<KeptResultsNote />);
     expect(screen.getByTestId('kept-results-note')).toHaveTextContent(
       'Kept in this browser: 1 power flow.',
     );
     expect(screen.queryByTestId('kept-results-open-history')).not.toBeInTheDocument();
-    expect(screen.getByTestId('kept-results-open-compare')).toBeInTheDocument();
+    expect(screen.queryByTestId('kept-results-open-compare')).not.toBeInTheDocument();
   });
 
   it('Open run history opens the drawer on its runs', async () => {
@@ -99,15 +100,16 @@ describe('<KeptResultsNote />', () => {
     expect(useLayoutStore.getState().historyKindFilter).toBe('runs');
   });
 
-  it('Open the Compare tab brings the comparison into view, with the drawer open', async () => {
+  it('Compare the power flows brings the comparison into view, with the bar open', async () => {
     const user = userEvent.setup();
     seedKeptPflow('pf-1');
-    useLayoutStore.setState({ bottomDrawerCollapsed: true, activeBottomDrawerTab: 'buses' });
+    seedKeptPflow('pf-2');
+    useLayoutStore.setState({ resultsCollapsed: true, activeResultsTab: 'plot' });
     render(<KeptResultsNote />);
     await user.click(screen.getByTestId('kept-results-open-compare'));
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('analysis');
-    expect(layout.activeAnalysisSubTab).toBe('compare');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('pf');
+    expect(layout.pflowCompareOpen).toBe(true);
+    expect(layout.resultsCollapsed).toBe(false);
   });
 });

@@ -1,50 +1,23 @@
 /**
- * Tests for `lib/engines.ts`: the label an engine is shown by and the
- * routines of the session's engine read off the engines list.
+ * Tests for `lib/engines.ts`: the label an engine is shown by, and what a run of
+ * each engine takes, read off the engines list.
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_ENGINE,
-  SAVE_FORMATS,
-  engineDisturbanceKinds,
-  engineHasOp,
   engineLabel,
   engineLoadModels,
   enginePflowMethods,
   engineRoutineOptions,
-  engineRoutines,
-  engineSaveFormats,
-  engineTakesAndesPflowOptions,
+  engineStreams,
+  engineTakesPflowField,
+  engineTakesTdsField,
   engineVersionsLine,
+  enginesWithOp,
 } from '@/lib/engines';
 import type { EngineCapabilities, EngineList } from '@/api/types';
+import { engineEntry, engineList } from '../helpers/engines';
 
-function makeEngine(name: string, routines: string[]): EngineCapabilities {
-  return {
-    name,
-    available: true,
-    unavailable_reason: null,
-    versions: {},
-    formats: { read: [], write: [] },
-    routines,
-    ops: [],
-    editing: false,
-  };
-}
-
-function makeEngineWriting(name: string, write: string[]): EngineCapabilities {
-  return {
-    ...makeEngine(name, []),
-    formats: { read: [], write },
-  };
-}
-
-const ENGINES: EngineList = {
-  engines: [
-    makeEngine('andes', ['pflow', 'tds', 'eig', 'cpf', 'se']),
-    makeEngine('sienna', ['pflow']),
-  ],
-};
+const makeEngine = (name: string, routines: string[]) => engineEntry(name, { routines });
 
 describe('engineLabel', () => {
   it('names andes ANDES and sienna Sienna', () => {
@@ -54,28 +27,6 @@ describe('engineLabel', () => {
 
   it('shows any other engine by its own name', () => {
     expect(engineLabel('psse')).toBe('psse');
-  });
-
-  it('the default engine is andes', () => {
-    expect(DEFAULT_ENGINE).toBe('andes');
-  });
-});
-
-describe('engineRoutines', () => {
-  it('answers the routines of a named engine', () => {
-    expect(engineRoutines(ENGINES, 'sienna')).toEqual(['pflow']);
-  });
-
-  it('answers null for an engine the list does not name', () => {
-    expect(engineRoutines(ENGINES, 'psse')).toBeNull();
-  });
-
-  it('answers null when the list is not loaded', () => {
-    expect(engineRoutines(undefined, 'andes')).toBeNull();
-  });
-
-  it('answers null for a null engine', () => {
-    expect(engineRoutines(ENGINES, null)).toBeNull();
   });
 });
 
@@ -114,48 +65,62 @@ describe('enginePflowMethods', () => {
   });
 });
 
-describe('engineHasOp', () => {
-  const withOps = (name: string, ops: string[]): EngineCapabilities => ({
-    ...makeEngine(name, []),
-    ops,
-  });
-
-  it('is true when the engine lists the op', () => {
-    const engines: EngineList = {
-      engines: [withOps('sienna', ['network_matrix', 'pflow']), withOps('andes', ['ybus'])],
-    };
-    expect(engineHasOp(engines, 'sienna', 'network_matrix')).toBe(true);
-    expect(engineHasOp(engines, 'andes', 'network_matrix')).toBe(false);
-  });
-
-  it('is false when anything is missing', () => {
-    const engines: EngineList = { engines: [withOps('sienna', ['network_matrix'])] };
-    expect(engineHasOp(undefined, 'sienna', 'network_matrix')).toBe(false);
-    expect(engineHasOp(null, 'sienna', 'network_matrix')).toBe(false);
-    expect(engineHasOp(engines, null, 'network_matrix')).toBe(false);
-    expect(engineHasOp(engines, 'andes', 'network_matrix')).toBe(false);
-    expect(engineHasOp({ engines: [makeEngine('sienna', [])] }, 'sienna', 'network_matrix')).toBe(
-      false,
+describe('enginesWithOp', () => {
+  it('names the engines here that have it, in the server’s order', () => {
+    const engines = engineList(
+      engineEntry('andes', { ops: ['bus_admittance_matrix'] }),
+      engineEntry('sienna', { ops: ['network_matrix'] }),
+      engineEntry('veragrid', { ops: ['network_matrix'] }),
+      engineEntry('pandapower', { ops: ['network_matrix'], available: false }),
     );
+    expect(enginesWithOp(engines, 'network_matrix')).toEqual(['sienna', 'veragrid']);
+    expect(enginesWithOp(engines, 'run_uc')).toEqual([]);
+  });
+
+  it('names none while the engines are not known', () => {
+    expect(enginesWithOp(null, 'network_matrix')).toEqual([]);
+    expect(enginesWithOp(undefined, 'network_matrix')).toEqual([]);
   });
 });
 
-describe('engineTakesAndesPflowOptions', () => {
-  it('is true for ANDES and for an engine not known yet, false for Sienna', () => {
-    expect(engineTakesAndesPflowOptions('andes')).toBe(true);
-    expect(engineTakesAndesPflowOptions(null)).toBe(true);
-    expect(engineTakesAndesPflowOptions('sienna')).toBe(false);
+describe('engineTakesPflowField', () => {
+  const list = engineList(
+    engineEntry('one', { routine_options: { pflow: { fields: ['distributed_slack'] } } }),
+    engineEntry('two', { routine_options: { pflow: { methods: ['ac'] } } }),
+  );
+
+  it('goes by the fields the engine lists, and by none where it lists none', () => {
+    expect(engineTakesPflowField(list, 'one', 'distributed_slack')).toBe(true);
+    expect(engineTakesPflowField(list, 'one', 'linesearch')).toBe(false);
+    expect(engineTakesPflowField(list, 'two', 'linesearch')).toBe(false);
+  });
+
+  it('is true until the list is loaded', () => {
+    expect(engineTakesPflowField(null, 'one', 'linesearch')).toBe(true);
+    expect(engineTakesPflowField(list, null, 'linesearch')).toBe(true);
+  });
+});
+
+describe('engineStreams', () => {
+  it('is what the engine says of its time-domain runs, and true until it is known', () => {
+    const list = engineList(
+      engineEntry('one', { routine_options: { tds: { streaming: true } } }),
+      engineEntry('two', { routine_options: { tds: { streaming: false } } }),
+    );
+    expect(engineStreams(list, 'one')).toBe(true);
+    expect(engineStreams(list, 'two')).toBe(false);
+    expect(engineStreams(null, 'two')).toBe(true);
   });
 });
 
 describe('engineVersionsLine', () => {
   it('answers null for an absent or empty map', () => {
-    expect(engineVersionsLine(undefined)).toBeNull();
-    expect(engineVersionsLine({})).toBeNull();
+    expect(engineVersionsLine('andes', undefined)).toBeNull();
+    expect(engineVersionsLine('andes', {})).toBeNull();
   });
 
   it("answers ANDES's one package", () => {
-    expect(engineVersionsLine({ andes: '1.9.3' })).toBe('andes 1.9.3');
+    expect(engineVersionsLine('andes', { andes: '1.9.3' })).toBe('1.9.3');
   });
 
   it('puts julia first, then the packages alphabetically, joined with a comma', () => {
@@ -168,7 +133,7 @@ describe('engineVersionsLine', () => {
       PowerFlows: '0.16.4',
       PowerNetworkMatrices: '0.15.2',
     };
-    expect(engineVersionsLine(versions)).toBe(
+    expect(engineVersionsLine('sienna', versions)).toBe(
       'julia 1.11.3, PowerFlows 0.16.4, PowerNetworkMatrices 0.15.2, ' +
         'PowerSimulationsDynamics 0.18.1, PowerSystems 5.12.5',
     );
@@ -213,6 +178,26 @@ describe('engineRoutineOptions', () => {
   });
 });
 
+describe('engineTakesTdsField', () => {
+  const list = {
+    engines: [
+      { ...makeEngine('andes', ['tds']), routine_options: { tds: { fields: ['vars'] } } },
+      { ...makeEngine('sienna', ['tds']), routine_options: { tds: { streaming: true } } },
+    ],
+  } as unknown as EngineList;
+
+  it('goes by the fields the engine lists, and by none where it lists none', () => {
+    expect(engineTakesTdsField(list, 'andes', 'vars')).toBe(true);
+    expect(engineTakesTdsField(list, 'andes', 'integrator')).toBe(false);
+    expect(engineTakesTdsField(list, 'sienna', 'vars')).toBe(false);
+  });
+
+  it('is true until the list is loaded', () => {
+    expect(engineTakesTdsField(null, 'andes', 'integrator')).toBe(true);
+    expect(engineTakesTdsField(list, null, 'integrator')).toBe(true);
+  });
+});
+
 describe('engineLoadModels', () => {
   const engines: EngineList = {
     engines: [
@@ -239,95 +224,5 @@ describe('engineLoadModels', () => {
     expect(engineLoadModels(engines, 'andes')).toBeNull();
     expect(engineLoadModels(undefined, 'sienna')).toBeNull();
     expect(engineLoadModels(engines, null)).toBeNull();
-  });
-});
-
-describe('engineDisturbanceKinds', () => {
-  const engines: EngineList = {
-    engines: [
-      makeEngine('andes', ['pflow', 'tds', 'eig']),
-      {
-        ...makeEngine('sienna', ['pflow', 'eig', 'tds']),
-        routine_options: {
-          tds: {
-            streaming: true,
-            abort: true,
-            disturbances: ['branch_trip', 'bus_fault', 'gen_trip'],
-            options: { load_model: ['impedance', 'power', 'as-case'] },
-          },
-        },
-      } as unknown as EngineCapabilities,
-    ],
-  };
-
-  it('returns the accepted kinds for Sienna, null for ANDES and an unloaded list', () => {
-    expect(engineDisturbanceKinds(engines, 'sienna')).toEqual([
-      'branch_trip',
-      'bus_fault',
-      'gen_trip',
-    ]);
-    expect(engineDisturbanceKinds(engines, 'andes')).toBeNull();
-    expect(engineDisturbanceKinds(undefined, 'sienna')).toBeNull();
-  });
-});
-
-describe('engineSaveFormats', () => {
-  it('answers all four in SAVE_FORMATS order, whatever order the capability lists them in', () => {
-    const engines: EngineList = {
-      engines: [makeEngineWriting('andes', ['json', 'matpower', 'psse-raw', 'xlsx'])],
-    };
-    expect(engineSaveFormats(engines, 'andes')).toEqual(SAVE_FORMATS);
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'm', 'json']);
-  });
-
-  it('answers no m for an engine that does not write matpower', () => {
-    const engines: EngineList = {
-      engines: [makeEngineWriting('andes', ['xlsx', 'psse-raw', 'json'])],
-    };
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'json']);
-  });
-
-  it('answers [] for an engine that writes nothing', () => {
-    const engines: EngineList = {
-      engines: [makeEngineWriting('andes', [])],
-    };
-    expect(engineSaveFormats(engines, 'andes')).toEqual([]);
-  });
-
-  it('ignores a capability name with no mapping', () => {
-    const engines: EngineList = {
-      engines: [makeEngineWriting('andes', ['xlsx', 'hdf5', 'matpower'])],
-    };
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'm']);
-  });
-
-  it('answers the three every server has when the list is null or undefined', () => {
-    expect(engineSaveFormats(null, 'andes')).toEqual(['xlsx', 'raw', 'json']);
-    expect(engineSaveFormats(undefined, 'andes')).toEqual(['xlsx', 'raw', 'json']);
-  });
-
-  it('answers the three when the list has no entry for the engine', () => {
-    const engines: EngineList = {
-      engines: [makeEngineWriting('sienna', ['matpower'])],
-    };
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'json']);
-  });
-
-  it("answers the default engine's formats for a null engine", () => {
-    const engines: EngineList = {
-      engines: [
-        makeEngineWriting(DEFAULT_ENGINE, ['xlsx', 'matpower']),
-        makeEngineWriting('sienna', []),
-      ],
-    };
-    expect(engineSaveFormats(engines, null)).toEqual(['xlsx', 'm']);
-    expect(engineSaveFormats(engines, undefined)).toEqual(['xlsx', 'm']);
-  });
-
-  it('answers the three when the entry has no formats.write array', () => {
-    const entry = makeEngineWriting('andes', ['matpower']) as unknown as Record<string, unknown>;
-    delete entry.formats;
-    const engines = { engines: [entry] } as unknown as EngineList;
-    expect(engineSaveFormats(engines, 'andes')).toEqual(['xlsx', 'raw', 'json']);
   });
 });

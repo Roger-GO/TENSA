@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import http.server
+import inspect
 import io
 import json
 import os
@@ -338,6 +339,8 @@ def test_the_mcp_list_examples_tool_shortens_the_catalog_and_gives_one_entry_in_
         "category": "dynamic",
         "size": {"buses": 3, "generators": 1},
         "analyses": ["pf"],
+        "holds": ["network", "costs"],
+        "ready_for": ["Power flow"],
         "default": True,
         "in_workspace": False,
         "differs": False,
@@ -355,7 +358,8 @@ def test_the_mcp_list_examples_tool_shortens_the_catalog_and_gives_one_entry_in_
     monkeypatch.setattr(mcp_server, "_api", api)
     (brief,) = mcp_server.list_examples()
     # The listing leaves out what an agent reads only for one case: the citations and the rest.
-    assert "citations" not in brief
+    assert "citations" not in brief and "ready_for" not in brief
+    assert brief["holds"] == ["network", "costs"]
     assert brief["source"] == "andes" and brief["licence"] == "GPL-3.0-or-later"
     assert brief["id"] == "a" and brief["in_workspace"] is False
     assert mcp_server.list_examples("a") == full
@@ -407,7 +411,8 @@ def test_the_mcp_metrics_tool_runs_the_simulation_and_returns_only_the_metrics(
 
     (_, tds_path, tds_body), (_, metrics_path, metrics_body) = calls
     assert tds_path == "/sessions/abc/tds"
-    assert tds_body == {"tf": 3.0, "dae_vars": ["omega GENROU 1"]}
+    # The variables are named as ANDES names them.
+    assert tds_body == {"tf": 3.0, "dae_vars": ["omega GENROU 1"], "engine": "andes"}
     assert metrics_path == "/response-metrics"
     assert metrics_body == {
         "series": [{"name": "omega GENROU 1", "t": [0.0, 1.0, 2.0], "y": [1.0, 0.99, 1.0]}],
@@ -978,7 +983,7 @@ def test_the_mcp_server_answers_its_tools_and_passes_on_what_the_api_refused(
     files = {"files": [{"path": "ieee14.raw"}]}
     engines = {"engines": []}
     refusal = {"title": "Conflict", "detail": "no power flow", "recovery": {"kind": "run-pflow"}}
-    # What an ANDES session answers for the dispatch, which only Sienna has.
+    # What a request for the dispatch that names ANDES is answered: only Sienna has it.
     unsupported = {
         "title": "Conflict",
         "detail": "'run_dispatch' is not available with the andes engine; engines that have it: sienna",
@@ -1011,7 +1016,7 @@ def test_the_mcp_server_answers_its_tools_and_passes_on_what_the_api_refused(
         )
 
     source = Path(mcp_server.__file__).read_text(encoding="utf-8")
-    declared = set(re.findall(r"^@mcp\.tool\(\)\ndef (\w+)", source, flags=re.MULTILINE))
+    declared = set(re.findall(r"^@mcp\.tool\(\)\n(?:@_sized\n)?def (\w+)", source, flags=re.MULTILINE))
     assert len(declared) > 10, "the pattern above stopped finding the tools"
     assert {tool["name"] for tool in listed["result"]["tools"]} == declared
     assert listing["result"]["isError"] is False
@@ -1042,18 +1047,10 @@ def test_the_mcp_create_session_tool_names_the_engine(
     monkeypatch.setattr(mcp_server, "_BASE_URL", base)
 
     mcp_server.create_session()
-    mcp_server.create_session("sienna")
 
-    andes, sienna = seen
-    # Without an engine the call is what it was before engines: no body,
-    # which the server reads as ANDES.
-    assert andes["method"] == "POST"
-    assert andes["path"] == "/api/sessions"
-    assert andes["body"] == b""
-    assert sienna["method"] == "POST"
-    assert sienna["path"] == "/api/sessions"
-    assert sienna["content_type"] == _JSON
-    assert json.loads(sienna["body"]) == {"engine": "sienna"}
+    (made,) = seen
+    # A session has no engine, so there is nothing to send.
+    assert (made["method"], made["path"], made["body"]) == ("POST", "/api/sessions", b"")
 
 
 def test_the_mcp_list_engines_tool_asks_the_route(
@@ -1265,53 +1262,49 @@ def test_the_mcp_run_tools_send_the_engine_options_only_when_given(
     monkeypatch.setattr(mcp_server, "_BASE_URL", base)
 
     mcp_server.load_case("abc", "kundur.raw", ["kundur_full.dyr"])
-    mcp_server.load_case("abc", "kundur.raw", ["kundur_full.dyr"], on_unsupported="drop")
     mcp_server.run_pflow("abc")
     mcp_server.run_pflow("abc", method="dc")
     mcp_server.run_tds("abc", 1.0)
     mcp_server.run_tds("abc", 1.0, load_model="power")
+    mcp_server.run_tds("abc", 1.0, engine="sienna", leave_out_unsupported=True)
+    mcp_server.run_eig("abc")
+    mcp_server.run_eig("abc", engine="veragrid", leave_out_unsupported=True)
 
-    load, load_drop, pflow, pflow_dc, tds, tds_power = (json.loads(r["body"]) for r in seen)
+    load, pflow, pflow_dc, tds, tds_power, tds_named, eig, eig_named = (
+        json.loads(r["body"]) for r in seen
+    )
     assert load == {"primary_path": "kundur.raw", "addfiles": ["kundur_full.dyr"]}
-    assert load_drop == {
-        "primary_path": "kundur.raw",
-        "addfiles": ["kundur_full.dyr"],
-        "on_unsupported": "drop",
-    }
     assert pflow == {}
     assert pflow_dc == {"method": "dc"}
     assert tds == {"tf": 1.0}
     assert tds_power == {"tf": 1.0, "load_model": "power"}
+    assert tds_named == {"tf": 1.0, "engine": "sienna", "leave_out_unsupported": True}
+    assert eig == {}
+    assert eig_named == {"engine": "veragrid", "leave_out_unsupported": True}
 
 
-def test_every_mcp_tool_description_names_its_engines() -> None:
-    """Every tool's docstring names the engines that have it, except the sessionless ones."""
+def test_every_mcp_tool_that_calculates_names_its_engines() -> None:
+    """A tool that runs an engine says in its docstring which engines have it, and the tools
+    that read or change the case say nothing of the kind, since every session has them."""
     pytest.importorskip("mcp")
     from tensa import mcp_server
 
-    sessionless = {
-        "list_workspace_files",
-        "list_examples",
-        "add_example",
-        "list_engines",
-        "convert_result",
-        "compare_results",
-    }
     source = Path(mcp_server.__file__).read_text(encoding="utf-8")
-    declared = re.findall(r"^@mcp\.tool\(\)\ndef (\w+)", source, flags=re.MULTILINE)
-    for name in declared:
-        func = getattr(mcp_server, name)
-        docstring = func.__doc__ or ""
-        if name not in sessionless:
-            assert "Engines:" in docstring, f"{name} does not name its engines"
+    declared = re.findall(r"^@mcp\.tool\(\)\n(?:@_sized\n)?def (\w+)", source, flags=re.MULTILINE)
+    assert len(declared) > 40
+    named = {name for name in declared if "Engines:" in (getattr(mcp_server, name).__doc__ or "")}
+    takes = {name for name in declared if "engine" in inspect.signature(getattr(mcp_server, name)).parameters}
+    # The one that converts a result is told whose it is and runs nothing.
+    assert takes - named == {"convert_result"}
+    assert named - takes == {"run_dispatch", "list_tds_controllers", "list_dae_variables", "get_response_metrics"}
 
 
-def test_the_mcp_instructions_name_both_engines() -> None:
+def test_the_mcp_instructions_name_every_engine() -> None:
     pytest.importorskip("mcp")
     from tensa import mcp_server
 
-    assert "ANDES" in mcp_server._INSTRUCTIONS
-    assert "Sienna" in mcp_server._INSTRUCTIONS
+    for name in ("ANDES", "Sienna", "pandapower", "VeraGrid"):
+        assert name in mcp_server._INSTRUCTIONS
     assert "list_engines" in mcp_server._INSTRUCTIONS
 
 

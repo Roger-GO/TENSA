@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from tensa.core.edit_log import device_position
+from tensa.core.case_edits import is_beyond
+from tensa.core.edit_log import EditOp
 from tensa.core.eig_math import (
     _AXIS_NOISE as _AXIS_NOISE,
 )
@@ -24,30 +26,42 @@ from tensa.core.eig_math import (
 from tensa.core.eig_math import (
     _settle_zero as _settle_zero,
 )
+from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.eig_result import ComplexNumber, EigResult, EigSweepPoint, EigSweepResult
-from tensa.core.errors import EigComputationError, EigPrerequisiteError, ElementNotFoundError
-from tensa.core.pflow_options import pflow_options_applied
-from tensa.core.wrapper.base import _sanitize_message
-from tensa.core.wrapper.case import CaseMixin
-from tensa.core.wrapper.pflow import solve_pflow
+from tensa.core.errors import (
+    EigComputationError,
+    EigPrerequisiteError,
+    ElementNotFoundError,
+    SetupFailedError,
+)
+from tensa.core.wrapper.at_rest import not_at_rest, reactive_outputs
+from tensa.core.wrapper.base import WrapperBase, _sanitize_message, set_up
+from tensa.core.wrapper.load_model import check_load_model, notes_on_loads, set_load_model
+from tensa.core.wrapper.pflow import solve_case
+from tensa.engines.andes.raised_limits import notes_on_limits, watch_limits
+from tensa.engines.andes.references import device_position
+from tensa.engines.andes.stand_ins import STAND_INS
+from tensa.engines.andes.without_models import give_their_power, notes_on_units
+from tensa.engines.language import kinds
 
 if TYPE_CHECKING:
     from andes.system import System
 
-    from tensa.core.pflow_options import PflowSettings
 
-
-class EigMixin(CaseMixin):
+class EigMixin(WrapperBase):
     """Eigenvalue analysis: the run, one mode's participation, the state matrix,
     and a sweep of one parameter (root loci data)."""
 
-    def run_eig(self) -> EigResult:
+    def run_eig(
+        self, load_model: str | None = None, *, pflow: Mapping[str, Any] | None = None
+    ) -> EigResult:
         """Run eigenvalue analysis (small-signal stability) — Unit 6.
 
-        Substrate-side gate (per Unit 1a spike): ``EIG._pre_check`` only
-        warns on non-converged PFlow but falls through to ``TDS.init()``
-        and crashes. We MUST gate on ``ss.PFlow.converged is True``
-        ourselves and raise :class:`EigPrerequisiteError` otherwise.
+        The analysis is of the solved operating point, so the power flow is solved first, with
+        the settings in ``pflow`` where the request has any. ``EIG._pre_check`` only warns
+        of one that did not converge and then crashes in ``TDS.init()``, so that is
+        refused here with :class:`EigPrerequisiteError`. ``load_model`` says what the loads
+        are in it (:func:`~tensa.core.wrapper.load_model.set_load_model`).
 
         Side effects (documented for the UI banner):
 
@@ -60,15 +74,21 @@ class EigMixin(CaseMixin):
           not ``dae.n``. Stock IEEE 14 → 0; full IEEE 14 + dyr → 62;
           kundur_full → 52.
         """
-        ss = self._require_loaded()
-        self._ensure_setup()
-        # Independent PF gate — ANDES's own check is unsafe (see docstring).
-        if not bool(getattr(ss.PFlow, "converged", False)):
-            raise EigPrerequisiteError(
-                "Run PFlow first; EIG requires a converged operating point."
-            )
+        check_load_model(load_model)
+        ss = self._solved(EigPrerequisiteError, pflow)
+        self._spend()
+        set_load_model(ss, load_model)
+        give_their_power(ss)
 
+        use_exact_reduction(ss.EIG)
+        gives = reactive_outputs(ss)
         try:
+            # The analysis would start the models itself and take the step at 0 s, and leave
+            # nothing of the check to read.
+            watch_limits(ss)
+            ss.TDS.init()
+            moving = not_at_rest(ss, self.held, gives)
+            ss.TDS.itm_step()
             ss.EIG.run()
         except EigPrerequisiteError:
             raise
@@ -108,6 +128,12 @@ class EigMixin(CaseMixin):
             state_count=mode_count,
             state_names=state_names,
             tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
+            notes=[
+                *([moving] if moving else []),
+                *notes_on_limits(ss, self.held),
+                *notes_on_units(ss),
+                *notes_on_loads(ss, self.held.document),
+            ],
         )
 
     def eig_participation(self, mode_idx: int) -> dict[str, object]:
@@ -123,8 +149,8 @@ class EigMixin(CaseMixin):
           ``mode_idx`` is out of range OR EIG has not been run yet
           (``EIG.pfactors`` would be ``None``).
         """
-        ss = self._require_loaded()
-        pfactors = getattr(ss.EIG, "pfactors", None)
+        ss = self._as_it_was_run("eigenvalue analysis")
+        pfactors = None if ss is None else getattr(ss.EIG, "pfactors", None)
         if pfactors is None:
             raise EigPrerequisiteError(
                 "EIG has not been run on this session; run /eig first"
@@ -163,7 +189,13 @@ class EigMixin(CaseMixin):
         return {"mode_idx": mode_idx, "participation": participation}
 
     def run_eig_sweep(
-        self, model: str, idx: str, param: str, values: list[float]
+        self,
+        model: str,
+        idx: str,
+        param: str,
+        values: list[float],
+        *,
+        pflow: Mapping[str, Any] | None = None,
     ) -> EigSweepResult:
         """The eigenvalues at each of a list of values of one parameter of one
         device (root loci data).
@@ -172,8 +204,7 @@ class EigMixin(CaseMixin):
         file, or an empty System, with the session's edits applied
         (:meth:`_build_system`, the same System an undo rebuilds), the
         parameter set to the value before ``setup()``, the power flow solved
-        with the settings of the session's last one, and ``EIG.run()``. So a
-        point is what :meth:`run_eig` gives a session that opened the case with
+        with the settings in ``pflow``, and ``EIG.run()``. So a point is what :meth:`run_eig` gives a session that opened the case with
         that value, and the session's own System is never touched: its
         parameters, its dynamic state, its ``EIG`` results and whether a power
         flow can run on it again are what they were, whether the sweep ends
@@ -195,10 +226,8 @@ class EigMixin(CaseMixin):
         edit of the element writes it: for a per-unit parameter, on the
         device's own base (``vin`` in ANDES), not on the system base.
 
-        Raises ``EigPrerequisiteError`` without a converged power flow on the
-        session, ``ElementNotFoundError`` for a model, a device or a parameter
-        the case does not have (a parameter is a ``NumParam`` of the model that
-        is not an ``ExtParam``, as for an edit), and ``EigComputationError`` for
+        Raises ``ElementNotFoundError`` for a model, a device or a parameter the case does not
+        have (a parameter is a ``NumParam`` of the model that is not an ``ExtParam``, as for an edit), and ``EigComputationError`` for
         values that are not a list of 1 to ``_SWEEP_MAX_POINTS`` finite numbers
         and for a point that fails (its System does not set up, its power flow
         does not converge, the eigenvalue routine fails, or it has another
@@ -206,24 +235,18 @@ class EigMixin(CaseMixin):
         comparable across points (ANDES's ``plot_root_loci`` says so), so each
         point carries its own list and no mode is tracked across the sweep.
         """
-        ss = self._require_loaded()
-        # The same gate as run_eig's, without setting the System up for it.
-        solved = bool(getattr(ss, "is_setup", False)) and bool(
-            getattr(ss.PFlow, "converged", False)
-        )
-        if not solved:
-            raise EigPrerequisiteError(
-                "Run PFlow first; EIG requires a converged operating point."
-            )
-        _check_sweep_target(ss, model, idx, param)
+        ss = self._as_the_case_is()
+        if is_beyond(model):
+            self._check_sweep_beyond(model, idx, param)
+        else:
+            _check_sweep_target(ss, model, idx, param)
         checked = _check_sweep_values(values)
-        settings = self._sweep_pflow_settings(ss)
         zero_tol = _zero_tolerance(ss)
 
         points: list[EigSweepPoint] = []
         for count, value in enumerate(checked):
             try:
-                mu = self._sweep_point(model, idx, param, value, settings)
+                mu = self._sweep_point(model, idx, param, value, pflow or {})
             except EigComputationError as exc:
                 raise EigComputationError(
                     f"eigenvalue sweep failed at value {value!r} (point {count}): {exc}"
@@ -248,17 +271,25 @@ class EigMixin(CaseMixin):
             param=param,
             points=points,
             mode_count=len(points[0].eigenvalues),
-            tds_initialized=bool(getattr(ss.TDS, "initialized", False)),
+            tds_initialized=False,
         )
 
-    def _sweep_pflow_settings(self, ss: System) -> PflowSettings | None:
-        """The settings of the power flow that gave ``ss`` its operating point,
-        or ``None`` when it was not :meth:`run_pflow` (a time-domain run solves
-        one with the System's own settings)."""
-        remembered = self._pflow_settings
-        if remembered is None or remembered[0]() is not ss:
-            return None
-        return remembered[1]
+    def _check_sweep_beyond(self, model: str, idx: str, param: str) -> None:
+        """:func:`_check_sweep_target` for an element ANDES runs as another model or not at all."""
+        key = self.held.keys.get((model, idx))
+        if key is None:
+            raise ElementNotFoundError(f"{model} {idx!r} does not exist in this case")
+        entry = kinds()[model]["params"].get(param)
+        if entry is None or entry["type"] != "number":
+            raise ElementNotFoundError(f"{model} has no parameter {param!r}")
+        if key not in self._stand_ins():
+            raise EigComputationError(
+                f"ANDES has no model {model}, so {key} is not in its runs and its {param} changes nothing"
+            )
+        if not STAND_INS[model].params_of({param: 1.0}):
+            raise EigComputationError(
+                f"ANDES has no {model} and runs {key} as {STAND_INS[model].model}, which does not use its {param}"
+            )
 
     def _sweep_point(
         self,
@@ -266,33 +297,33 @@ class EigMixin(CaseMixin):
         idx: str,
         param: str,
         value: float,
-        settings: PflowSettings | None,
+        pflow: Mapping[str, Any],
     ) -> Any:
         """The eigenvalues (``EIG.mu``) of a System of its own with ``param`` of
         ``model`` ``idx`` at ``value``. Raises ``EigComputationError`` for a
         System that does not set up, a power flow that does not converge or an
         eigenvalue routine that fails."""
-        fresh = self._build_system(self._edit_log)
-        model_obj = fresh.models[model]
-        position = device_position(model_obj, idx)
-        if position is None:  # the session's System has it, and is built the same way
-            raise EigComputationError(f"{model} {idx!r} is not in the rebuilt system")
-        getattr(model_obj, param).v[position] = value
-        if not fresh.setup():
-            raise EigComputationError("the system did not set up")
-        with pflow_options_applied(
-            fresh,
-            tolerance=None if settings is None else settings.tolerance,
-            max_iterations=None if settings is None else settings.max_iterations,
-            flat_start=None if settings is None else settings.flat_start,
-            enforce_q_limits=None if settings is None else settings.enforce_q_limits,
-            method=None if settings is None else settings.method,
-            n_factorize=None if settings is None else settings.n_factorize,
-            linesearch=None if settings is None else settings.linesearch,
-        ) as applied:
-            solve_pflow(fresh, applied.method)
+        key = self.held.keys.get((model, idx))
+        if key is None:  # one ANDES adds by itself, such as the frequency measurement of a bus
+            raise EigComputationError(f"{model} {idx!r} is ANDES's own and not an element of the case")
+        own = self.held.handles[key][1]
+        held = self._held_after(
+            [*self._edit_log, EditOp(model=model, idx=own, params={param: value})]
+        )
+
+        def make() -> System:
+            system = self._build_system(held)
+            try:
+                set_up(system)
+            except SetupFailedError as exc:
+                raise EigComputationError(f"the system did not set up: {exc}") from exc
+            return system
+
+        fresh, _settings = solve_case(make, held, pflow)
         if not bool(getattr(fresh.PFlow, "converged", False)):
             raise EigComputationError("the power flow did not converge")
+        use_exact_reduction(fresh.EIG)
+        give_their_power(fresh)
         if fresh.EIG.run() is False:
             raise EigComputationError("the eigenvalue routine did not run")
         return fresh.EIG.mu
@@ -307,9 +338,9 @@ class EigMixin(CaseMixin):
         surface a 409 with the same recovery message as the per-mode
         participation route).
         """
-        ss = self._require_loaded()
-        As = getattr(ss.EIG, "As", None)
-        mu = getattr(ss.EIG, "mu", None)
+        ss = self._as_it_was_run("eigenvalue analysis")
+        eig = None if ss is None else ss.EIG
+        As, mu = getattr(eig, "As", None), getattr(eig, "mu", None)
         if As is None or mu is None:
             raise EigPrerequisiteError(
                 "EIG has not been run on this session; run /eig first"
@@ -362,15 +393,13 @@ def _eig_state_names(ss: System, mode_count: int) -> list[str]:
     """Best-effort labels for the reduced state vector EIG operates on.
 
     ANDES's ``EIG.run()`` reduces the state set via ``_fold_zstates``
-    + ``_apply_state_constraints`` (see Unit 1a spike, lines 50-54).
-    Our preferred source of names is ``ss.dae.x_name``; when the
-    lengths match we use it directly. When they don't (folded
-    states), fall back to generic ``state_<i>`` labels so the
-    participation table always has stable labels.
+    + ``_apply_state_constraints`` (see Unit 1a spike, lines 50-54), and
+    ``EIG.x_name`` holds the names of the states it keeps. Where it does
+    not match, ``ss.dae.x_name`` is taken, and with neither the generic
+    ``state_<i>`` labels, so the participation table always has some.
     """
-    dae = getattr(ss, "dae", None)
-    if dae is not None:
-        x_name = getattr(dae, "x_name", None)
+    for source in (getattr(ss, "EIG", None), getattr(ss, "dae", None)):
+        x_name = getattr(source, "x_name", None)
         if x_name is not None:
             try:
                 names = [str(n) for n in x_name]

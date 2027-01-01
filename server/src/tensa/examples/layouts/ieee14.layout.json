@@ -1,0 +1,239 @@
+{
+ "schema_version": "2",
+ "andes_version": "2.0.x",
+ "coordinates": {
+  "1": {"x": 200.0, "y": 100.0},
+  "2": {"x": 400.0, "y": 100.0},
+  "3": {"x": 600.0, "y": 100.0},
+  "4": {"x": 400.0, "y": 250.0},
+  "5": {"x": 200.0, "y": 250.0},
+  "6": {"x": 200.0, "y": 400.0},
+  "7": {"x": 400.0, "y": 400.0},
+  "8": {"x": 600.0, "y": 400.0},
+  "9": {"x": 500.0, "y": 550.0},
+  "10": {"x": 350.0, "y": 550.0},
+  "11": {"x": 200.0, "y": 550.0},
+  "12": {"x": 200.0, "y": 700.0},
+  "13": {"x": 350.0, "y": 700.0},
+  "14": {"x": 500.0, "y": 700.0}
+ },
+ "non_bus_coordinates": {
+  "Slack": {
+   "1": {"x": 170.5, "y": 30.0, "bus": "1"}
+  },
+  "generator": {
+   "1": {"x": 170.5, "y": 30.0, "bus": "1"},
+   "2": {"x": 463.0, "y": 30.0, "bus": "2"},
+   "3": {"x": 658.0, "y": 30.0, "bus": "3"},
+   "4": {"x": 306.0, "y": 330.0, "bus": "6"},
+   "5": {"x": 636.5, "y": 330.0, "bus": "8"}
+  },
+  "PV": {
+   "2": {"x": 463.0, "y": 30.0, "bus": "2"},
+   "3": {"x": 658.0, "y": 30.0, "bus": "3"},
+   "4": {"x": 306.0, "y": 330.0, "bus": "6"},
+   "5": {"x": 636.5, "y": 330.0, "bus": "8"}
+  },
+  "PQ": {
+   "PQ_1": {"x": 394.0, "y": 30.0, "bus": "2"},
+   "PQ_2": {"x": 612.0, "y": 30.0, "bus": "3"},
+   "PQ_3": {"x": 459.0, "y": 180.0, "bus": "4"},
+   "PQ_4": {"x": 194.0, "y": 320.0, "bus": "5"},
+   "PQ_5": {"x": 260.0, "y": 330.0, "bus": "6"},
+   "PQ_6": {"x": 560.0, "y": 620.0, "bus": "9"},
+   "PQ_7": {"x": 406.0, "y": 620.0, "bus": "10"},
+   "PQ_8": {"x": 255.0, "y": 620.0, "bus": "11"},
+   "PQ_9": {"x": 194.0, "y": 770.0, "bus": "12"},
+   "PQ_10": {"x": 331.5, "y": 770.0, "bus": "13"},
+   "PQ_11": {"x": 492.5, "y": 770.0, "bus": "14"}
+  },
+  "load": {
+   "PQ_1": {"x": 394.0, "y": 30.0, "bus": "2"},
+   "PQ_2": {"x": 612.0, "y": 30.0, "bus": "3"},
+   "PQ_3": {"x": 459.0, "y": 180.0, "bus": "4"},
+   "PQ_4": {"x": 194.0, "y": 320.0, "bus": "5"},
+   "PQ_5": {"x": 260.0, "y": 330.0, "bus": "6"},
+   "PQ_6": {"x": 560.0, "y": 620.0, "bus": "9"},
+   "PQ_7": {"x": 406.0, "y": 620.0, "bus": "10"},
+   "PQ_8": {"x": 255.0, "y": 620.0, "bus": "11"},
+   "PQ_9": {"x": 194.0, "y": 770.0, "bus": "12"},
+   "PQ_10": {"x": 331.5, "y": 770.0, "bus": "13"},
+   "PQ_11": {"x": 492.5, "y": 770.0, "bus": "14"}
+  },
+  "Shunt": {
+   "Shunt_1": {"x": 453.5, "y": 620.0, "bus": "9"},
+   "Shunt_2": {"x": 541.5, "y": 770.0, "bus": "14"}
+  },
+  "shunt": {
+   "Shunt_1": {"x": 453.5, "y": 620.0, "bus": "9"},
+   "Shunt_2": {"x": 541.5, "y": 770.0, "bus": "14"}
+  }
+ },
+ "branches": {
+  "line": {
+   "Line_1": {
+    "routing": "polyline",
+    "bend_points": [{"x": 288.0, "y": 103.0}, {"x": 288.0, "y": 87.0}, {"x": 352.0, "y": 87.0}, {"x": 352.0, "y": 103.0}],
+    "bus1": "1",
+    "bus2": "2",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_2": {
+    "routing": "polyline",
+    "bend_points": [{"x": 240.0, "y": 103.0}, {"x": 240.0, "y": 253.0}],
+    "bus1": "1",
+    "bus2": "5",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_3": {
+    "routing": "polyline",
+    "bend_points": [{"x": 491.5, "y": 103.0}, {"x": 491.5, "y": 128.0}, {"x": 602.5, "y": 128.0}, {"x": 602.5, "y": 103.0}],
+    "bus1": "2",
+    "bus2": "3",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_4": {
+    "routing": "polyline",
+    "bend_points": [{"x": 448.0, "y": 103.0}, {"x": 448.0, "y": 253.0}],
+    "bus1": "2",
+    "bus2": "4",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_5": {
+    "routing": "polyline",
+    "bend_points": [{"x": 336.0, "y": 103.0}, {"x": 336.0, "y": 253.0}],
+    "bus1": "2",
+    "bus2": "5",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_6": {
+    "routing": "polyline",
+    "bend_points": [{"x": 616.5, "y": 103.0}, {"x": 616.5, "y": 160.0}, {"x": 591.5, "y": 160.0}, {"x": 591.5, "y": 253.0}],
+    "bus1": "3",
+    "bus2": "4",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_7": {
+    "routing": "polyline",
+    "bend_points": [{"x": 396.0, "y": 253.0}, {"x": 396.0, "y": 272.0}, {"x": 320.0, "y": 272.0}, {"x": 320.0, "y": 253.0}],
+    "bus1": "4",
+    "bus2": "5",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_8": {
+    "routing": "polyline",
+    "bend_points": [{"x": 256.0, "y": 403.0}, {"x": 256.0, "y": 553.0}],
+    "bus1": "6",
+    "bus2": "11",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_9": {
+    "routing": "polyline",
+    "bend_points": [{"x": 144.0, "y": 403.0}, {"x": 144.0, "y": 703.0}],
+    "bus1": "6",
+    "bus2": "12",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_10": {
+    "routing": "polyline",
+    "bend_points": [{"x": 333.0, "y": 403.0}, {"x": 333.0, "y": 672.0}, {"x": 394.0, "y": 672.0}, {"x": 394.0, "y": 703.0}],
+    "bus1": "6",
+    "bus2": "13",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_11": {
+    "routing": "polyline",
+    "bend_points": [{"x": 512.0, "y": 403.0}, {"x": 512.0, "y": 553.0}],
+    "bus1": "7",
+    "bus2": "9",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_12": {
+    "routing": "polyline",
+    "bend_points": [{"x": 492.0, "y": 553.0}, {"x": 492.0, "y": 537.0}, {"x": 439.0, "y": 537.0}, {"x": 439.0, "y": 553.0}],
+    "bus1": "9",
+    "bus2": "10",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_13": {
+    "routing": "polyline",
+    "bend_points": [{"x": 552.0, "y": 553.0}, {"x": 552.0, "y": 703.0}],
+    "bus1": "9",
+    "bus2": "14",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_14": {
+    "routing": "polyline",
+    "bend_points": [{"x": 366.0, "y": 553.0}, {"x": 366.0, "y": 537.0}, {"x": 288.0, "y": 537.0}, {"x": 288.0, "y": 553.0}],
+    "bus1": "10",
+    "bus2": "11",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_15": {
+    "routing": "polyline",
+    "bend_points": [{"x": 288.0, "y": 703.0}, {"x": 288.0, "y": 687.0}, {"x": 365.0, "y": 687.0}, {"x": 365.0, "y": 703.0}],
+    "bus1": "12",
+    "bus2": "13",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_16": {
+    "routing": "polyline",
+    "bend_points": [{"x": 439.0, "y": 703.0}, {"x": 439.0, "y": 687.0}, {"x": 526.0, "y": 687.0}, {"x": 526.0, "y": 703.0}],
+    "bus1": "13",
+    "bus2": "14",
+    "source_face": null,
+    "target_face": null
+   }
+  },
+  "transformer": {
+   "Line_17": {
+    "routing": "polyline",
+    "bend_points": [{"x": 464.0, "y": 253.0}, {"x": 464.0, "y": 403.0}],
+    "bus1": "4",
+    "bus2": "7",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_18": {
+    "routing": "polyline",
+    "bend_points": [{"x": 528.0, "y": 253.0}, {"x": 528.0, "y": 553.0}],
+    "bus1": "4",
+    "bus2": "9",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_19": {
+    "routing": "polyline",
+    "bend_points": [{"x": 176.0, "y": 403.0}, {"x": 176.0, "y": 253.0}],
+    "bus1": "6",
+    "bus2": "5",
+    "source_face": null,
+    "target_face": null
+   },
+   "Line_20": {
+    "routing": "polyline",
+    "bend_points": [{"x": 602.5, "y": 403.0}, {"x": 602.5, "y": 384.0}, {"x": 496.0, "y": 384.0}, {"x": 496.0, "y": 403.0}],
+    "bus1": "8",
+    "bus2": "7",
+    "source_face": null,
+    "target_face": null
+   }
+  }
+ },
+ "last_modified": "2026-12-31T14:36:24.688Z"
+}

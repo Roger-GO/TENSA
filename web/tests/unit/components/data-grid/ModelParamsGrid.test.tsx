@@ -21,6 +21,7 @@ import { useSessionStore } from '@/store/session';
 import { useSldStore } from '@/store/sld';
 import { captureDownloads, exportAs, type DownloadCapture } from '../../helpers/downloads';
 import { makeGridQueryClient, renderWithQuery as render } from '../../helpers/gridQuery';
+import { OTHER_MODELS } from '../../helpers/otherModels';
 import { TOPOLOGY_SCHEMA } from '../../helpers/topologySchema';
 
 const client = vi.hoisted(() => ({
@@ -49,7 +50,12 @@ const toastMock = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
 
-import { ExcitersGrid, GovernorsGrid, MachinesGrid } from '@/components/data-grid/ModelParamsGrid';
+import {
+  ExcitersGrid,
+  GovernorsGrid,
+  MachinesGrid,
+  OtherModelsGrid,
+} from '@/components/data-grid/ModelParamsGrid';
 
 const TOPOLOGY: TopologySummary = {
   state: 'pre-setup',
@@ -99,7 +105,7 @@ const TOPOLOGY: TopologySummary = {
     { idx: 'T1', name: 'T1', kind: 'TGOV1', params: { syn: 'G1', R: 0.05, T1: 0.5 } },
     { idx: 'T2', name: 'T2', kind: 'IEEEG1', params: { syn: 'G2', K: 20, T1: 0.1 } },
     // A stabiliser belongs to no table here.
-    { idx: 'P1', name: 'P1', kind: 'IEEEST', params: { avr: 'E1', KS: 1 } },
+    { idx: 'P1', name: 'P1', kind: 'IEEEST', group: 'PSS', params: { avr: 'E1', KS: 1 } },
   ],
 };
 
@@ -145,23 +151,17 @@ beforeEach(() => {
   useCaseStore.setState({
     selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
     selectedElement: null,
-    editMode: 'run',
   });
   usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
   useRunsStore.setState({ runs: {} });
   useSldStore.setState({ selectedNodeId: null });
-  client.put.mockImplementation(async (path: string) =>
-    path.includes('/case/clone/')
-      ? { model: 'IEEEX1', idx: 'E1', param: 'KA', new_value: 1, undo_depth: 1, redo_depth: 0 }
-      : { idx: '1', name: 'x', kind: 'GENROU', params: {} },
-  );
+  client.put.mockResolvedValue({ idx: '1', name: 'x', kind: 'GENROU', params: {} });
   client.post.mockResolvedValue({ ...TOPOLOGY, state: 'pre-setup' });
 });
 
 afterEach(() => {
   cleanup();
   mockTopology = null;
-  useCaseStore.setState({ editMode: 'run' });
 });
 
 describe('<MachinesGrid />', () => {
@@ -180,15 +180,22 @@ describe('<MachinesGrid />', () => {
     expect(chips[1]).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('gives a GENROU every parameter the schema lists, in its order, with the unit in the heading', () => {
+  it('gives a GENROU the parameters the schema lists, in its order, with the unit in the heading', async () => {
+    const user = userEvent.setup();
     render(<MachinesGrid />);
     const schema = TOPOLOGY_SCHEMA.models.GENROU ?? [];
-    const expected = schema
-      .filter((m) => m.name !== 'idx' && m.name !== 'name')
-      .map((m) => (m.unit ? `${m.name} (${m.unit})` : m.name));
-    expect(headings()).toEqual(['idx', 'name', ...expected]);
-    expect(headings()).toContain('H (MWs/MVA)');
-    expect(headings()).toContain('xd1 (pu)');
+    const expected = (metas: typeof schema) =>
+      metas
+        .filter((m) => m.name !== 'idx' && m.name !== 'name')
+        .map((m) => (m.unit ? `${m.name} (${m.unit})` : m.name));
+    // The ones that are seldom set are columns once they are asked for.
+    expect(headings()).toEqual(['idx', 'name', ...expected(schema.filter((m) => !m.more))]);
+    expect(headings()).not.toContain('gammap');
+    await user.click(screen.getByTestId('machines-grid-more'));
+    expect(headings()).toEqual(['idx', 'name', ...expected(schema)]);
+    expect(headings()).toContain('gammap');
+    expect(headings()).toContain('H (s, machine base)');
+    expect(headings()).toContain('xd1 (pu, machine base)');
     expect(headings()).toContain('Td10 (s)');
   });
 
@@ -198,8 +205,8 @@ describe('<MachinesGrid />', () => {
     expect(cell('machines', 'GENROU-G1', 'H')).toHaveTextContent('6.5');
     expect(cell('machines', 'GENROU-G1', 'xd1')).toHaveTextContent('0.3');
     expect(cell('machines', 'GENROU-G1', 'Td20')).toHaveTextContent('0.03');
-    // A value the case does not carry reads a dash.
-    expect(cell('machines', 'GENROU-G2', 'xd1')).toHaveTextContent('—');
+    // A value the case does not carry reads as not given.
+    expect(cell('machines', 'GENROU-G2', 'xd1')).toHaveTextContent('not given');
     expect(cell('machines', 'GENROU-G2', 'H')).toHaveTextContent('6.175');
     expect(screen.getByTestId('machines-grid-header-H')).toHaveAttribute(
       'title',
@@ -212,9 +219,10 @@ describe('<MachinesGrid />', () => {
     render(<MachinesGrid />);
     await user.click(screen.getByTestId('machines-grid-model-GENCLS'));
     expect(rowIds('machines')).toEqual(['GENCLS-C1']);
-    // A GENCLS has M and no H.
-    expect(headings()).not.toContain('H (MWs/MVA)');
-    expect(headings()).toContain('M (MWs/MVA)');
+    // The inertia is said both ways, as in the table of a GENROU.
+    expect(headings()).toContain('H (s, machine base)');
+    expect(headings()).not.toContain('Td10 (s)');
+    expect(headings()).toContain('M (s, machine base)');
     expect(screen.getByTestId('machines-grid-model-GENCLS')).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -380,18 +388,6 @@ describe('<MachinesGrid />', () => {
     );
   });
 
-  it('is locked once a run has started, and Edit mode does not open it (a machine has no copy of the file)', () => {
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    useCaseStore.setState({ editMode: 'edit' });
-    render(<MachinesGrid />);
-    expect(cell('machines', 'GENROU-G1', 'xd1')).not.toHaveAttribute('data-editable');
-    expect(screen.getByTestId('machines-grid-hint')).toHaveTextContent(
-      'A run has fixed the system.',
-    );
-    expect(screen.getByTestId('grid-reset-run')).toBeInTheDocument();
-    expect(screen.queryByTestId('edit-mode-toggle')).not.toBeInTheDocument();
-  });
-
   it('selects the machine as the generator at its idx, and marks the row of the selected one', async () => {
     const user = userEvent.setup();
     render(<MachinesGrid />);
@@ -461,41 +457,19 @@ describe('<ExcitersGrid />', () => {
     expect(headings()).toContain('Switch');
   });
 
-  it('writes to the System in memory before a run, with the Edit mode switch in the bar', async () => {
-    const user = userEvent.setup();
-    render(<ExcitersGrid />);
-    expect(screen.getByTestId('edit-mode-toggle')).toBeInTheDocument();
-    expect(cell('exciters', 'IEEEX1-E1', 'KA')).toHaveAttribute('data-editable', 'true');
-    // The machine it is on is a link, not a value.
-    expect(cell('exciters', 'IEEEX1-E1', 'syn')).not.toHaveAttribute('data-editable');
-    await typeInto(user, cell('exciters', 'IEEEX1-E1', 'KA'), '250');
-    expect(puts()).toEqual([['/sessions/s1/elements/IEEEX1/E1', { params: { KA: 250 } }]]);
-  });
-
-  it('writes to a copy of the case file in Edit mode, after a run too', async () => {
-    const user = userEvent.setup();
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    useCaseStore.setState({ editMode: 'edit' });
-    render(<ExcitersGrid />);
-    await typeInto(user, cell('exciters', 'IEEEX1-E2', 'TA'), '0.04');
-    expect(puts()).toEqual([['/sessions/s1/case/clone/params/IEEEX1/E2/TA', { value: 0.04 }]]);
-  });
-
-  it('is locked after a run outside Edit mode, and Edit mode unlocks it', async () => {
-    const user = userEvent.setup();
-    mockTopology = { ...TOPOLOGY, state: 'committed' };
-    render(<ExcitersGrid />);
-    expect(cell('exciters', 'IEEEX1-E1', 'KA')).not.toHaveAttribute('data-editable');
-    expect(screen.getByTestId('exciters-grid-hint')).toHaveTextContent(
-      'Edit mode changes controller values without a reset.',
-    );
-    // Reset run is the other way out.
-    expect(screen.getByTestId('grid-reset-run')).toBeInTheDocument();
-    await user.click(screen.getByTestId('edit-mode-toggle'));
-    expect(useCaseStore.getState().editMode).toBe('edit');
-    expect(cell('exciters', 'IEEEX1-E1', 'KA')).toHaveAttribute('data-editable', 'true');
-    expect(screen.queryByTestId('grid-reset-run')).not.toBeInTheDocument();
-  });
+  it.each(['pre-setup', 'committed'] as const)(
+    'is changed in the case itself (%s)',
+    async (state) => {
+      const user = userEvent.setup();
+      mockTopology = { ...TOPOLOGY, state };
+      render(<ExcitersGrid />);
+      expect(cell('exciters', 'IEEEX1-E1', 'KA')).toHaveAttribute('data-editable', 'true');
+      // The machine it is on is a link, not a value.
+      expect(cell('exciters', 'IEEEX1-E1', 'syn')).not.toHaveAttribute('data-editable');
+      await typeInto(user, cell('exciters', 'IEEEX1-E1', 'KA'), '250');
+      expect(puts()).toEqual([['/sessions/s1/elements/IEEEX1/E1', { params: { KA: 250 } }]]);
+    },
+  );
 
   it('selects a controller by its model and idx, as a click on it in the diagram does', async () => {
     const user = userEvent.setup();
@@ -582,5 +556,77 @@ describe('<GovernorsGrid />', () => {
       subKind: 'governor',
       modelClass: 'TGOV1',
     });
+  });
+});
+
+describe('<OtherModelsGrid />', () => {
+  const WITH_OTHERS: TopologySummary = {
+    ...TOPOLOGY,
+    others: [
+      { idx: 'M1', name: 'Pump', kind: 'Motor5', group: 'Motor', params: { bus: 1, Sn: 5 } },
+      { idx: 'A1', name: 'North', kind: 'Area', group: 'Collection', params: {} },
+    ],
+  };
+
+  it('holds what no other table has: a stabiliser, a motor, an area', async () => {
+    const user = userEvent.setup();
+    mockTopology = WITH_OTHERS;
+    render(<OtherModelsGrid />);
+    const chips = within(screen.getByRole('group', { name: 'Model' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['IEEEST 1', 'Motor5 1', 'Area 1']);
+    await user.click(screen.getByTestId('other-models-grid-model-Motor5'));
+    expect(cell('other-models', 'Motor5-M1', 'Sn')).toHaveTextContent('5');
+  });
+
+  it('holds the models no list of common ones has, each in the table of what it is', async () => {
+    const user = userEvent.setup();
+    mockTopology = OTHER_MODELS;
+    const models = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .map((c) => c.textContent);
+    render(<MachinesGrid />);
+    expect(models('Model')).toEqual(['GENSAL 1', 'CGEN1 1']);
+    expect(cell('machines', 'GENSAL-Hydro 1', 'H')).toHaveTextContent('4');
+    cleanup();
+    render(<OtherModelsGrid />);
+    // The motor stands for a load, and is here as well for the constants it has.
+    expect([...models('Model')].sort()).toEqual([
+      'CIM5BL 1',
+      'MAXEX1 1',
+      'PSS2A 1',
+      'WT3G1 1',
+      'WT3T1 1',
+    ]);
+    await user.click(screen.getByTestId('other-models-grid-model-CIM5BL'));
+    await user.click(screen.getByTestId('other-models-grid-row-CIM5BL-M1'));
+    expect(useCaseStore.getState().selectedElement).toEqual({
+      kind: 'load',
+      idx: 'M1',
+      modelClass: 'CIM5BL',
+    });
+  });
+
+  it('writes a model not every engine has to the case itself', async () => {
+    const user = userEvent.setup();
+    mockTopology = OTHER_MODELS;
+    render(<ExcitersGrid />);
+    await typeInto(user, cell('exciters', 'ESAC6A-E1', 'Ka'), '400');
+    expect(puts()).toEqual([['/sessions/s1/elements/ESAC6A/E1', { params: { Ka: 400 } }]]);
+  });
+
+  it('selects a motor by its model, and writes to the case itself', async () => {
+    const user = userEvent.setup();
+    mockTopology = WITH_OTHERS;
+    render(<OtherModelsGrid />);
+    await user.click(screen.getByTestId('other-models-grid-model-Motor5'));
+    await user.click(screen.getByTestId('other-models-grid-row-Motor5-M1'));
+    expect(useCaseStore.getState().selectedElement).toMatchObject({
+      kind: 'controller',
+      modelClass: 'Motor5',
+      idx: 'M1',
+    });
+    await typeInto(user, cell('other-models', 'Motor5-M1', 'Sn'), '7');
+    expect(puts()).toEqual([['/sessions/s1/elements/Motor5/M1', { params: { Sn: 7 } }]]);
   });
 });

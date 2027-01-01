@@ -12,7 +12,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
-from tensa.core.errors import EngineUnsupportedError, WorkerDiedError
+from tensa.core.errors import SessionBusyError, WorkerDiedError
 from tensa.core.jobs import JobKind
 from tensa.core.session.base import _Session
 from tensa.core.session.buffers import SweepState, _SweepBuffer
@@ -23,14 +23,14 @@ from tensa.core.session.errors import (
     WorkerError,
 )
 from tensa.core.session.jobs import _stream_error_problem
-from tensa.core.session.registry import RegistryMixin
+from tensa.core.session.registry import RegistryMixin, _current_inflight_job
 from tensa.core.sweep import sweep_worker_count
 from tensa.core.sweep_pool import (
     SweepWorkerPool,
     SweepWorkersLostError,
     SweepWorkersUnavailableError,
 )
-from tensa.engines.ops import ENGINE_OPS, engines_with_op
+from tensa.engines.registry import engine_for
 
 log = logging.getLogger("tensa.session")
 
@@ -50,8 +50,12 @@ class SweepsMixin(RegistryMixin):
         self,
         session_id: str,
         sweep_args: dict[str, Any],
+        *,
+        engine: str | None = None,
     ) -> str:
         """Start a sweep as a background task; return its ``sweep_id``.
+
+        ``engine`` is as for :meth:`~tensa.core.session.calculate.CalculateMixin.calculate`.
 
         Sets the ``sweep_in_progress`` gate on the session BEFORE the
         background task is scheduled so any racing ``invoke`` immediately
@@ -78,10 +82,11 @@ class SweepsMixin(RegistryMixin):
                 iter_done=sess.sweep_iter_done,
                 iter_total=sess.sweep_iter_total,
             )
-        # The sweep runs in the background, where a worker's refusal would only
-        # fail it after it was accepted: refuse it here for an engine without it.
-        if "run_sweep" not in ENGINE_OPS[sess.engine]:
-            raise EngineUnsupportedError("run_sweep", sess.engine, engines_with_op("run_sweep"))
+        # The sweep runs in the background, where a refusal would only fail it after it
+        # was accepted: an engine without sweeps, or a run that is going on, is refused here.
+        engine = engine_for("run_sweep", engine)
+        if sess.occupied is not None:
+            raise SessionBusyError(current_job=_current_inflight_job(sess))
 
         sweep_id = uuid.uuid4().hex
         values_raw = sweep_args.get("values")
@@ -113,7 +118,7 @@ class SweepsMixin(RegistryMixin):
             session_id,
             sweep_id=sweep_id,
             kind="sweep",
-            request_summary=_sweep_request_summary(sweep_args, total),
+            request_summary=_sweep_request_summary(sweep_args, total) | {"engine": engine},
         )
         sess.job_registry.mark_running(sweep_id)
         running_record = sess.job_registry.get_job(sweep_id)

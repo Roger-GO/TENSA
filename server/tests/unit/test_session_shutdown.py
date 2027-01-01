@@ -178,12 +178,12 @@ async def test_shutdown_ends_the_stream_of_a_run_it_cancels(
         await asyncio.Event().wait()
         return {}
 
-    monkeypatch.setattr(mgr, "invoke_streaming", _never_answers)
+    monkeypatch.setattr(mgr, "calculate_streaming", _never_answers)
     run_buf = _RunBuffer(run_id="run-1", session_id="s1", state="running")
     mgr._runs["run-1"] = run_buf
     task = asyncio.create_task(mgr._drive_streaming_run(run_buf, "run_tds_streaming", {}))
     mgr._run_tasks["run-1"] = task
-    await in_the_worker.wait()
+    await asyncio.wait_for(in_the_worker.wait(), 5)
     # A client attached to the run, parked on its inbox.
     events = mgr.attach_to_run("s1", "run-1", 0)
     first = asyncio.ensure_future(anext(events))

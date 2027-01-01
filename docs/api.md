@@ -10,19 +10,19 @@ The server also publishes the API itself: `GET /openapi.json` is the OpenAPI sch
 - **JSON bodies need a content type.** A request with a JSON body must send `Content-Type: application/json`. The `json=` argument of `httpx` and `requests` does, but `curl -d` and the `data=` argument of `requests` do not, and without the header the body is not read and the route answers 422.
 - **No authentication.** The server trusts the local user and accepts only requests that name its own address in the `Host` and `Origin` headers. See [Concepts](concepts.md#trust-model).
 - **Case paths are relative to the workspace.** `"ieee14_full.xlsx"` names a file in the directory given to `--workspace`. An absolute path, or one with `..`, is refused with a 400. Put a file there with `POST /api/workspace/files?name=<file>`, whose body is the file's bytes (not a multipart form, which answers 415).
-- **Identifiers are strings.** A bus, line or generator is named by the `idx` ANDES gives it, as in `"7"` or `"Line_6"`. A reference from one device to another (`bus`, `gen`, `syn`) can be sent as `"5"` or `5`.
+- **Identifiers are strings.** The routes that change the case or run one routine name a bus, line or generator by its `idx`, as in `"7"` or `"Line_6"`, which the topology lists. The analyses name it by its key, as in `bus:7` or `branch:7-8-1`, which is the same in every engine and which `GET /api/sessions/{id}/keys` lists. A reference from one device to another (`bus`, `gen`, `syn`) can be sent as `"5"` or `5`.
 - **Health check.** `GET /api/health` needs no session and answers `{"status": "ok", ...}` with the TENSA and ANDES versions, the open sessions against the `--max-sessions` limit, and whether the code ANDES generates is ready. It never waits for a worker, so it answers while a run holds every session: it is the call for a script that waits for the server to come up, a process supervisor or a container health check.
 
 ## The workflow
 
-The order matters, because of the [rule about when a case can be changed](concepts.md#setup-and-the-reload-rule).
+A script usually goes through these steps.
 
 1. `POST /api/sessions` creates a session and answers with its `session_id`.
-2. `POST /api/sessions/{id}/case` loads a case: `{"primary_path": "ieee14_full.xlsx"}`, with an optional `"addfiles": ["ieee14.dyr"]` for the dynamic data of a `.raw` case. The answer is the topology: buses, lines, transformers, generators, loads, shunts and controllers.
-3. While the case is `pre-setup`, change it: `POST /api/sessions/{id}/disturbances` adds faults, toggles and alters, `POST /api/sessions/{id}/elements` adds an element, `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
-4. `POST /api/sessions/{id}/pflow` solves the power flow and `POST /api/sessions/{id}/tds` runs a time-domain simulation. The first of either commits the case.
+2. `POST /api/sessions/{id}/case` loads a case: `{"primary_path": "ieee14_full.xlsx"}`, with an optional `"addfiles": ["ieee14.dyr"]` for the dynamic data of a `.raw` case. The answer is the topology: buses, lines, transformers, generators, loads, shunts and controllers, with every other device of the case (a motor, an area, a DC node) under `others`.
+3. Change it, now or after any run: `POST /api/sessions/{id}/disturbances` adds faults, trips, load changes and changes of a reference or a parameter, `POST /api/sessions/{id}/elements` adds an element (`GET /api/topology/schema` lists every model a case can hold and the parameters of each), `PUT` and `DELETE` on `/api/sessions/{id}/elements/{model}/{idx}` edit and delete one, and `POST /api/sessions/{id}/undo-last-edit` takes the last edit back.
+4. `POST /api/sessions/{id}/pflow` solves the power flow and `POST /api/sessions/{id}/tds` runs a time-domain simulation. Each is of the case as it stands, with the disturbances added so far.
 5. `GET /api/sessions/{id}/operating-point` reads the result: bus voltages and angles, line flows, generator outputs and load consumption. After a time-domain run it is the final state of the run.
-6. `POST /api/sessions/{id}/reload` reads the case from its file again and returns it to `pre-setup`, so that more can be added. The disturbances and the edits made before the reload are gone, and a script adds the ones it still wants again.
+6. `POST /api/sessions/{id}/reload` goes back to the case as its file has it, without the edits and the disturbances. With `?keep_edits=true` the edits stay. Neither a change nor another run needs one: every run starts from the case at 0 s. For what comes after the end of a run, ask for a longer one, whose first part is the same.
 7. `DELETE /api/sessions/{id}` closes the session.
 
 A disturbance has a `kind` that picks its fields:
@@ -37,7 +37,7 @@ The first is a three-phase fault at bus 7 from 1.0 s to 1.1 s. The second trips 
 
 ### Power flow
 
-The body of `POST .../pflow` is optional, and each setting in it applies to that run only: `tolerance`, `max_iterations`, `flat_start` and `enforce_q_limits`. A setting left out keeps the case's own. The result has `converged`, `iterations`, the voltages and angles, the flow at both ends of every line with its loss and loading, each generator's reactive limits, a `summary` of generation, load, shunts, losses and the slack output, and the `settings` the run used. A power flow that does not converge answers 200 with `converged: false`: retry with a higher `max_iterations`, `flat_start` set to true, or a looser `tolerance`.
+The body of `POST .../pflow` is optional, and each setting in it applies to that run only: `tolerance`, `max_iterations`, `flat_start` and `enforce_q_limits`. A setting left out keeps the case's own. An analysis that starts from a power flow solves it for itself and remembers none of these settings, so it takes them as `pflow` in its own body: `{"pflow": {"enforce_q_limits": true}}`. The result has `converged`, `iterations`, the voltages and angles, the flow at both ends of every line with its loss and loading, each generator's reactive limits, a `summary` of generation, load, shunts, losses and the slack output, and the `settings` the run used. A power flow that does not converge answers 200 with `converged: false`: retry with a higher `max_iterations`, `flat_start` set to true, or a looser `tolerance`.
 
 ### Time-domain simulation
 
@@ -78,11 +78,51 @@ open("fault.zip", "wb").write(record.content)
 
 Both take more settings, such as `t_start`, `t_end` and `settling_band` for the metrics and `station` and `trigger_t` for the record. The [route reference](reference/api.md) lists them.
 
-### Other analyses
+### Any analysis on any engine
+
+`GET /api/sessions/{id}/analyses` lists every analysis with its options, the engines that run it, and whether the open case is ready for it. `POST` on the same path runs one, on one engine or several. The session keeps the engine it was opened with, and TENSA translates the case for the others.
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses \
+  -H 'Content-Type: application/json' \
+  -d '{"routine": "short_circuit", "engines": ["pandapower", "veragrid"], "options": {"buses": ["bus:4"]}}'
+```
+
+[Engines](engines.md) describes the answer, how several engines are compared, and the export of a case to each engine's files. [Analyses](reference/analyses.md) has the options of every analysis.
+
+The listing also says how to fill a request in. An option names the kinds of element its keys are of (`elements`), an option that takes rows names its columns and which of them a row needs, `elements` beside the analyses has the first keys of the case, and `disturbances` the kinds a time-domain run takes with their fields. A disturbance of a run names its element by key:
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses \
+  -H 'Content-Type: application/json' \
+  -d '{"routine": "tds", "engines": ["andes", "veragrid"], "options": {"t_end": 5},
+       "disturbances": [{"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.05}]}'
+```
+
+A request that cannot run is refused with a 422 before any engine starts. The answer says what to send instead: the options there are, the keys the case has, or, in `missing`, what the case lacks. An analysis is a job, so `GET .../jobs?kind=analysis` finds it from another connection and `DELETE .../jobs/{job_id}` stops it.
+
+### Filling in what an analysis needs
+
+`GET .../analyses?routine=opf` answers with one analysis and every value the case still lacks for it. `missing` is what stops it on every engine, `conditional` what stops the engines it names or matters only with an option (`when`; `settled_by` names the option of the engine that lets it run all the same, as `leave_out_unsupported` does for a dynamic model it has no equations for), and `assumed` what is taken where the case says nothing. Each has its `places`: the element, the field, the unit, the sheet and column of the TENSA workbook, and a `suggestion` with its source where there is an honest one. TENSA never takes a suggestion by itself.
+
+The values go back in one request, for as many elements as needed:
+
+```bash
+curl -s -X POST $BASE/sessions/$SID/analyses/fill \
+  -H 'Content-Type: application/json' \
+  -d '{"routine": "opf", "values": {"gen:1-1": {"cost_c1": 21, "p_min_mw": 0, "p_max_mw": 70},
+                                     "gen:2-1": {"cost_c1": 34, "p_min_mw": 0, "p_max_mw": 50}}}'
+```
+
+All of them are put in the case or none is. A value that cannot be taken gives a 422 whose `problems` names the element, the field and the reason. The answer has the analysis as it is now, and one `undo-last-edit` takes the values back. The route works after a run too; the results before it are of the system as it was.
+
+### Routes of one analysis
+
+These run one routine and answer with the engine's own result. Each that calculates takes an optional `engine`, and its answer names the one that ran ([Which engine runs](engines.md#which-engine-runs)).
 
 | Route | What it does |
 | --- | --- |
-| `POST .../eig` | Eigenvalue analysis. Needs a converged power flow, and leaves the case needing a reload before a power flow runs again |
+| `POST .../eig` | Eigenvalue analysis around the solved power flow, which is solved first if there is none |
 | `POST .../cpf`, `POST .../cpf/qv` | Continuation power flow: the nose curve and the QV curve of a bus |
 | `POST .../se/measurements/generate`, `POST .../se` | State estimation from generated measurements |
 | `POST .../sweep` | A parameter sweep over disturbance or simulation values, one time-domain run per value |
@@ -101,7 +141,7 @@ Every error the server raises itself is an RFC 7807 problem document:
   "type": "about:blank",
   "title": "Not Found",
   "status": 404,
-  "detail": "session 'nope' is not active",
+  "detail": "session 'nope' is not active: it was closed, or the server was started again. Create a session and load the case again.",
   "instance": null,
   "recovery": null
 }
@@ -113,12 +153,12 @@ Every error the server raises itself is an RFC 7807 problem document:
 | --- | --- |
 | 400 | A path outside the workspace, an unsafe file name, or a bad `Host` or `Origin` header |
 | 404 | The session or the thing asked for does not exist (a session that was closed or went idle is gone) |
-| 409 | The call is out of order: no case loaded, or the case is `committed` and needs a reload first |
+| 409 | The call is out of order, as with no case loaded, or something else holds the session (`recovery.kind` is then `wait-for-job`) |
 | 413, 415 | A body that is too large, or of the wrong media type |
 | 422 | The request does not match its schema, or ANDES refused it. A JSON body sent without its content type is one |
 | 429 | The session cap is reached. Close a session and try again |
 
-A request that fails validation answers 422 as one of these documents, and its `detail` names the fields at fault, as in `request body failed validation: [{'type': 'missing', 'loc': ('body', 'primary_path'), ...}]`.
+A request that fails validation answers 422 as one of these documents, and its `detail` names the fields at fault, as in `the request is not valid: primary_path is required`.
 
 ## WebSockets
 

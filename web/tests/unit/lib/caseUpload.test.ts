@@ -27,10 +27,12 @@ describe('fileExtension', () => {
   });
 });
 
+const ALL = ['.dyr', '.gridcal', '.json', '.m', '.raw', '.veragrid', '.xlsx'];
+
 describe('the formats the workspace holds', () => {
-  it('are the five case formats, as an accept list too', () => {
-    expect([...CASE_FILE_EXTENSIONS].sort()).toEqual(['.dyr', '.json', '.m', '.raw', '.xlsx']);
-    expect(CASE_FILE_ACCEPT.split(',').sort()).toEqual(['.dyr', '.json', '.m', '.raw', '.xlsx']);
+  it('are the case formats of every engine, as an accept list too', () => {
+    expect([...CASE_FILE_EXTENSIONS].sort()).toEqual(ALL);
+    expect(CASE_FILE_ACCEPT.split(',').sort()).toEqual(ALL);
   });
 
   it('are capped at 32 MiB, as on the server', () => {
@@ -70,7 +72,7 @@ describe('uploadProblem', () => {
       const problem = uploadProblem({ name, size: 10 });
       expect(problem).toContain(name);
       expect(problem).toContain('not a case file');
-      expect(problem).toContain('.raw, .dyr, .m, .xlsx, .json');
+      expect(problem).toContain('.xlsx, .raw, .dyr, .m, .json, .veragrid, .gridcal');
     },
   );
 
@@ -115,6 +117,12 @@ describe('planOpen', () => {
 
   it('does not take a layout sidecar for a case', () => {
     expect(planOpen(['a.raw.layout.json'])).toBeNull();
+    // Nor is the metadata of a PowerSystems system, which is read with the system.
+    expect(planOpen(['grid_metadata.json', 'grid.json'])).toEqual({
+      primary: 'grid.json',
+      addfiles: [],
+    });
+    expect(planOpen(['other_metadata.json', 'grid.json'])).toBeNull();
     expect(planOpen(['a.raw', 'a.raw.layout.json'])).toEqual({ primary: 'a.raw', addfiles: [] });
   });
 });

@@ -43,7 +43,7 @@ const topology: TopologySummary = {
   controllers: [
     { idx: 'E1', name: 'E1', kind: 'EXST1', params: { syn: 'G1' } },
     { idx: 'T1', name: 'T1', kind: 'TGOV1', params: { syn: 'G1' } },
-    { idx: 'P1', name: 'P1', kind: 'IEEEST', params: { avr: 'E1' } },
+    { idx: 'P1', name: 'P1', kind: 'IEEEST', group: 'PSS', params: { avr: 'E1' } },
   ],
 };
 

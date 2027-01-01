@@ -1,14 +1,9 @@
-"""QNDF after an eigenvalue analysis, and when it is refused.
+"""QNDF after an eigenvalue analysis and after a run.
 
-ANDES builds its integrator, and QNDF's step history, in ``TDS.init()``, and
-skips ``init()`` once it has run. ``EIG.run()`` calls ``init()`` and takes no
-step, so a QNDF request that follows an eigenvalue analysis used to be refused
-with a message about a previous time-domain run. The wrapper now builds the
-history itself while nothing has stepped, and the refusal that remains names its
-real cause: the System has already taken steps, in a run or in a snapshot taken
-after one.
+A run starts from the case, so what ran before it, which built an integrator of its own, has no
+part in it.
 
-Markers: ``integration``. These run ANDES's bundled IEEE 14 case for real.
+Markers: ``integration``.
 """
 
 from __future__ import annotations
@@ -74,6 +69,7 @@ def test_qndf_runs_after_an_eigenvalue_analysis() -> None:
 
     result = w.run_tds(tf=1.0, integrator="qndf", tds_config_overrides=OVERRIDES)
 
+    ss = w._require_loaded()  # noqa: SLF001
     assert result.final_t == pytest.approx(1.0)
     assert type(ss.TDS.method).__name__ == "QNDF"
     assert ss.TDS.qndf_cache is not None
@@ -82,8 +78,6 @@ def test_qndf_runs_after_an_eigenvalue_analysis() -> None:
 
 @pytest.mark.integration
 def test_qndf_after_eig_reaches_the_state_a_fresh_qndf_run_does() -> None:
-    """Rebuilding the history is not a different integrator: both routes end at
-    the same operating point to well inside the solver tolerance."""
     fresh = _loaded()
     fresh.run_pflow()
     fresh.run_tds(tf=1.0, integrator="qndf", tds_config_overrides=OVERRIDES)
@@ -91,7 +85,7 @@ def test_qndf_after_eig_reaches_the_state_a_fresh_qndf_run_does() -> None:
     after_eig = _after_eig()
     after_eig.run_tds(tf=1.0, integrator="qndf", tds_config_overrides=OVERRIDES)
 
-    np.testing.assert_allclose(_final_states(after_eig), _final_states(fresh), atol=1e-6)
+    np.testing.assert_allclose(_final_states(after_eig), _final_states(fresh), atol=1e-9)
 
 
 @pytest.mark.integration
@@ -109,8 +103,8 @@ def test_qndf_history_takes_the_overridden_tolerances() -> None:
 def test_qndf_after_eig_can_run_again_and_go_back_to_trapezoidal() -> None:
     w = _after_eig()
     w.run_tds(tf=0.5, integrator="qndf", tds_config_overrides=OVERRIDES)
-    resumed = w.run_tds(tf=1.0, integrator="qndf")
-    assert resumed.final_t == pytest.approx(1.0)
+    again = w.run_tds(tf=1.0, integrator="qndf")
+    assert again.final_t == pytest.approx(1.0)
 
     w.run_tds(tf=1.5, h=0.01, integrator="trapezoidal")
     ss = w._require_loaded()  # noqa: SLF001
@@ -119,40 +113,22 @@ def test_qndf_after_eig_can_run_again_and_go_back_to_trapezoidal() -> None:
 
 
 @pytest.mark.integration
-def test_qndf_is_refused_once_the_system_has_stepped() -> None:
-    """A trapezoidal run took steps: the integrator cannot be swapped any more,
-    and the message names that cause, not an eigenvalue analysis."""
-    w = _loaded()
-    w.run_pflow()
-    w.run_tds(tf=0.3, h=0.01)
-
-    with pytest.raises(SetupFailedError) as refused:
-        w.check_tds_request("qndf")
-    message = str(refused.value)
-    assert "taken time-domain steps" in message
-    assert "snapshot" in message
-    assert "eigenvalue" not in message
-
-
-@pytest.mark.integration
-def test_qndf_is_refused_after_a_trapezoidal_run_that_followed_eig() -> None:
+def test_qndf_runs_after_a_trapezoidal_run_as_it_does_on_the_case() -> None:
+    fresh = _loaded()
+    fresh.run_tds(tf=0.6, integrator="qndf", tds_config_overrides=OVERRIDES)
     w = _after_eig()
     w.run_tds(tf=0.3, h=0.01)
-    with pytest.raises(SetupFailedError, match="taken time-domain steps"):
-        w.run_tds(tf=0.6, integrator="qndf")
+    w.run_tds(tf=0.6, integrator="qndf", tds_config_overrides=OVERRIDES)
+    np.testing.assert_allclose(_final_states(w), _final_states(fresh), atol=1e-9)
 
 
 @pytest.mark.integration
-def test_qndf_after_eig_without_dynamic_data_is_refused_up_front() -> None:
-    """With no differential equations ANDES's QNDF cannot run at all. The refusal
-    comes from the check, before any configuration is written."""
+def test_qndf_without_dynamic_data_is_refused_and_leaves_nothing() -> None:
+    """With no differential equations ANDES's QNDF cannot run at all."""
     w = _after_eig(dyr=False)
-    cfg = w._require_loaded().TDS.config  # noqa: SLF001
-    before = (cfg.method, int(cfg.fixt), float(cfg.tstep), float(cfg.tf))
-
     with pytest.raises(SetupFailedError, match="at least one differential equation"):
         w.run_tds(tf=0.5, integrator="qndf")
-    assert (cfg.method, int(cfg.fixt), float(cfg.tstep), float(cfg.tf)) == before
+    assert w.run_tds(tf=0.5).final_t == pytest.approx(0.5)
     assert type(w._require_loaded().TDS.method).__name__ == "Trapezoid"  # noqa: SLF001
 
 

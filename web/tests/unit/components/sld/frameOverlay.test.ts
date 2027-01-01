@@ -14,7 +14,7 @@ import {
   pickFrameIdx,
   useSldFrameOverlay,
 } from '@/components/sld/frameOverlay';
-import { parseRunId } from '@/api/types';
+import { parseRunId, type TopologySummary } from '@/api/types';
 import type { RunRecord } from '@/store/runs';
 import { useRunsStore } from '@/store/runs';
 import { useAnimationStore } from '@/store/animation';
@@ -149,11 +149,22 @@ describe('getFrameBusOverlay', () => {
       t: [0],
       busColumns: { '1': [1.07], '2': [1.07], '3': [1.07] },
     });
-    const limits = new Map([
-      ['1', { vmin: 0.9, vmax: 1.1 }],
-      ['2', { vmin: 0.95, vmax: 1.06 }],
-    ]);
-    const overlay = getFrameBusOverlay(run, 0, limits);
+    const bus = (idx: string, params: Record<string, number>) => ({
+      idx,
+      name: idx,
+      kind: 'Bus',
+      key: `bus:${idx}`,
+      params,
+    });
+    const topology = {
+      state: 'committed',
+      buses: [bus('1', { vmin: 0.9, vmax: 1.1 }), bus('2', { vmin: 0.95, vmax: 1.06 })],
+      lines: [],
+      transformers: [],
+      generators: [],
+      loads: [],
+    } as unknown as TopologySummary;
+    const overlay = getFrameBusOverlay(run, 0, topology);
     // Bus 1: inside its wide band. Bus 2: just past its upper limit.
     // Bus 3: not in the map, so the 0.95 / 1.05 default applies.
     expect(overlay.get('1')).toEqual({ band: 'success', side: null, voltage: 1.07 });
@@ -161,6 +172,19 @@ describe('getFrameBusOverlay', () => {
     expect(overlay.get('3')).toEqual({ band: 'danger', side: 'high', voltage: 1.07 });
     // No map at all is the same as every bus on the default.
     expect(getFrameBusOverlay(run, 0).get('1')?.band).toBe('danger');
+  });
+
+  it('takes a column that names a key to the bus with that key, whatever its idx', () => {
+    const run = makeRun({
+      seqCount: 1,
+      t: [0],
+      busColumns: {},
+      extraColumns: { 'voltage|bus:7': [1.0] },
+    });
+    const topology = {
+      buses: [{ idx: 'North', name: 'North', kind: 'Bus', key: 'bus:7' }],
+    } as unknown as TopologySummary;
+    expect([...getFrameBusOverlay(run, 0, topology).keys()]).toEqual(['North']);
   });
 
   it('reports which limit a streamed voltage is near or past', () => {

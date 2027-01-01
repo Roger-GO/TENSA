@@ -118,9 +118,10 @@ export function BundleImportDialogBody({ onClose }: BundleImportDialogBodyProps)
     <DialogContent data-testid="bundle-import-dialog">
       <DialogTitle>Import reproducibility bundle</DialogTitle>
       <DialogDescription className="mt-2">
-        Restore a case + disturbances + last TDS run from a colleague&apos;s ``.zip`` bundle. The
-        substrate validates the bundle against your workspace before committing; conflicts (case
-        already in workspace, ANDES version mismatch, missing addfile) are surfaced inline.
+        Opens the .zip file of a case that was exported with its disturbances and its last
+        time-domain run. The file is checked first and nothing is written before that. If the
+        workspace already has the case, the file was made with another version of ANDES, or a file
+        is missing, you are shown what differs and choose what to do.
       </DialogDescription>
 
       <div className="mt-4 flex flex-col gap-3">

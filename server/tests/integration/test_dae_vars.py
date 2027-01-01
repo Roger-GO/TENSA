@@ -354,7 +354,8 @@ def test_listing_without_a_case_is_an_empty_list(live: tuple[TestClient, str]) -
     answer = client.get(f"/api/sessions/{empty}/dae-variables")
 
     assert answer.status_code == 200
-    assert answer.json() == {"total": 0, "items": []}
+    body = answer.json()
+    assert (body["total"], body["items"]) == (0, [])
 
 
 def test_listing_for_a_session_that_is_not_there_is_a_404(live: tuple[TestClient, str]) -> None:

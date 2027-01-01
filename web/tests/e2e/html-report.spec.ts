@@ -15,6 +15,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 
 const CASE_FILE = 'ieee14_full.xlsx';
 
@@ -88,17 +89,16 @@ test('a power flow, a comparison and a run are saved as one HTML report', async 
 
   await page.goto('/');
   await openCase(page, CASE_FILE);
-  await page.getByRole('tab', { name: 'Analysis' }).click();
 
   // ---- two power flows to compare ----------------------------------------------
-  await page.getByTestId('analysis-sub-tab-pf').click();
+  await openAnalysis(page, 'pflow');
   const converged = page
     .locator('[data-sonner-toast]')
     .filter({ hasText: /PF converged in \d+ iterations/ });
-  await page.getByTestId('pflow-options-run').click();
+  await page.getByTestId('run-pflow-button').click();
   await expect(converged).toHaveCount(1, { timeout: 90_000 });
   await page.getByTestId('pflow-enforce-q-limits').check();
-  await page.getByTestId('pflow-options-run').click();
+  await page.getByTestId('run-pflow-button').click();
   await expect(converged).toHaveCount(2, { timeout: 90_000 });
 
   // ---- the report of the power flow alone ------------------------------------------
@@ -112,10 +112,9 @@ test('a power flow, a comparison and a run are saved as one HTML report', async 
   await expect(page.getByTestId('report-dialog')).toBeHidden();
 
   // ---- a short time-domain run ---------------------------------------------------
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.locator('#tds-config-tf').fill('2');
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });
@@ -154,7 +153,7 @@ test('a power flow, a comparison and a run are saved as one HTML report', async 
   // The power flow: the one solved last, since the run has moved the system on.
   const powerFlow = report.locator('#power-flow');
   await expect(powerFlow.locator('.meta').first()).toContainText(
-    'The last power flow solved: PF #2, solved on ieee14_full at',
+    'The last power flow solved: PF #2 (ANDES), solved on ieee14_full at',
   );
   await expect(powerFlow).toContainText(/Converged in \d+ iterations/);
   await expect(powerFlow.getByRole('heading', { name: 'Buses (14)' })).toBeVisible();

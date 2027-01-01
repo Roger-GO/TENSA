@@ -44,11 +44,11 @@ const TOPOLOGY: TopologySummary = {
   controllers: [
     { idx: 'EXST1_1', name: 'EXST1 1', kind: 'EXST1', params: { syn: 'GENROU_1' } },
     { idx: 'IEEEG1_1', name: 'IEEEG1 1', kind: 'IEEEG1', params: { syn: 'GENROU_1' } },
-    { idx: 'IEEEST_1', name: 'IEEEST 1', kind: 'IEEEST', params: { avr: 'EXST1_1' } },
+    { idx: 'IEEEST_1', name: 'IEEEST 1', kind: 'IEEEST', group: 'PSS', params: { avr: 'EXST1_1' } },
     // A controller on a different machine: it is of another unit.
     { idx: 'EXST1_2', name: 'EXST1 2', kind: 'EXST1', params: { syn: 'GENROU_2' } },
     // A controller of a bus: it is of no unit.
-    { idx: 'PMU_1', name: 'PMU 1', kind: 'PMU', params: { bus: 1 } },
+    { idx: 'PMU_1', name: 'PMU 1', kind: 'PMU', group: 'PhasorMeasurement', params: { bus: 1 } },
   ],
 };
 

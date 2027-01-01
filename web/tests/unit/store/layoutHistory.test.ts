@@ -108,13 +108,13 @@ describe('drafts that were deleted', () => {
 
   it('are one step of the history, which hands them back on undo and again on redo', () => {
     history().record('move bus 1', at(0));
-    history().record('delete draft PQ load PQ_12', NOTHING, null, {
+    history().record('delete draft Load PQ_12', NOTHING, null, {
       caseKey: 'ieee14.raw',
       deleted: [draft('draft-1')],
     });
     const back = history().undo(at(10));
     expect(back).toMatchObject({
-      label: 'delete draft PQ load PQ_12',
+      label: 'delete draft Load PQ_12',
       drafts: { caseKey: 'ieee14.raw', deleted: [draft('draft-1')] },
     });
     // The step Redo takes carries them too: it deletes them again.
@@ -126,7 +126,7 @@ describe('drafts that were deleted', () => {
   });
 
   it('are deleted again by Redo under the ids they came back with', () => {
-    history().record('delete draft PQ load PQ_12', NOTHING, null, {
+    history().record('delete draft Load PQ_12', NOTHING, null, {
       caseKey: 'ieee14.raw',
       deleted: [draft('draft-1')],
     });
@@ -143,7 +143,7 @@ describe('drafts that were deleted', () => {
   });
 
   it('leave no step once the notice of the delete has put them back, wherever the step is', () => {
-    const deleted = history().record('delete draft PQ load PQ_12', NOTHING, null, {
+    const deleted = history().record('delete draft Load PQ_12', NOTHING, null, {
       caseKey: 'ieee14.raw',
       deleted: [draft('draft-1')],
     });
@@ -220,7 +220,6 @@ function entries(...ops: JournalOp[]): JournalEntry[] {
 
 const add: JournalOp = { op: 'add', model: 'Bus', params: {} };
 const edit: JournalOp = { op: 'edit', model: 'Bus', idx: '1', params: {} };
-const cloneEdit: JournalOp = { op: 'clone-edit', model: 'EXST1', idx: '1', param: 'KA', value: 1 };
 
 describe('liveEditRevisions', () => {
   it('names the newest edit that is still in effect', () => {
@@ -244,18 +243,6 @@ describe('liveEditRevisions', () => {
   it('has nothing left to redo after a new edit', () => {
     expect(liveEditRevisions(entries(add, { op: 'undo' }, edit))).toEqual({
       undoable: 3,
-      redoable: 0,
-    });
-  });
-
-  it('keeps the controller parameter edits apart, and takes the newer of the two histories', () => {
-    expect(liveEditRevisions(entries(add, cloneEdit))).toEqual({ undoable: 2, redoable: 0 });
-    expect(liveEditRevisions(entries(add, cloneEdit, { op: 'clone-undo' }))).toEqual({
-      undoable: 1,
-      redoable: 3,
-    });
-    expect(liveEditRevisions(entries(cloneEdit, { op: 'clone-reset' }))).toEqual({
-      undoable: 0,
       redoable: 0,
     });
   });

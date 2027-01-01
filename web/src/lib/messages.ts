@@ -1,5 +1,5 @@
 /**
- * What ANDES said while a command ran, read as the Messages tab shows it.
+ * What the engines and TENSA said while a command ran, read as the Messages tab shows it.
  *
  * Pure helpers over the messages `GET /sessions/{id}/messages` returns: the
  * level order, the label of the command a message came from, the clock time, the
@@ -8,7 +8,9 @@
  */
 import type { MessageLevel, PflowSettings, SessionMessage } from '@/api/types';
 import type { ViolationReport } from '@/lib/violations';
+import { engineLabel } from '@/lib/engines';
 import { pad2 } from '@/lib/pad2';
+import { useAnalysesStore } from '@/store/analyses';
 
 /** Lowest first, the order the server ranks them in. */
 export const MESSAGE_LEVELS: readonly MessageLevel[] = ['info', 'warning', 'error'];
@@ -23,6 +25,8 @@ export const LEVEL_LABEL: Record<MessageLevel, string> = {
 const SOURCE_LABELS: Record<string, string> = {
   load_case: 'Load case',
   reload_case: 'Reload case',
+  load_document: 'Read the case',
+  load_exchange: 'Read the case',
   run_pflow: 'Power flow',
   run_tds: 'Time domain',
   run_eig: 'Eigenvalues',
@@ -40,17 +44,30 @@ const SOURCE_LABELS: Record<string, string> = {
   edit_element: 'Edit element',
   delete_element: 'Delete element',
   add_disturbance: 'Add disturbance',
-  init_clone: 'Start parameter edits',
-  apply_clone_edit: 'Edit parameter',
-  reset_clone: 'Discard parameter edits',
-  save_clone_as: 'Save parameter edits',
   compute_connectivity: 'Connectivity',
+  run_dcpf: 'DC power flow',
+  run_opf: 'Optimal power flow',
+  run_dispatch: 'Optimal power flow',
+  run_short_circuit: 'Short circuit',
+  run_routine: 'Analysis',
+  network_matrix: 'Network matrices',
+  init_tds: 'Time domain',
 };
 
 /** `Power flow` for `run_pflow`; a command this build does not know reads as its name, spaced. */
 export function sourceLabel(source: string): string {
   if (source === '') return '';
-  return SOURCE_LABELS[source] ?? source.replace(/_/g, ' ');
+  const listed = useAnalysesStore.getState().listed;
+  return (
+    SOURCE_LABELS[source] ??
+    listed?.find((analysis) => analysis.routine === source)?.label ??
+    source.replace(/_/g, ' ')
+  );
+}
+
+/** Who said a message: the engine, or TENSA. */
+export function speakerLabel(message: SessionMessage): string {
+  return message.engine == null ? 'TENSA' : engineLabel(message.engine);
 }
 
 /** The time of day a message was logged, as `HH:MM:SS` in the viewer's time zone. */
@@ -81,12 +98,12 @@ export function filterWords(query: string): string[] {
 
 /**
  * Whether a message passes the filter: every word is found in its text, in the
- * label of its command or in the name of the ANDES logger that said it.
+ * label of its command, or in the name of the engine or the logger that said it.
  */
 export function matchesWords(message: SessionMessage, words: readonly string[]): boolean {
   if (words.length === 0) return true;
   const haystack =
-    `${message.text}\n${sourceLabel(message.source)}\n${message.source}\n${message.logger}`.toLowerCase();
+    `${message.text}\n${speakerLabel(message)}\n${sourceLabel(message.source)}\n${message.source}\n${message.logger}`.toLowerCase();
   return words.every((w) => haystack.includes(w));
 }
 
@@ -109,7 +126,7 @@ export function messagesToText(messages: readonly SessionMessage[]): string {
   return messages
     .map((m) => {
       const source = sourceLabel(m.source);
-      const lead = [formatMessageTime(m.time), LEVEL_LABEL[m.level].toUpperCase()];
+      const lead = [formatMessageTime(m.time), LEVEL_LABEL[m.level].toUpperCase(), speakerLabel(m)];
       if (source !== '') lead.push(source);
       const repeat = m.repeat > 1 ? ` (x${m.repeat})` : '';
       return `${lead.join('  ')}  ${m.text}${repeat}`;

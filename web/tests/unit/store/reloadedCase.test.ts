@@ -129,6 +129,34 @@ describe('reloaded case store', () => {
     expect(closed !== null && isOnFile(closed)).toBe(false);
   });
 
+  it('keeps the frequency and the base a system built from scratch was started with', async () => {
+    const started = {
+      primaryPath: null,
+      addfiles: [] as [],
+      blank: true,
+      freqHz: 50,
+      baseMva: 250,
+    };
+    const { readOpenCaseMark, useReloadedCaseStore } = await import('@/store/reloadedCase');
+    useReloadedCaseStore.getState().follow(started);
+    expect(mark()).toEqual(started);
+    expect(readOpenCaseMark()).toEqual(started);
+  });
+
+  it.each([
+    { freqHz: 0, baseMva: 100 },
+    { freqHz: 50, baseMva: -1 },
+    { freqHz: '50', baseMva: 100 },
+    { freqHz: 50 },
+  ])('reads a mark with no usable base (%j) as one without', async (held) => {
+    window.sessionStorage.setItem(
+      KEY,
+      JSON.stringify({ primaryPath: null, addfiles: [], blank: true, ...held }),
+    );
+    const { readOpenCaseMark } = await import('@/store/reloadedCase');
+    expect(readOpenCaseMark()).toEqual({ primaryPath: null, addfiles: [], blank: true });
+  });
+
   it('keeps what the tab holds for a system built from scratch only for that system', async () => {
     // The drafts of such a system are kept in the tab for a reload of it.
     const BLANK_DRAFTS = 'tensa:sld-drafts-blank-v1';
@@ -198,41 +226,16 @@ describe('reloaded case store', () => {
     expect(mark()).toBeNull();
   });
 
-  it('names the engine of a session other than the default one in the mark', async () => {
-    const { useSessionStore } = await import('@/store/session');
-    const { markEngine, readOpenCaseMark, useReloadedCaseStore } =
-      await import('@/store/reloadedCase');
-    useSessionStore.setState({ engine: 'sienna' });
-    const { follow } = useReloadedCaseStore.getState();
-    follow({ primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] });
-    expect(mark()).toEqual({ primaryPath: 'ieee14.raw', addfiles: [], engine: 'sienna' });
-    follow({ primaryPath: null, addfiles: [], blank: true });
-    expect(mark()).toEqual({ primaryPath: null, addfiles: [], blank: true, engine: 'sienna' });
-    const read = readOpenCaseMark();
-    expect(read !== null && markEngine(read)).toBe('sienna');
-    // Under the default engine, or before a session has answered, the mark is what it always was.
-    for (const engine of ['andes', null]) {
-      useSessionStore.setState({ engine });
-      follow({ primaryPath: parseWorkspacePath('ieee14.raw'), addfiles: [] });
-      expect(mark()).toEqual({ primaryPath: 'ieee14.raw', addfiles: [] });
-    }
-  });
-
-  it.each([
-    ['no engine (a mark written before engines were kept)', undefined, 'andes'],
-    ['the default engine named', 'andes', 'andes'],
-    ['another engine', 'sienna', 'sienna'],
-    ['an engine that is not a name', 7, 'andes'],
-    ['an empty engine', '', 'andes'],
-  ])('reads a mark with %s, and its engine', async (_what, engine, expected) => {
+  it('reads a mark that names an engine, as an older page left it, and leaves that out', async () => {
     window.sessionStorage.setItem(
       KEY,
-      JSON.stringify({ primaryPath: 'ieee14.raw', addfiles: ['ieee14.dyr'], engine }),
+      JSON.stringify({ primaryPath: 'ieee14.raw', addfiles: ['ieee14.dyr'], engine: 'sienna' }),
     );
-    const { markEngine, useReloadedCaseStore } = await import('@/store/reloadedCase');
-    const closed = useReloadedCaseStore.getState().closed;
-    expect(closed).toMatchObject({ primaryPath: 'ieee14.raw', addfiles: ['ieee14.dyr'] });
-    expect(closed !== null && markEngine(closed)).toBe(expected);
+    const { useReloadedCaseStore } = await import('@/store/reloadedCase');
+    expect(useReloadedCaseStore.getState().closed).toEqual({
+      primaryPath: 'ieee14.raw',
+      addfiles: ['ieee14.dyr'],
+    });
   });
 
   it('works without the mark when the storage throws', async () => {

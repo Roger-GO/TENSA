@@ -1,60 +1,39 @@
 /**
  * EditMenu — TopBar dropdown housing in-session edit history actions.
  *
- * Unit 9 of the v2.0 polish plan refactored this file to derive its
- * items from the shared command registry. The Undo + Reload commands
- * (previously embedded as the `<WorkflowToolbar />` component inside
- * the popover) are now declared in `web/src/lib/commands.ts`; both the
- * menu and the ⌘K palette read the same registry.
+ * Its items come from the shared command registry (`web/src/lib/commands.ts`),
+ * which the ⌘K palette reads too.
  *
- * Reload-confirm dialog ownership: the reload command is destructive
- * (drops every local edit), so it routes through a confirmation
- * dialog rather than firing the mutation directly. The dialog's open
- * state lives in this component (`useState`), and the registry's
- * `edit.reload` action posts to the palette-dialog bridge so both
- * paths (menu click + palette pick) open the same dialog.
+ * Going back to the file is destructive where the case has been edited, so
+ * `edit.reload` asks first then: it posts to the palette-dialog bridge, and the
+ * dialog's open state lives in this component, so the menu and the palette open
+ * the same dialog.
  *
- * A command the Edit menu would hide only because nothing has been edited yet
- * (Undo, Save parameter edits as case) is kept in it greyed out, with what to
- * do first under it, so a user looking for it finds it.
- *
- * The `<WorkflowToolbar />` component itself is no longer mounted
- * here — its tests (`tests/unit/components/case/WorkflowToolbar.test.tsx`)
- * keep covering the underlying mutation logic, but the topbar surface
- * for those actions is now the registry-driven menu items below.
+ * Undo, which the Edit menu would hide only because nothing has been edited yet,
+ * is kept in it greyed out, with what to do first under it, so a user looking for
+ * it finds it.
  */
 import { useEffect, useState } from 'react';
 import { TopBarMenu, TopBarMenuItem } from './TopBarMenu';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { useReloadCase } from '@/api/queries';
 import { useSessionStore } from '@/store/session';
 import { useMenuCommands, subscribePaletteDialog } from '@/lib/commands';
 import { ProblemDetailsError } from '@/api/client';
 import { LazyMount } from '@/components/ui/Lazy';
 import { lazyNamed } from '@/lib/lazyNamed';
+import { toast } from '@/lib/toast';
 
-// Fetched the first time the ``clone.save-as`` command opens it: the menu is
-// on the first screen, the dialog is not.
-const SaveAsCustomCaseDialog = lazyNamed(
-  () => import('@/components/case/SaveAsCustomCaseDialog'),
-  'SaveAsCustomCaseDialog',
+// Fetched the first time a command opens them: the menu is on the first screen,
+// the dialogs are not.
+const ReloadConfirmDialog = lazyNamed(
+  () => import('@/components/shell/ReloadConfirmDialog'),
+  'ReloadConfirmDialog',
   'overlay',
 );
-
 const TESTID_BY_ID: Record<string, string> = {
   'edit.undo': 'topbar-menu-edit-undo',
   'edit.redo': 'topbar-menu-edit-redo',
   'edit.reload': 'topbar-menu-edit-reload',
-  'inspector.toggle-edit-mode': 'topbar-menu-edit-toggle-edit-mode',
-  'clone.save-as': 'topbar-menu-edit-clone-save-as',
-  'clone.reset': 'topbar-menu-edit-clone-reset',
 };
 
 export function EditMenu() {
@@ -64,15 +43,13 @@ export function EditMenu() {
   const sessionId = useSessionStore((s) => s.sessionId);
   const reload = useReloadCase();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // The save-as dialog's open state is held here, not by the dialog, so the
-  // palette bridge is heard before its chunk has been fetched.
-  const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribePaletteDialog((key) => {
-      if (key === 'reload-confirm') setConfirmOpen(true);
-      else if (key === 'save-as-custom') setSaveAsOpen(true);
+      if (key !== 'reload-confirm') return;
+      setError(null);
+      setConfirmOpen(true);
     });
   }, []);
 
@@ -89,10 +66,13 @@ export function EditMenu() {
     if (!sessionId) return;
     setError(null);
     reload.mutate(sessionId, {
-      onSuccess: () => setConfirmOpen(false),
+      onSuccess: () => {
+        setConfirmOpen(false);
+        toast.success('The case is as its file has it');
+      },
       onError: (err) => {
         if (err instanceof ProblemDetailsError) {
-          setError(err.detail ?? err.title ?? 'Reload failed');
+          setError(err.detail ?? err.title ?? 'The file could not be read');
         } else if (err instanceof Error) {
           setError(err.message);
         }
@@ -118,56 +98,14 @@ export function EditMenu() {
           <div className="text-muted-foreground px-2 py-1.5 text-xs">No edits available.</div>
         ) : null}
       </TopBarMenu>
-      <Dialog
-        open={confirmOpen}
-        onOpenChange={(next) => {
-          if (!next) setConfirmOpen(false);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Reload from file?</DialogTitle>
-          <DialogDescription className="mt-2">
-            Reloading will re-parse the case from disk and discard every change made since loading:
-            the elements you&apos;ve added, edited or deleted. Any PF results will be cleared. This
-            cannot be undone.
-          </DialogDescription>
-          {error ? (
-            <p
-              role="alert"
-              className="text-danger mt-2 text-xs"
-              data-testid="edit-menu-reload-error"
-            >
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter className="mt-4">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setConfirmOpen(false)}
-              disabled={reload.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              onClick={handleReload}
-              disabled={reload.isPending}
-              data-testid="reload-confirm"
-            >
-              {reload.isPending ? 'Reloading…' : 'Discard edits & reload'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {/* Save-as-custom-case dialog (Unit 22), opened by the ``save-as-custom``
-          palette bridge that the ``clone.save-as`` command (menu click and
-          its shortcut) posts. */}
-      <LazyMount when={saveAsOpen} onLoadFailed={() => setSaveAsOpen(false)}>
-        <SaveAsCustomCaseDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} />
+      <LazyMount when={confirmOpen} onLoadFailed={() => setConfirmOpen(false)}>
+        <ReloadConfirmDialog
+          open={confirmOpen}
+          error={error}
+          isReloading={reload.isPending}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={handleReload}
+        />
       </LazyMount>
     </>
   );

@@ -183,7 +183,7 @@ describe('<ProfileImportDialog />', () => {
     // Empty staged list shows the "what is this + first step" copy.
     expect(screen.getByText(/Time-series profiles drive loads with CSV data/)).toBeInTheDocument();
     // Mode-1 disclaimer.
-    expect(screen.getByTestId('profile-mode-note')).toHaveTextContent(/mode=1/i);
+    expect(screen.getByTestId('profile-mode-note')).toHaveTextContent(/mode 1/i);
   });
 
   it('shows currently-staged profiles from the store with delete affordance', async () => {

@@ -17,13 +17,15 @@ import {
   type GeneratingUnit,
 } from '@/lib/generatingUnits';
 import type { TopologyEntry, TopologySummary } from '@/api/types';
+import { modelGroup } from '../helpers/modelGroup';
 
 const entry = (
   idx: number | string,
   kind: string,
   params: Record<string, number | string | boolean> = {},
   name = `${kind}_${idx}`,
-): TopologyEntry => ({ idx, name, kind, params });
+  group: string | null = modelGroup(kind),
+): TopologyEntry => ({ idx, name, kind, group, params });
 
 function topologyOf(
   generators: TopologyEntry[],
@@ -434,6 +436,7 @@ describe('picking a model of a unit', () => {
       kind: 'GENROU',
       idx: 'GENROU_2',
       name: 'GENROU_GENROU_2',
+      group: 'SynGen',
       role: 'machine',
       nodeId: 'generator-GENROU_2',
       depth: 1,
@@ -444,7 +447,7 @@ describe('picking a model of a unit', () => {
 describe('unitChipLabel', () => {
   it('names a model by what it is to its unit', () => {
     const label = (kind: string, role: Parameters<typeof unitChipLabel>[0]['role']) =>
-      unitChipLabel({ kind, role });
+      unitChipLabel({ kind, role, group: modelGroup(kind) });
     expect(label('GENROU', 'machine')).toBe('SG');
     expect(label('GENCLS', 'machine')).toBe('SG');
     expect(label('EXST1', 'exciter')).toBe('AVR');
@@ -454,7 +457,8 @@ describe('unitChipLabel', () => {
   });
 
   it('names a converter and its controls by their WECC stage, and any other model by its class', () => {
-    const label = (kind: string) => unitChipLabel({ kind, role: 'renewable' });
+    const label = (kind: string) =>
+      unitChipLabel({ kind, role: 'renewable', group: modelGroup(kind) });
     expect(label('REGCA1')).toBe('REGC');
     expect(label('REGCP1')).toBe('REGC');
     expect(label('REECA1')).toBe('REEC');
@@ -465,7 +469,7 @@ describe('unitChipLabel', () => {
     expect(label('WTTQA1')).toBe('WTTQ');
     expect(label('ESD1')).toBe('ESD1');
     expect(label('PVD1')).toBe('PVD1');
-    expect(unitChipLabel({ kind: 'Coupling', role: 'measurement' })).toBe('COUP');
+    expect(unitChipLabel({ kind: 'Coupling', role: 'measurement', group: null })).toBe('COUP');
   });
 });
 
@@ -484,7 +488,7 @@ describe('unitRoleLabel', () => {
           'profile',
           'other',
         ] as const
-      ).map(unitRoleLabel),
+      ).map((role) => unitRoleLabel({ role, group: null })),
     ).toEqual([
       'Generator',
       'Machine',
@@ -497,5 +501,35 @@ describe('unitRoleLabel', () => {
       'Profile',
       'Controller',
     ]);
+  });
+});
+
+describe('models known by the group the server sends', () => {
+  it('puts an exciter no list of the app names on its machine', () => {
+    const { units, loose } = generatingUnits(
+      topologyOf(
+        [entry(1, 'Slack', { bus: 1 }), entry('G1', 'GENROU', { bus: 1, gen: 1 })],
+        [{ ...entry('X1', 'NEWEXC', { syn: 'G1' }), group: 'Exciter' }],
+      ),
+    );
+    expect(units.map(shape)).toEqual([
+      '1@1: Slack 1 generator 0, GENROU G1 machine 1, NEWEXC X1 exciter 2',
+    ]);
+    expect(loose).toEqual([]);
+  });
+
+  it('puts the protection of a distributed resource on the resource', () => {
+    const { units, loose } = generatingUnits(
+      topologyOf(
+        [entry(1, 'PV', { bus: 1 })],
+        [
+          { ...entry('D1', 'PVD1', { bus: 1, gen: 1 }), group: 'DG' },
+          { ...entry('P1', 'DGPRCT1', { dev: 'D1' }), group: 'DGProtection' },
+        ],
+      ),
+    );
+    expect(units).toHaveLength(1);
+    expect(units[0]?.members.map((m) => m.kind)).toEqual(['PV', 'PVD1', 'DGPRCT1']);
+    expect(loose).toEqual([]);
   });
 });

@@ -22,7 +22,10 @@ URL="${URL%/api}"
 BASE="$URL/api"
 CASE="${TENSA_CASE:-${ANDES_APP_CASE:-ieee14_full.xlsx}}"
 
-jqr() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
+# The first name of Python that starts: on Windows ``python3`` can be a shortcut to a shop.
+PY=python3
+python3 -c "" >/dev/null 2>&1 || PY=python
+jqr() { "$PY" -c "import json,sys; print(json.load(sys.stdin)$1)" | tr -d '\r'; }
 
 echo "# 1. Create a session"
 SESSION=$(curl -sf -X POST "$BASE/sessions" | jqr "['session_id']")
@@ -33,7 +36,7 @@ curl -sf -X POST "$BASE/sessions/$SESSION/case" \
   -H 'Content-Type: application/json' \
   -d "{\"primary_path\": \"$CASE\"}" | jqr "['state']"
 
-echo "# 3. Add a disturbance: 3-phase fault at bus 7, t=1.0..1.1 s (pre-setup only)"
+echo "# 3. Add a disturbance: 3-phase fault at bus 7, t=1.0..1.1 s"
 curl -sf -X POST "$BASE/sessions/$SESSION/disturbances" \
   -H 'Content-Type: application/json' \
   -d '{"disturbances": [{"kind":"fault","bus_idx":"7","tf":1.0,"tc":1.1,"xf":0.05,"rf":0.0}]}' \
@@ -50,7 +53,7 @@ curl -sf -X POST "$BASE/sessions/$SESSION/tds" \
 
 echo "# 6. Read the final operating point (first 3 bus voltages, pu)"
 curl -sf "$BASE/sessions/$SESSION/operating-point" \
-  | python3 -c "import json,sys; d=json.load(sys.stdin)['bus_voltages']; print(dict(list(d.items())[:3]))"
+  | "$PY" -c "import json,sys; d=json.load(sys.stdin)['bus_voltages']; print(dict(list(d.items())[:3]))"
 
 echo "# 7. Clean up"
 curl -sf -X DELETE "$BASE/sessions/$SESSION" -o /dev/null -w '%{http_code}\n'

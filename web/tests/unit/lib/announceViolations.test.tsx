@@ -87,28 +87,28 @@ describe('announceViolations', () => {
     expect(toastWarningMock).not.toHaveBeenCalled();
   });
 
-  it('opens the drawer on the Violations tab from the toast action', () => {
+  it('opens the Results bar on the Violations tab from the toast action', () => {
     useLayoutStore.setState({
-      bottomDrawerCollapsed: true,
+      resultsCollapsed: true,
       resultsViewActive: true,
-      activeBottomDrawerTab: 'buses',
+      activeResultsTab: 'plot',
     });
     announceViolations(limitsPflow(), LIMITS_TOPOLOGY);
     toastWarningMock.mock.calls[0]![1].action.onClick();
     const layout = useLayoutStore.getState();
-    expect(layout.activeBottomDrawerTab).toBe('violations');
-    expect(layout.bottomDrawerCollapsed).toBe(false);
+    expect(layout.activeResultsTab).toBe('violations');
+    expect(layout.resultsCollapsed).toBe(false);
     // The drawer is part of the diagram view, which the results page replaces.
     expect(layout.resultsViewActive).toBe(false);
   });
 });
 
 describe('showViolations', () => {
-  it('leaves an open drawer open and switches it to the Violations tab', () => {
-    useLayoutStore.setState({ bottomDrawerCollapsed: false, activeBottomDrawerTab: 'lines' });
+  it('leaves an open bar open and switches it to the Violations tab', () => {
+    useLayoutStore.setState({ resultsCollapsed: false, activeResultsTab: 'plot' });
     showViolations();
-    expect(useLayoutStore.getState().activeBottomDrawerTab).toBe('violations');
-    expect(useLayoutStore.getState().bottomDrawerCollapsed).toBe(false);
+    expect(useLayoutStore.getState().activeResultsTab).toBe('violations');
+    expect(useLayoutStore.getState().resultsCollapsed).toBe(false);
   });
 });
 

@@ -3,11 +3,12 @@ edits made to it."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from tensa.core.wrapper import ParamValue
+from tensa.engines.language import kinds
 
 
 class TopologyEntry(BaseModel):
@@ -16,7 +17,7 @@ class TopologyEntry(BaseModel):
     idx: int | str = Field(
         ...,
         description=(
-            "ANDES idx of the element (its public identifier in ANDES). "
+            "What the element goes by in the case, beside its ``key``. "
             "Used as the stable handle in subsequent operations (e.g., "
             "Fault.bus references this idx)."
         ),
@@ -25,8 +26,16 @@ class TopologyEntry(BaseModel):
     kind: str = Field(
         ...,
         description=(
-            "ANDES model class name (e.g., ``Bus``, ``Line``, ``GENROU``, "
+            "The kind of the element in TENSA's catalogue (e.g., ``Bus``, ``Line``, ``GENROU``, "
             "``PV``, ``Slack``, ``PQ``)."
+        ),
+    )
+    group: str | None = Field(
+        default=None,
+        description=(
+            "The group of the kind (``Exciter``, ``TurbineGov``, ``RenGen``, "
+            "``Motor``), which says what the element is without a list of models. "
+            "``null`` for a kind that is in no group."
         ),
     )
     params: dict[str, ParamValue] = Field(
@@ -37,8 +46,17 @@ class TopologyEntry(BaseModel):
             "limits, ``area``, ``zone``; for a Line: ``r``, ``x``, ``b``, "
             "``g``, ``tap``, ``phi``; for a generator: ``Sn`` rated MVA, "
             "``Vn``, ``bus``, plus model-specific params). The Inspector "
-            "Properties tab in the v0.1 UI consumes this dict; absent params "
-            "(None or unavailable on a given model) are omitted."
+            "Properties tab in the v0.1 UI consumes this dict. Only what the case "
+            "states is here; ``defaults`` has the rest."
+        ),
+    )
+    defaults: dict[str, ParamValue] = Field(
+        default_factory=dict,
+        description=(
+            "What a run takes for each parameter the case does not give, by name: the value the "
+            "case itself settles (its frequency, the rated voltage of the bus of a branch) or "
+            "else the usual value of TENSA's catalogue. A parameter with no usual value is in "
+            "neither dict."
         ),
     )
     key: str | None = Field(
@@ -48,8 +66,25 @@ class TopologyEntry(BaseModel):
             "engine that loads the case (``bus:7``, ``branch:7-8-1``, "
             "``gen:1-1``, ``gen:1-1/exciter``), built from the case by the "
             "rule of section 4 of ``design/multiengine/spec.md``. ``idx`` "
-            "stays the engine's own handle. ``null`` where the entry was "
+            "stays the handle of the routes. ``null`` where the entry was "
             "built away from the key book."
+        ),
+    )
+    fields: dict[str, ParamValue] = Field(
+        default_factory=dict,
+        description=(
+            "What the case gives of an element of the network, by the case's own names and "
+            "units (``p_mw``, ``vn_kv``, ``r_pu``): ``fields`` of ``GET /topology/schema`` "
+            "says what each is. A field the case does not give is not there. Empty for any "
+            "other element."
+        ),
+    )
+    in_service: bool | None = Field(
+        default=None,
+        description=(
+            "Whether a run has the element: it is in service itself, and so is every bus it "
+            "stands on. ``u`` of ``params`` is its own state alone, which it goes back to when "
+            "the bus is put back in service. ``null`` for an entry made away from the case."
         ),
     )
     job_id: str | None = Field(
@@ -61,6 +96,13 @@ class TopologyEntry(BaseModel):
             "``null`` for nested entries inside a ``TopologySummary``."
         ),
     )
+
+    @model_validator(mode="after")
+    def _with_group(self) -> TopologyEntry:
+        """The group follows from the model, whichever engine the entry comes from."""
+        if self.group is None:
+            self.group = kinds().get(self.kind, {}).get("group")
+        return self
 
 
 class CaseEvent(BaseModel):
@@ -125,29 +167,41 @@ class CaseEvent(BaseModel):
     amount: float | None = Field(
         default=None, description="Alter only: the operand applied via ``method``."
     )
+    disturbance: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The event in the form of a study document, which names its element by key and has "
+            "powers in MW and MVAr. A change of both powers of a load is one of these and two "
+            "events. ``null`` for a restored one: ``GET /sessions/{id}/disturbances`` has those."
+        ),
+    )
 
 
 class EditStep(BaseModel):
     """One edit to the system made before a run: an element added, changed or
-    deleted. What ``undo`` and ``redo`` of a topology summary name."""
+    deleted, or values filled in for an analysis. What ``undo`` and ``redo`` of
+    a topology summary name."""
 
-    op: Literal["add", "edit", "delete"] = Field(
+    op: Literal["add", "edit", "delete", "fill"] = Field(
         ..., description="What the edit did to the element."
     )
-    model: str = Field(..., description="ANDES model of the element.")
+    model: str = Field(
+        ..., description="ANDES model of the element; ``Case`` for a ``fill``."
+    )
     idx: int | str | None = Field(
-        default=None, description="The element's idx."
+        default=None,
+        description="The element's idx; for a ``fill`` the key of the first element it is on.",
     )
     params: list[str] = Field(
         default_factory=list,
-        description="``edit`` only: the params whose values it changed.",
+        description="``edit`` and ``fill``: the params or fields whose values it changed.",
     )
     also: int = Field(
         default=0,
         ge=0,
         description=(
-            "``delete`` only: how many more devices went with the element "
-            "because they depended on it."
+            "``delete``: how many more devices went with the element because "
+            "they depended on it. ``fill``: how many more elements it is on."
         ),
     )
 
@@ -155,16 +209,17 @@ class EditStep(BaseModel):
 class TopologySummary(BaseModel):
     """Substrate's structural view of the loaded case.
 
-    ``state`` reflects whether ``ss.setup()`` has been committed. Some
+    Some
     fields on individual elements are only populated after setup.
     """
 
     state: Literal["pre-setup", "committed"] = Field(
         ...,
         description=(
-            "``pre-setup`` if disturbances can still be added; ``committed`` "
-            "after PF or TDS has triggered ``ss.setup()``. Once committed, "
-            "callers must POST /sessions/{id}/reload to add more disturbances."
+            "``committed`` once something has run on the case as it stands, so "
+            "that the results of the last run are its own; ``pre-setup`` before "
+            "that, and again after a change of the case. A change can be made in "
+            "either state."
         ),
     )
     buses: list[TopologyEntry] = Field(..., description="Bus elements.")
@@ -185,28 +240,42 @@ class TopologySummary(BaseModel):
     )
     loads: list[TopologyEntry] = Field(
         ...,
-        description="Load elements — both static (PQ) and dynamic (ZIP).",
+        description=(
+            "Load elements: the static ones (``PQ``) and the dynamic ones that take a "
+            "static load over in a time-domain run (``ZIP``, ``FLoad``)."
+        ),
     )
     shunts: list[TopologyEntry] = Field(
         default_factory=list,
         description=(
-            "Shunt elements (capacitors and reactors). Modeled as ANDES "
-            "``Shunt`` devices; rendered with the IEC 60617 shunt-cap or "
+            "Shunt elements (capacitors and reactors): ANDES's ``Shunt``, "
+            "``ShuntTD`` and the switched ``ShuntSw``; rendered with the IEC 60617 shunt-cap or "
             "shunt-reactor icon depending on the sign of ``b``."
         ),
     )
     controllers: list[TopologyEntry] = Field(
         default_factory=list,
         description=(
-            "Dynamic controller devices: exciters (``IEEEX1``, ``ESDC2A``, "
-            "``SEXS``), governors (``IEEEG1``, ``TGOV1``), the ``IEEEST`` "
-            "PSS, and the ``REGCA1`` renewable-converter model. Surfaces "
-            "the seven Unit-8 whitelist additions so the disturbance editor "
-            "can populate device pickers when the case includes them. An "
-            "``ESD1`` battery is listed here as well: like ``REGCA1`` it takes "
-            "over a static generator (its ``gen``) in a time-domain run. Empty "
+            "Dynamic devices that hang on a generating unit: exciters, "
+            "governors, stabilizers, voltage compensators and shafts of a "
+            "machine, and the converters, plant controls and wind turbine "
+            "parts of a renewable plant. A distributed resource "
+            "(``PVD1``, ``ESD1``, ``EV1``) is listed here as well: like ``REGCA1`` it "
+            "takes over a static generator (its ``gen``) in a time-domain run. "
+            "``PMU`` and ``TimeSeries`` devices are here too. ``group`` says which "
+            "of these an entry is. Empty "
             "for cases that carry no dynamics addfile (stock IEEE 14 .raw "
             "alone)."
+        ),
+    )
+    others: list[TopologyEntry] = Field(
+        default_factory=list,
+        description=(
+            "Every other device of the case: motors, frequency measurements and "
+            "phase-locked loops, the DC network (``Node``, ``R``, ``VSCShunt``), "
+            "jumpers, areas, and what is worked out over them (``ACE``, ``COI``). "
+            "The diagram does not draw them. A disturbance of the case is in "
+            "``events``, not here."
         ),
     )
     freq_hz: float | None = Field(

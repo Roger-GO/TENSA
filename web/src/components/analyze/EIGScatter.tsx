@@ -8,6 +8,8 @@ import { useExportCaseName } from '@/components/export/useExportCaseName';
 import { clamp } from '@/lib/clamp';
 import { cn } from '@/lib/cn';
 import { unstableModeCount } from '@/lib/eigModes';
+import { enginesWithOp } from '@/lib/engines';
+import { isShared } from '@/lib/sharedAnswers';
 import { applyEigFilter, useAnalyzeStore } from '@/store/analyze';
 import { useSessionStore } from '@/store/session';
 import { eigResultToCsv } from './analyzeExport';
@@ -560,8 +562,9 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
 
   // ---- export ----------------------------------------------------------
   // CSV has every computed mode (the filter above only changes what is drawn);
-  // PNG is the card as drawn; MAT is the state matrix the substrate holds for
-  // the session, so it needs the session and not the result.
+  // PNG is the card as drawn; MAT is the state matrix the server holds of the
+  // last run of the engine shown. It holds none for a run of several engines
+  // at once, and an engine may give none.
   const sessionId = useSessionStore((s) => s.sessionId);
   const caseName = useExportCaseName();
   const onExportCsv = useCallback(
@@ -572,9 +575,18 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
     const el = cardRef.current;
     return el === null ? null : await elementToPng(el);
   }, []);
+  const engines = useSessionStore((s) => s.engines);
+  const matrixOf = result?.engine ?? null;
+  const hasMatrix =
+    result !== null &&
+    !isShared(result) &&
+    (engines === null ||
+      matrixOf === null ||
+      enginesWithOp(engines, 'eig_state_matrix').includes(matrixOf));
   const onExportMat = useCallback(
-    async () => (sessionId === null ? null : await fetchEigStateMatrixMat(sessionId)),
-    [sessionId],
+    async () =>
+      sessionId === null ? null : await fetchEigStateMatrixMat(sessionId, { engine: matrixOf }),
+    [sessionId, matrixOf],
   );
 
   // ---- empty-state branches (unchanged from Unit 6) -------------------
@@ -588,7 +600,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
           className,
         )}
       >
-        Run EIG to see eigenvalues.
+        No eigenvalues yet: run the analysis to see them.
       </div>
     );
   }
@@ -603,8 +615,8 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
           className,
         )}
       >
-        No dynamic states present; EIG requires generators with dynamic models. Try kundur_full or
-        IEEE 14 with a `.dyr` addfile.
+        The system has no dynamic states. The eigenvalues are of its dynamic models: give its
+        generators one, or open a case that has them.
       </div>
     );
   }
@@ -634,7 +646,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
     >
       <div className="border-border text-muted-foreground flex items-center justify-between gap-3 border-b px-2.5 py-1.5 text-[11px]">
         <span className="tabular-nums">
-          Eigenvalue scatter — {points.length} of {result.mode_count} visible{' '}
+          Eigenvalue scatter: {points.length} of {result.mode_count} visible{' '}
           {showingAll ? (
             '(all modes)'
           ) : (
@@ -698,7 +710,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
             Reset
           </Button>
           <ExportMenu
-            formats={['csv', 'png', 'mat']}
+            formats={hasMatrix ? ['csv', 'png', 'mat'] : ['csv', 'png']}
             panel="eig"
             caseName={caseName}
             onExportCsv={onExportCsv}
@@ -862,7 +874,7 @@ export function EIGScatter({ result: resultProp, className }: EIGScatterProps) {
             textAnchor="middle"
             className="fill-muted-foreground text-[10px]"
           >
-            All modes hidden by the poorly-damped filter — use “All modes” to show them.
+            All modes are hidden by the poorly-damped filter. Use “All modes” to show them.
           </text>
         ) : null}
         <g clipPath="url(#eig-scatter-plot-area)">

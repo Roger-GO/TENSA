@@ -34,6 +34,13 @@ class ExampleListEntry(Example):
             "``overwrite`` puts the shipped file in its place."
         ),
     )
+    ready_for: list[str] = Field(
+        ...,
+        description=(
+            "The analyses the case has the data for (``holds``), by the names "
+            "``GET /sessions/{id}/analyses`` gives them. Empty for a case with no file."
+        ),
+    )
     available: bool = Field(
         ...,
         description=(

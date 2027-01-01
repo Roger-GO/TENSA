@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with what the program tells you. The terminal where `tensa serve` runs prints the address it serves, the workspace it uses, and every warning and error the server raises. In the UI, the **Messages** tab lists what ANDES logged while it loaded the case and ran, and a run that fails says why in a banner or a toast. `tensa --version` prints the TENSA and ANDES versions, which a bug report needs. [Seeing what the server did](#seeing-what-the-server-did) says how to get more out of the server.
+Start with what the program tells you. The terminal where `tensa serve` runs prints the address it serves, the workspace it uses, and every warning and error the server raises. In the UI, the **Messages** tab lists what every engine said while a case was loaded or an analysis ran, and a run that fails says why in a banner or a toast. `tensa --version` prints the TENSA and ANDES versions, which a bug report needs. [Seeing what the server did](#seeing-what-the-server-did) says how to get more out of the server.
 
 The first sections are for every operating system. Sections for [Linux](#linux), [macOS](#macos) and [Windows](#windows) follow.
 
@@ -67,29 +67,37 @@ It answers `{"status": "ok", ...}` with the TENSA and ANDES versions, the number
 
 ANDES turns its model equations into Python code the first time it needs them, and the first case you load waits for that. Measured on a workstation, the first load took 10 seconds and a load with the code in place took 2. A slower machine takes longer. `tensa warm-cache` does it ahead of time, and `tensa serve` does it in the background when the code is missing or stale, which it also is after an upgrade of ANDES. Later cases load in a moment.
 
-### A run says the case is locked, or the Add buttons are greyed out
-
-A power flow or a time-domain run builds the system, and ANDES takes no structural change after that. Press **Reset run** in the top bar, in the bar of a table, or beside any note that says a run has fixed the system. It reloads the case from its file and keeps the results of the run, in the Compare tab and the run history. The edits you made since opening the case are not in the file, so save the system first if you want to keep them; the note says so when there are any. [Concepts](concepts.md#setup-and-the-reload-rule) has the details. In the API this is the 409 you get from `POST .../disturbances`, and `POST .../reload` is the way back.
-
-### The power flow does not run after an eigenvalue analysis
-
-An eigenvalue run initialises the dynamic state, and a power flow cannot start from there. Reload the case (**Reload case** beside the run button), then run the power flow. The reload reads the case from its file again, so save the system first if you have added, changed or deleted elements; the notice under the **EIG** tab says whether you have.
-
 ### The power flow does not converge
 
-The panel offers adjusted retries. By hand, raise the iteration limit, start from a flat voltage profile, or loosen the tolerance, all in the **PF** tab of the **Analysis** drawer. A case whose starting point is far from the solution often converges from a flat start. The **Messages** tab says what ANDES saw.
+The **Power flow** tab of the Results bar offers adjusted retries. By hand, raise the iteration limit, start from a flat voltage profile, or loosen the tolerance, all in the setup of **Power flow** in the **Analysis** tab. A case whose starting point is far from the solution often converges from a flat start. The **Messages** tab of the Results bar says what the engine saw.
 
 ### A time-domain run stops early
 
-A banner reads `TDS halted at t=...`. A near-bolted fault is a common cause: a fault with a reactance below 0.01 per unit can make a fixed-step integration diverge, and the fault form warns about it. Raise the reactance, or pick the adaptive **QNDF** integrator in the **TDS** tab. Systems with inverter-based generation can need a reactance of 0.1 or more. The **Messages** tab lists any device whose initialisation failed.
+A banner reads `TDS halted at t=...`. A near-bolted fault is a common cause: a fault with a reactance below 0.01 per unit can make a fixed-step integration diverge, and the fault form warns about it. Raise the reactance, or pick the adaptive **QNDF** integrator in the setup of **Time domain**. Systems with inverter-based generation can need a reactance of 0.1 or more. The **Messages** tab lists any device whose initialisation failed.
 
 ### A time-domain run has nothing to simulate
 
-The case badge in the left rail reads `Static-only`: the case has no dynamic models, so a time-domain or eigenvalue run has nothing to integrate. A `.raw` file holds only the power flow data, and needs its `.dyr` file loaded with it. Drop both on the window together and the pair opens as one case, or choose an `.xlsx` or `.json` case that has the dynamic data in it.
+The case badge in the **Project** tab reads `Static-only`: the case has no dynamic models, so a time-domain or eigenvalue run has nothing to integrate. A `.raw` file holds only the power flow data, and needs its `.dyr` file loaded with it. Drop both on the window together and the pair opens as one case, or choose an `.xlsx` or `.json` case that has the dynamic data in it.
 
-### The page says `Reconnecting...` or `Cannot reach substrate`
+### The results do not show a change I made
 
-The page lost its session. `Reconnecting...` goes away on its own. `Cannot reach substrate` stays: the server stopped, or the connection dropped for good. Check that `tensa serve` is still running, then press **Reload** in the badge. A session that sits idle for longer than `--idle-timeout-seconds` (180 s by default) is closed by the server, which a tab left open in the background can reach if the computer sleeps. The page opens a new session when it can.
+A result is of the case as it was when the run was made. After a change the Results bar says so over it and names the change (**Results of the case before you changed active power of PQ_1**), with a button that runs the analysis again. A result changes only with a new run. The line goes when **Undo** has brought back the case the result was made from.
+
+### I want the case as the file has it
+
+**Go back to the file** in the **Edit** menu reads the case from its file again. It asks first when there are changes it would lose. To take back the last change alone, use **Undo** (`Ctrl+Z`).
+
+### A value cannot be edited
+
+A run is under way. The table, the **Properties** tab and the greyed out menu entries say which run they wait for. Let it finish, or press **Stop run** if it is a time-domain run.
+
+### An analysis cannot be run
+
+The list in the **Analysis** tab says why beside each one. **Needs costs** or **Needs ratings** means the case lacks that data: pick the analysis, and the box **The case still needs** says what is missing. **Not available** means that no engine on this server can run it. In the setup, an engine marked **not available** has its reason under it and, where one command installs it, a **Copy command** button. Run the command in the environment of the server and start the server again. A reason that reads `This study is not part of this version yet.` has no command: that engine does not have the analysis in the TENSA you run.
+
+### The page says `Reconnecting…` or `Cannot reach the server`
+
+The page lost its session. `Reconnecting…` goes away on its own. `Cannot reach the server` stays: the server stopped, or the connection dropped for good. Check that `tensa serve` is still running, then press **Reload** in the badge. A session that sits idle for longer than `--idle-timeout-seconds` (180 s by default) is closed by the server, which a tab left open in the background can reach if the computer sleeps. The page opens a new session when it can.
 
 ### The server refuses a new session
 
@@ -99,7 +107,7 @@ The status 429 means the server holds its limit of sessions, four by default. Ev
 
 ### The Sienna engine is not available
 
-`GET /engines` reports Sienna with `available: false` and an `unavailable_reason`, and creating a Sienna session answers 409 with the same reason. The reasons, in the order they are checked:
+The **Analysis** tab shows the reason under Sienna in the setup of any analysis it has. `GET /engines` reports Sienna with `available: false` and an `unavailable_reason`, and a run that names Sienna answers 409 with the same reason. The case opens, is edited and runs in the other engines all the same. The reasons, in the order they are checked:
 
 - **`juliacall is not installed (pip install "tensa[sienna]")`.** The `sienna` extra is not installed in the environment the server runs from. Install it with `pip install "tensa[sienna]"`.
 - **`Julia was not found (set TENSA_JULIA or put julia on PATH)`.** No Julia executable. Install Julia from [julialang.org](https://julialang.org/install/) (the environment was resolved for Julia 1.13), or point `TENSA_JULIA` at the executable. A `TENSA_JULIA` that names no existing file gives this reason too.
@@ -111,13 +119,19 @@ The status 429 means the server holds its limit of sessions, four by default. Ev
 
 The command exits with status 1 and its message names the step. A missing `juliacall` or Julia is reported before anything is written. A Julia of another major.minor version than the Manifest's is refused unless you run again with `--allow-julia-mismatch`. A failure of the install step prints Julia's own output above the error, and a failure of the module check quotes the first line of Julia's error. A failed run leaves no stamp, so the engine stays unavailable until a run succeeds.
 
-### The first request of a Sienna session takes a minute or two
+The last step, which compiles the engine's own Julia modules, is the exception: whatever fails there is printed as a warning and Sienna runs without it, slowly at first. Run the command again to try once more; what was compiled is kept.
 
-Julia starts when the session's worker first needs it, and the first use of each Julia function compiles it: on a Windows laptop the first case load took 56 to 84 seconds and the first power flow 40 to 47 seconds. Later loads and power flows take under a second. This is expected and needs no action.
+### The first analysis in Sienna takes minutes
+
+Julia starts with the first analysis a session runs in Sienna, and loads its packages: 20 to 55 seconds on a Windows laptop, which needs no action. Two minutes or more means that the engine's own Julia modules are not compiled for this version of TENSA: Sienna was set up by an earlier version, or with `--no-compile`. The analysis page says so under the engine. Run `tensa warm-cache --engine sienna`, which takes 10 to 20 minutes once, and restart nothing: the next session uses what it made.
 
 ### A dispatch or unit commitment answers 422 on a PSS/E case
 
 A PSS/E `.raw` file carries no generator cost data, so the economic dispatch, the optimal power flow and the unit commitment take a MATPOWER `.m` case with `gencost` rows.
+
+### A pandapower study says it runs on Julia
+
+Some pandapower studies, such as optimal transmission switching, network expansion and the dispatch of storage, are solved by PowerModels, a Julia package, in the environment the Sienna engine uses. pandapower itself runs without it. The answer has the status 409 and ends in one of the reasons listed under [The Sienna engine is not available](#the-sienna-engine-is-not-available). To set Julia up, install the extra with `pip install "tensa[sienna]"`, install Julia, and run `tensa warm-cache --engine sienna`.
 
 ## Scripts and agents
 

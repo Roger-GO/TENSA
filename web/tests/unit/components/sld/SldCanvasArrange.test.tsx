@@ -64,51 +64,55 @@ const drawn: {
 /** Where the canvas last sent the view. */
 const flow = vi.hoisted(() => ({ setCenter: vi.fn() }));
 
-vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: {
-    nodes: DrawnNode[];
-    edges: DrawnEdge[];
-    onNodesChange: (changes: Change[]) => void;
-    onNodeDragStart: DragHandler;
-    onNodeDragStop: DragHandler;
-    snapToGrid?: boolean;
-    snapGrid?: [number, number];
-    nodesDraggable?: boolean;
-    children?: ReactNode;
-  }) => {
-    drawn.nodes = props.nodes;
-    drawn.edges = props.edges;
-    drawn.onNodesChange = props.onNodesChange;
-    drawn.onNodeDragStart = props.onNodeDragStart;
-    drawn.onNodeDragStop = props.onNodeDragStop;
-    drawn.snapToGrid = props.snapToGrid;
-    drawn.snapGrid = props.snapGrid;
-    drawn.nodesDraggable = props.nodesDraggable;
-    return props.children;
-  },
-  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  Handle: () => null,
-  Background: () => null,
-  // The lock button of the real controls reports each press through this.
-  Controls: (props: { onInteractiveChange?: (interactive: boolean) => void }) => {
-    drawn.onInteractiveChange = props.onInteractiveChange ?? null;
-    return null;
-  },
-  MiniMap: () => null,
-  BaseEdge: () => null,
-  BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
-  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
-  SelectionMode: { Partial: 'partial', Full: 'full' },
-  useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
-    selector({ transform: [0, 0, 1] }),
-  useReactFlow: () => ({
-    setCenter: flow.setCenter,
-    getZoom: () => 1,
-    getNodes: () => [],
-    fitView: vi.fn(),
-    screenToFlowPosition: (p: { x: number; y: number }) => p,
-  }),
-}));
+vi.mock('@xyflow/react', async () => {
+  const { useMeasuredNodes } = await import('../../helpers/measuredNodes');
+  return {
+    ReactFlow: (props: {
+      nodes: DrawnNode[];
+      edges: DrawnEdge[];
+      onNodesChange: (changes: Change[]) => void;
+      onNodeDragStart: DragHandler;
+      onNodeDragStop: DragHandler;
+      snapToGrid?: boolean;
+      snapGrid?: [number, number];
+      nodesDraggable?: boolean;
+      children?: ReactNode;
+    }) => {
+      useMeasuredNodes(props.nodes, props.onNodesChange);
+      drawn.nodes = props.nodes;
+      drawn.edges = props.edges;
+      drawn.onNodesChange = props.onNodesChange;
+      drawn.onNodeDragStart = props.onNodeDragStart;
+      drawn.onNodeDragStop = props.onNodeDragStop;
+      drawn.snapToGrid = props.snapToGrid;
+      drawn.snapGrid = props.snapGrid;
+      drawn.nodesDraggable = props.nodesDraggable;
+      return props.children;
+    },
+    ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+    Handle: () => null,
+    Background: () => null,
+    // The lock button of the real controls reports each press through this.
+    Controls: (props: { onInteractiveChange?: (interactive: boolean) => void }) => {
+      drawn.onInteractiveChange = props.onInteractiveChange ?? null;
+      return null;
+    },
+    MiniMap: () => null,
+    BaseEdge: () => null,
+    BackgroundVariant: { Lines: 'lines', Dots: 'dots', Cross: 'cross' },
+    Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+    SelectionMode: { Partial: 'partial', Full: 'full' },
+    useStore: (selector: (s: { transform: [number, number, number] }) => unknown) =>
+      selector({ transform: [0, 0, 1] }),
+    useReactFlow: () => ({
+      setCenter: flow.setCenter,
+      getZoom: () => 1,
+      getNodes: () => [],
+      fitView: vi.fn(),
+      screenToFlowPosition: (p: { x: number; y: number }) => p,
+    }),
+  };
+});
 
 // An ELK that lays the buses out two to a row, a little off the grid. The
 // canvas asks it for the places of the buses only: the devices and the
@@ -571,6 +575,21 @@ describe('a bus or device that is dropped on something', () => {
     expect(labels()).toHaveLength(1);
     run('undo-layout');
     await waitFor(() => expect(positionOf('load-PQ_1')).toEqual(before));
+  });
+
+  it('says so in one notice at a time, however many moves are made', async () => {
+    const info = vi.spyOn(toast, 'info');
+    const dismiss = vi.spyOn(toast, 'dismiss');
+    open('square.xlsx');
+    await draw();
+    const machine = positionOf('generator-G1');
+    dragTo('load-PQ_1', { x: machine.x + 12, y: machine.y + 6 });
+    dismiss.mockClear();
+    const said = info.mock.lastCall![1]!.id!;
+    dragTo('load-PQ_1', { x: machine.x + 10, y: machine.y + 4 });
+    expect(info.mock.lastCall![0]).toBe('Moved to the nearest free place');
+    expect(info.mock.lastCall![1]!.id).not.toBe(said);
+    expect(dismiss).toHaveBeenCalledWith(said);
   });
 
   it('stays where it is dropped on free ground, and nothing is said', async () => {
@@ -1728,6 +1747,7 @@ describe('labels that keep out of the way', () => {
     act(() =>
       usePflowStore.setState({
         lastRun: {
+          engine: 'andes',
           run_id: parseRunId('pf-1'),
           converged: true,
           iterations: 4,
@@ -1760,6 +1780,7 @@ describe('labels that keep out of the way', () => {
     open('square.xlsx');
     await draw();
     const solved = {
+      engine: 'andes',
       run_id: parseRunId('pf-1'),
       converged: true,
       iterations: 4,

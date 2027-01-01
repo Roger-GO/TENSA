@@ -2,8 +2,8 @@
 
 A sweep iterates a single parameter through a numeric range. It reads a
 named snapshot's recorded disturbance log once (Unit 7), then at each step
-reloads the case, re-adds that log with the parameter override applied
-(Unit 6.5 ``replay_disturbances`` semantics), and runs TDS (Unit 6) to record
+builds the open case again, adds that log with the parameter override applied,
+and runs TDS (Unit 6) to record
 one result per step.
 
 Concurrency model (KTD-9 + Unit 18 spec):
@@ -61,6 +61,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from tensa.core.errors import AndesAppError
+from tensa.engines.ops import EngineName
 
 
 class SweepValidationError(AndesAppError):
@@ -287,6 +288,13 @@ class SweepRequest(BaseModel):
             "Name of a previously-saved snapshot. Each iteration "
             "restores this snapshot before applying the parameter "
             "override."
+        ),
+    )
+    engine: EngineName | None = Field(
+        default=None,
+        description=(
+            "The engine that is to run the sweep. Left out, it is the first that has one and is "
+            "installed; the answer names it."
         ),
     )
 

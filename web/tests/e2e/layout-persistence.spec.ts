@@ -28,6 +28,7 @@
  * it with a click on its row.
  */
 import { test, expect, type Page, reloadWithCase } from './fixtures';
+import { closeNotices } from './sldDrawing';
 
 const CASE_FILE = 'kundur_full.xlsx';
 const OTHER_CASE = 'wscc9.xlsx';
@@ -146,6 +147,7 @@ async function dragNode(
   dy: number,
   thenAtOnce?: () => Promise<void>,
 ): Promise<void> {
+  await closeNotices(page);
   await page.locator('.react-flow__controls-fitview').click();
   const node = page.locator(`.react-flow__node[data-id="${id}"]`);
   const pane = await page.getByTestId('sld-canvas-surface').boundingBox();
@@ -410,6 +412,7 @@ test('a node is placed by a drag of one pointer move and by the arrow keys, and 
       writes += 1;
   };
   page.on('request', countWrites);
+  await closeNotices(page);
   const box = await node('4').boundingBox();
   if (box === null) throw new Error('bus 4 is not on screen');
   const pressX = Math.round(box.x + box.width / 2);

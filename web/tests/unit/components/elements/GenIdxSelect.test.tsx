@@ -42,7 +42,7 @@ describe('<GenIdxSelect />', () => {
     MOCK_TOPOLOGY = topology([{ idx: 'GENROU_1', name: 'GENROU_1', kind: 'GENROU', params: {} }]);
     render(<GenIdxSelect value="" onChange={() => {}} />);
     expect(screen.getByTestId('gen-idx-select')).toBeDisabled();
-    expect(screen.getByText('Add a PV or Slack generator first.')).toBeInTheDocument();
+    expect(screen.getByText('Add a generator first.')).toBeInTheDocument();
   });
 
   it('lists the static generators with their bus and what already uses them', () => {
@@ -56,9 +56,9 @@ describe('<GenIdxSelect />', () => {
     const options = Array.from(screen.getByTestId('gen-idx-select').querySelectorAll('option'));
     expect(options.map((o) => [o.value, o.text])).toEqual([
       ['', 'Pick a generator…'],
-      ['2', 'PV-2 — G2 (bus 2, used by GENROU_2)'],
-      ['PV_B', 'PV-PV_B — PV_B (bus 7)'],
-      ['1', 'Slack-1 — G1 (bus 1)'],
+      ['2', 'PV-2: G2 (bus 2, used by GENROU_2)'],
+      ['PV_B', 'PV-PV_B: PV_B (bus 7)'],
+      ['1', 'Slack-1: G1 (bus 1)'],
     ]);
   });
 
@@ -66,7 +66,7 @@ describe('<GenIdxSelect />', () => {
     MOCK_TOPOLOGY = topology([{ idx: 9, name: 'G9', kind: 'PV' }]);
     render(<GenIdxSelect value="" onChange={() => {}} />);
     const options = Array.from(screen.getByTestId('gen-idx-select').querySelectorAll('option'));
-    expect(options[1]?.text).toBe('PV-9 — G9');
+    expect(options[1]?.text).toBe('PV-9: G9');
   });
 
   it('fires onChange with the idx of the generator that was picked', async () => {

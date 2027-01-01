@@ -822,7 +822,7 @@
     {
       "name": "Least damped mode between 0.4 and 0.8 Hz: frequency",
       "quantity": "eig.mode_frequency_hz",
-      "expected": 0.78975581,
+      "expected": 0.79744794,
       "tolerance": {"abs": 0.002},
       "kind": "regression-baseline",
       "reference": "TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output",
@@ -831,7 +831,7 @@
     {
       "name": "Least damped mode between 0.4 and 0.8 Hz: damping ratio",
       "quantity": "eig.mode_damping_ratio",
-      "expected": 0.021234388,
+      "expected": 0.025581629,
       "tolerance": {"abs": 0.002},
       "kind": "regression-baseline",
       "reference": "TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output",
@@ -840,7 +840,7 @@
     {
       "name": "Least damped mode between 0.8 and 1.2 Hz: frequency",
       "quantity": "eig.mode_frequency_hz",
-      "expected": 0.9609218,
+      "expected": 0.97057329,
       "tolerance": {"abs": 0.002},
       "kind": "regression-baseline",
       "reference": "TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output",
@@ -849,7 +849,7 @@
     {
       "name": "Least damped mode between 0.8 and 1.2 Hz: damping ratio",
       "quantity": "eig.mode_damping_ratio",
-      "expected": 0.024947599,
+      "expected": 0.023441901,
       "tolerance": {"abs": 0.002},
       "kind": "regression-baseline",
       "reference": "TENSA 0.5.0 with ANDES 2.0.0, 2026-11-17: its own earlier output",

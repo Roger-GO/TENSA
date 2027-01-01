@@ -12,12 +12,15 @@ values in ``metadata.var_columns`` order; the column names are sent only in
                            (optional "vars": variable groups, "dae_vars": ANDES
                            variable names such as "omega GENROU 1", each one more
                            column named as given, "controllers": droop and fast
-                           frequency response loops, as in the REST body)
-  server → client (text)  {"type":"stream_start","run_id":"...",    schema preamble +
-                            "metadata":{...}}                       run identifier
+                           frequency response loops, "engine": which engine runs
+                           and "leave_out_unsupported": without the dynamic models
+                           it does not have, "pflow": the settings of the power
+                           flow it starts from, as in the REST body)
+  server → client (text)  {"type":"stream_start","run_id":"...",    schema preamble,
+                            "engine":"...","metadata":{...}}        run identifier, engine
   server → client (binary) <Arrow IPC stream chunk with frame_seq=N>
                                        ...
-  server → client (text)  {"type":"done","converged":true,"final_t":1.0,...}
+  server → client (text)  {"type":"done","engine":"...","converged":true,"final_t":1.0,...}
                            (with "controllers", what each controller did, when
                            the run had any)
 
@@ -51,8 +54,7 @@ Unknown session id closes with 4404. Unknown run_id on resume closes with
 4404. Worker / wrapper errors close with code 4500 + a JSON
 ``{"type":"error",...}`` text frame just before close. The frame's ``reason`` is
 the whole message; the close frame repeats it cut to 120 bytes, since a close
-reason holds at most 123. A setup failure ends with what to do about it: reload
-the case, over ``POST /sessions/{id}/reload`` or from the web UI's Edit menu.
+reason holds at most 123.
 """
 
 from __future__ import annotations
@@ -63,9 +65,17 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, status
+from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from tensa.core.errors import SetupFailedError, TdsRequestError, short_repr
+from tensa.api.schemas.pflow import StartsFromAPowerFlow
+from tensa.core.errors import (
+    EngineUnavailableError,
+    EngineUnsupportedError,
+    NotStreamedError,
+    TdsRequestError,
+    short_repr,
+)
 from tensa.core.session import (
     SessionExpiredError,
     SessionManager,
@@ -74,6 +84,7 @@ from tensa.core.stream import DEFAULT_VARS, VAR_GROUPS
 from tensa.core.tds_controllers import parse_controllers
 from tensa.core.wrapper import validate_step_size
 from tensa.core.wrapper.tds import validate_integrator
+from tensa.engines.ops import ENGINE_NAMES, is_engine
 
 router = APIRouter()
 log = logging.getLogger("tensa.ws")
@@ -87,21 +98,6 @@ WS_CLOSE_INTERNAL_ERROR = 4500
 # frame, less the two bytes of the code). The full text goes in the ``error``
 # frame that precedes the close.
 WS_CLOSE_REASON_MAX_BYTES = 120
-
-
-def _recovery_for_ws(session_id: str) -> str:
-    """What a client of this socket can do about a failed setup."""
-    return (
-        "reload the case to recover "
-        f"(POST /api/sessions/{session_id}/reload, or Reload from file in the Edit menu)"
-    )
-
-
-def _setup_failure_detail(detail: str, session_id: str) -> str:
-    """A ``SetupFailedError`` message with the Python API's recovery hint
-    (``call reload_case() to recover``) swapped for one a WebSocket client or the
-    web UI can act on, as ``POST /tds`` does for REST callers."""
-    return f"{detail.removesuffix(SetupFailedError.RECOVERY_HINT)}; {_recovery_for_ws(session_id)}"
 
 
 def _manager(request: Request | WebSocket) -> SessionManager | None:
@@ -302,6 +298,31 @@ async def ws_tds_stream(websocket: WebSocket, session_id: str) -> None:
         )
         return
 
+    # Optional ``engine`` and ``leave_out_unsupported``, as in the REST body.
+    engine_raw = cfg.get("engine")
+    if engine_raw is not None and not (isinstance(engine_raw, str) and is_engine(engine_raw)):
+        await _close_with_error(
+            websocket,
+            WS_CLOSE_INTERNAL_ERROR,
+            f"unknown engine {short_repr(engine_raw)}; expected one of {', '.join(ENGINE_NAMES)}",
+        )
+        return
+    leave_out_raw = cfg.get("leave_out_unsupported", False)
+    if not isinstance(leave_out_raw, bool):
+        await _close_with_error(
+            websocket, WS_CLOSE_INTERNAL_ERROR, "'leave_out_unsupported' must be true or false"
+        )
+        return
+
+    # Optional ``pflow``: the settings of the power flow the run starts from.
+    try:
+        start = StartsFromAPowerFlow.model_validate({"pflow": cfg.get("pflow")}).start()
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        await _close_with_error(websocket, WS_CLOSE_INTERNAL_ERROR, f"'{where}': {first['msg']}")
+        return
+
     # Start the streaming run as a background task; the run survives WS
     # disconnect and can be resumed via {"type":"resume",...}.
     run_args: dict[str, Any] = {
@@ -312,6 +333,7 @@ async def ws_tds_stream(websocket: WebSocket, session_id: str) -> None:
         "max_rate_hz": max_rate_hz,
         "vars": vars_raw,
         "integrator": integrator_raw,
+        **start,
     }
     if names_raw is not None:
         run_args["names"] = names_raw
@@ -328,9 +350,14 @@ async def ws_tds_stream(websocket: WebSocket, session_id: str) -> None:
             session_id,
             "run_tds",
             run_args,
+            engine=engine_raw,
+            leave_out_unsupported=leave_out_raw,
         )
     except SessionExpiredError as exc:
         await _close_with_error(websocket, WS_CLOSE_SESSION_NOT_FOUND, str(exc))
+        return
+    except (EngineUnsupportedError, EngineUnavailableError, NotStreamedError) as exc:
+        await _close_with_error(websocket, WS_CLOSE_INTERNAL_ERROR, str(exc))
         return
 
     await _stream_run_to_websocket(
@@ -413,7 +440,11 @@ async def _stream_run_to_websocket(
                     await websocket.close(code=status.WS_1000_NORMAL_CLOSURE)
                 return
             if event_type == "metadata":
-                msg = {"type": "stream_start", "metadata": event.get("data", {})}
+                msg = {
+                    "type": "stream_start",
+                    "engine": event["engine"],
+                    "metadata": event.get("data", {}),
+                }
                 if include_run_id_in_metadata:
                     msg["run_id"] = run_id
                 await websocket.send_text(json.dumps(msg))
@@ -424,10 +455,13 @@ async def _stream_run_to_websocket(
                 done_msg = {
                     "type": "done",
                     "run_id": run_id,
+                    "engine": event["engine"],
                     "converged": bool(result.get("converged", False)),
                     "final_t": float(result.get("final_t", 0.0)),
                     "callpert_count": int(result.get("callpert_count", 0)),
                 }
+                if result.get("message"):
+                    done_msg["message"] = str(result["message"])
                 if result.get("controllers"):
                     # What each controller of the run did, without its samples.
                     done_msg["controllers"] = result["controllers"]
@@ -438,8 +472,6 @@ async def _stream_run_to_websocket(
             elif event_type == "error":
                 category = str(event.get("category", "unknown"))
                 detail = str(event.get("detail", ""))
-                if category == "SetupFailedError":
-                    detail = _setup_failure_detail(detail, session_id)
                 await _close_with_error(
                     websocket,
                     WS_CLOSE_WORKER_ERROR,

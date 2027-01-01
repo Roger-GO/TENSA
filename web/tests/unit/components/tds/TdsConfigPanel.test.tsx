@@ -7,12 +7,14 @@
  * value. Validation rules are duplicated against ``validateTdsConfig``
  * deliberately so a regression in either layer surfaces here.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TdsConfigPanel } from '@/components/tds/TdsConfigPanel';
-import { useSessionStore } from '@/store/session';
-import type { EngineCapabilities, EngineList } from '@/api/types';
+import type { EngineCapabilities } from '@/api/types';
+import { chooseEngines, engineEntry, forgetEngines } from '../../helpers/engines';
 import {
   DEFAULT_TDS_CONFIG,
   DEFAULT_TDS_CONFIG_OVERRIDES,
@@ -21,6 +23,11 @@ import {
   TDS_VAR_GROUPS,
   useUiStore,
 } from '@/store/ui';
+
+/** What `GET /engines` says of ANDES's routines; a test of the server holds it to this file. */
+const andesRoutineOptions = JSON.parse(
+  readFileSync(path.resolve(process.cwd(), 'tests/fixtures/andes-routine-options.json'), 'utf8'),
+) as EngineCapabilities['routine_options'];
 
 function resetUi() {
   useUiStore.setState({
@@ -31,46 +38,23 @@ function resetUi() {
     tdsConfigOverrides: { ...DEFAULT_TDS_CONFIG_OVERRIDES },
     tdsLoadModel: null,
   });
-  useSessionStore.setState({ engine: null, engines: null });
+  forgetEngines();
 }
 
-/** The capabilities block of a Sienna engine, as `GET /engines` carries it. */
-function siennaEngines(): EngineList {
-  const andes: EngineCapabilities = {
-    name: 'andes',
-    available: true,
-    unavailable_reason: null,
-    versions: {},
-    formats: { read: [], write: [] },
-    routines: ['pflow', 'tds', 'eig', 'cpf', 'se'],
-    ops: [],
-    editing: true,
-  };
-  const sienna = {
-    name: 'sienna',
-    available: true,
-    unavailable_reason: null,
-    versions: {},
-    formats: { read: ['psse-raw'], write: [] },
-    routines: ['matrices', 'pflow', 'eig', 'tds'],
-    ops: [],
-    editing: false,
+const ENGINES = [
+  engineEntry('andes', { routine_options: andesRoutineOptions }),
+  engineEntry('sienna', {
     routine_options: {
-      pflow: { methods: ['ac', 'dc', 'ptdf-dc'] },
       tds: {
         streaming: true,
         abort: true,
-        disturbances: ['branch_trip', 'bus_fault', 'gen_trip'],
         options: { load_model: ['impedance', 'power', 'as-case'] },
       },
     },
-  } as unknown as EngineCapabilities;
-  return { engines: [andes, sienna] };
-}
+  }),
+];
 
-function seedSienna() {
-  useSessionStore.setState({ engine: 'sienna', engines: siennaEngines() });
-}
+const seedSienna = () => chooseEngines('tds', ['sienna'], ...ENGINES);
 
 describe('<TdsConfigPanel />', () => {
   beforeEach(() => {
@@ -95,6 +79,21 @@ describe('<TdsConfigPanel />', () => {
     expect(within(vars).getByTestId('tds-config-var-gen_power')).not.toBeChecked();
     expect(within(vars).getByTestId('tds-config-var-line_flow')).not.toBeChecked();
     expect(within(vars).getByTestId('tds-config-var-load_pq')).not.toBeChecked();
+  });
+
+  it('offers a run in ANDES everything ANDES lists', () => {
+    chooseEngines('tds', ['andes'], ...ENGINES);
+    render(<TdsConfigPanel />);
+    for (const id of [
+      'tds-config-integrator',
+      'tds-config-vars',
+      'tds-config-advanced',
+      'tds-config-dae-vars',
+      'tds-config-controllers',
+      'tds-config-load-model',
+    ]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
   });
 
   it('renders a checkbox for every TDS_VAR_GROUPS entry', () => {
@@ -602,9 +601,9 @@ describe('<TdsConfigPanel />', () => {
     expect(screen.getByTestId('tds-config-overrides-empty')).toBeInTheDocument();
   });
 
-  // ---- Sienna session: the engine refuses the ANDES-only options ----
+  // ---- The form has what the engine chosen takes ----
 
-  it('an ANDES session shows the integrator, the var groups and the overrides, and no load model', () => {
+  it('an engine that takes them shows the integrator, the var groups and the overrides, and no load model', () => {
     render(<TdsConfigPanel />);
     expect(screen.getByTestId('tds-config-integrator')).toBeInTheDocument();
     expect(screen.getByTestId('tds-config-vars')).toBeInTheDocument();
@@ -612,7 +611,7 @@ describe('<TdsConfigPanel />', () => {
     expect(screen.queryByTestId('tds-config-load-model')).toBeNull();
   });
 
-  it('a Sienna session hides the ANDES-only options and offers the load model', () => {
+  it('an engine without them hides them and offers the load model it takes', () => {
     seedSienna();
     render(<TdsConfigPanel />);
     expect(screen.queryByTestId('tds-config-integrator')).toBeNull();
@@ -624,25 +623,26 @@ describe('<TdsConfigPanel />', () => {
     expect(screen.getByTestId('field-tds-config-tf')).toBeInTheDocument();
     expect(screen.getByTestId('field-tds-config-h')).toBeInTheDocument();
     const group = screen.getByTestId('tds-config-load-model');
-    expect(within(group).getByTestId('tds-config-load-model-default')).toBeInTheDocument();
-    expect(within(group).getByTestId('tds-config-load-model-impedance')).toBeInTheDocument();
-    expect(within(group).getByTestId('tds-config-load-model-power')).toBeInTheDocument();
-    expect(within(group).getByTestId('tds-config-load-model-as-case')).toBeInTheDocument();
+    // Nothing sent and `as-case` mean the same, so they are one choice.
+    expect(within(group).getAllByRole('radio')).toHaveLength(3);
+    expect(within(group).getByLabelText(/^As the case says/)).toBeChecked();
+    expect(within(group).getByLabelText(/^Constant impedance/)).toBeInTheDocument();
+    expect(within(group).getByLabelText(/^Constant power/)).toBeInTheDocument();
   });
 
-  it('the load model defaults to the server default and follows the radios', async () => {
+  it('the loads are as the case says until another choice is made', async () => {
     const user = userEvent.setup();
     seedSienna();
     render(<TdsConfigPanel />);
-    expect(screen.getByTestId('tds-config-load-model-default')).toBeChecked();
+    expect(screen.getByTestId('tds-config-load-model-as-case')).toBeChecked();
     await user.click(screen.getByTestId('tds-config-load-model-power'));
     expect(useUiStore.getState().tdsLoadModel).toBe('power');
     expect(screen.getByTestId('tds-config-load-model-power')).toBeChecked();
-    await user.click(screen.getByTestId('tds-config-load-model-default'));
+    await user.click(screen.getByTestId('tds-config-load-model-as-case'));
     expect(useUiStore.getState().tdsLoadModel).toBeNull();
   });
 
-  it('Reset returns the load model to the server default', async () => {
+  it('Reset returns the loads to what the case says', async () => {
     const user = userEvent.setup();
     seedSienna();
     render(<TdsConfigPanel />);
@@ -650,6 +650,6 @@ describe('<TdsConfigPanel />', () => {
     expect(useUiStore.getState().tdsLoadModel).toBe('power');
     await user.click(screen.getByTestId('tds-config-reset'));
     expect(useUiStore.getState().tdsLoadModel).toBeNull();
-    expect(screen.getByTestId('tds-config-load-model-default')).toBeChecked();
+    expect(screen.getByTestId('tds-config-load-model-as-case')).toBeChecked();
   });
 });

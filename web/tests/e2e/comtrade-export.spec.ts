@@ -20,6 +20,7 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { test, expect, reloadWithCase, type Page } from './fixtures';
+import { openAnalysis, showResults, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 const TF_SECONDS = 4;
@@ -211,11 +212,9 @@ test('a time-domain run is saved as a COMTRADE record that holds the run', async
 
   await page.goto('/');
   await openCase(page, CASE_FILE);
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-tds').click();
+  await openAnalysis(page, 'tds');
   await page.locator('#tds-config-tf').fill(String(TF_SECONDS));
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(/done/i, {
     timeout: 120_000,
   });
@@ -236,18 +235,19 @@ test('a time-domain run is saved as a COMTRADE record that holds the run', async
   // The two files are named for the case and the run, and the record says so too.
   expect(run.name).toMatch(/^kundur_full_[0-9a-f]{8}$/);
   expect(whole.fileName.startsWith(run.name)).toBe(true);
-  expect(run.header).toBe('kundur_full,TENSA TDS #1,1999');
+  expect(run.header).toBe('kundur_full,TENSA TDS #1 (ANDES),1999');
   for (const line of run.dateLines) {
     expect(line).toMatch(/^\d{2}\/\d{2}\/\d{4},\d{2}:\d{2}:\d{2}\.\d{6}$/);
   }
 
-  // Kundur: ten buses and four machines, each with two streamed columns.
+  // Kundur: ten buses and four machines, each with its two
+  // quantities and the angle relative to the common one.
   const units = new Map(run.channels.map((c) => [c.name, c.unit]));
-  expect(run.channels).toHaveLength(28);
-  expect(units.get('Bus_1_v')).toBe('pu');
-  expect(units.get('Bus_1_a')).toBe('rad');
+  expect(run.channels).toHaveLength(42);
+  expect(units.get('voltage|bus:1')).toBe('pu');
+  expect(units.get('angle|bus:1')).toBe('rad');
   expect([...units.values()].every((unit) => unit === 'pu' || unit === 'rad')).toBe(true);
-  expect([...units.keys()].filter((name) => /^Gen_.+_omega$/.test(name))).toHaveLength(4);
+  expect([...units.keys()].filter((name) => /^rotor_speed\|/.test(name))).toHaveLength(4);
 
   // The time stamps run from the first sample to the end of the run, in order.
   // The last one is the time the run was asked to reach: its last step is sent
@@ -258,14 +258,14 @@ test('a time-domain run is saved as a COMTRADE record that holds the run', async
 
   // The values are the run's: voltages near 1 pu that move when the line trips
   // at 2 s, and speeds that leave 1 pu after it.
-  const voltages = run.channels.filter((c) => /^Bus_.+_v$/.test(c.name));
+  const voltages = run.channels.filter((c) => /^voltage\|/.test(c.name));
   expect(voltages).toHaveLength(10);
   for (const voltage of voltages) {
     expect(Math.min(...voltage.values)).toBeGreaterThan(0.8);
     expect(Math.max(...voltage.values)).toBeLessThan(1.2);
   }
   const before = run.t.findLastIndex((t) => t < 1.9);
-  const speed = run.channels.find((c) => /^Gen_.+_omega$/.test(c.name))!;
+  const speed = run.channels.find((c) => /^rotor_speed\|/.test(c.name))!;
   expect(Math.abs(speed.values[before]! - 1)).toBeLessThan(1e-6);
   expect(Math.max(...speed.values.map((value) => Math.abs(value - 1)))).toBeGreaterThan(1e-5);
   expect(
@@ -296,14 +296,13 @@ test('a time-domain run is saved as a COMTRADE record that holds the run', async
   await openHistory(page);
   await page.getByTestId(`history-run-row-pin-${runId}`).click();
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Analysis' }).click();
-  await page.getByTestId('analysis-sub-tab-plot').click();
+  await showResults(page, 'plot');
   await expect(page.getByTestId('time-series-plot')).toHaveAttribute('data-run-id', runId!);
 
   const kept = await exportComtrade(page, 'Export plot', testInfo.outputPath('kept.zip'));
   // The session that computed the run is gone: the record is written from
   // what the browser kept, and still says which case it is of.
-  expect(kept.record.header).toBe('kundur_full,TENSA TDS #1,1999');
+  expect(kept.record.header).toBe('kundur_full,TENSA TDS #1 (ANDES),1999');
   expect(kept.record.name).toBe(run.name);
   expect(kept.fileName).toMatch(/^kundur_full_[0-9a-f]{8}_time-series-comtrade_.*\.zip$/);
   expect(kept.record.dateLines).toEqual(run.dateLines);

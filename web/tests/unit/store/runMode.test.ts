@@ -15,8 +15,8 @@ describe('a run that was asked for', () => {
     requestRun('eig');
     // The top bar starts PF and TDS: the request is not its to take.
     expect(takeRunRequest(['pflow', 'tds'])).toBeNull();
-    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'eig' });
-    expect(takeRunRequest(['eig'])).toBe('eig');
+    expect(useRunModeStore.getState().runRequest).toEqual({ routine: 'eig', again: false });
+    expect(takeRunRequest(['eig'])).toEqual({ routine: 'eig', again: false });
     expect(useRunModeStore.getState().runRequest).toBeNull();
     // Answered: a second taker finds nothing.
     expect(takeRunRequest(['eig'])).toBeNull();

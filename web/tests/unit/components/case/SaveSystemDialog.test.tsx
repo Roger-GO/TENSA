@@ -29,7 +29,7 @@ import { useSessionStore } from '@/store/session';
 import { useCaseStore } from '@/store/case';
 import { BLANK_CASE_KEY, useDraftsStore } from '@/store/drafts';
 import { parseSessionId, parseWorkspacePath } from '@/api/types';
-import type { EngineCapabilities, EngineList, ProblemDetails, TopologySummary } from '@/api/types';
+import type { ProblemDetails, TopologySummary } from '@/api/types';
 import { stillEditing, suggestedCopyName } from '@/lib/savedCopy';
 import { toast } from '@/lib/toast';
 import { startBeatClock } from '../../helpers/beatClock';
@@ -60,23 +60,6 @@ function makeProblemDetails(status: number, detail: string): ProblemDetails {
     detail,
     instance: null,
   };
-}
-
-function makeEngineWriting(name: string, write: string[]): EngineCapabilities {
-  return {
-    name,
-    available: true,
-    unavailable_reason: null,
-    versions: {},
-    formats: { read: [], write },
-    routines: [],
-    ops: [],
-    editing: false,
-  };
-}
-
-function enginesWriting(write: string[]): EngineList {
-  return { engines: [makeEngineWriting('andes', write)] };
 }
 
 vi.mock('@/api/client', async () => {
@@ -122,14 +105,12 @@ beforeEach(() => {
     dragOverrides: {},
     diagramLayout: null,
     pendingDependents: [],
-    cloneInitialized: false,
     savedCopy: null,
   });
 });
 
 afterEach(() => {
   useSessionStore.getState().setEngines(null);
-  useSessionStore.getState().setEngine(null);
 });
 
 /**
@@ -208,7 +189,7 @@ describe('<SaveSystemDialog /> — the name, Enter, and which file is edited aft
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]).toEqual([
       '/sessions/test-session-id/save',
-      { filename: 'wscc9-ux-walk.xlsx', format: 'xlsx', overwrite: false },
+      { filename: 'wscc9-ux-walk.xlsx', format: 'tensa', overwrite: false },
     ]);
     await screen.findByText(/Wrote 1024 bytes/);
     // And says so beside the name, since nothing else on a form does.
@@ -294,6 +275,7 @@ describe('<SaveSystemDialog /> — the name, Enter, and which file is edited aft
   });
 
   it('says the case file is not changed and that its layout saves by itself', async () => {
+    useCaseStore.setState({ selection: WSCC9 });
     const user = userEvent.setup();
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
@@ -326,12 +308,32 @@ describe('<SaveSystemDialog />', () => {
     expect(screen.getByText(/my-system\.raw/)).toBeInTheDocument();
   });
 
+  it('shows what the file does not hold, and stays open to be read', async () => {
+    const user = userEvent.setup();
+    const note = 'ESD1 1 was left out: PSS/E has no such model.';
+    nextPost = () =>
+      Promise.resolve({ filename: 'my-system.raw', bytes_written: 512, dyr_notes: [note] });
+    render(withQueryClient(<Owner />));
+    await user.click(screen.getByTestId('save-system-button'));
+    await user.click(screen.getByRole('radio', { name: /raw/i }));
+    await user.click(screen.getByTestId('save-confirm'));
+    expect(await screen.findByTestId('save-notes')).toHaveTextContent(note);
+    // Past the time a save without notes closes the dialog in.
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    expect(screen.getByTestId('save-notes')).toBeInTheDocument();
+    // The dialog's own cross is called Close as well.
+    await user.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => expect(screen.queryByTestId('save-notes')).toBeNull());
+  });
+
   it('says that a raw file comes with a .dyr when the case has dynamics', async () => {
     const user = userEvent.setup();
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     expect(
-      screen.getByRole('radio', { name: /raw.*with \.dyr when the case has dynamics/i }),
+      screen.getByRole('radio', {
+        name: /raw.*a \.dyr beside it when the case has dynamic models/i,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -347,7 +349,7 @@ describe('<SaveSystemDialog />', () => {
     expect(path).toContain('/sessions/test-session-id/save');
     expect(body).toEqual({
       filename: 'my-system.xlsx',
-      format: 'xlsx',
+      format: 'tensa',
       overwrite: false,
     });
   });
@@ -427,6 +429,42 @@ describe('<SaveSystemDialog />', () => {
     // The system that is open keeps its own.
     expect(useDraftsStore.getState().byCase[BLANK_CASE_KEY]).toHaveLength(1);
     useDraftsStore.setState({ byCase: {} });
+  });
+
+  it('goes on with the file the first save of a system built here wrote', async () => {
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => 'id' as never);
+    const user = userEvent.setup();
+    useCaseStore.setState({ selection: { primaryPath: null, addfiles: [], blank: true } });
+    useDraftsStore.setState({
+      byCase: {
+        [BLANK_CASE_KEY]: [
+          { id: 'draft-1', kind: 'PQ', position: { x: 10, y: 20 }, values: { bus: '1' } },
+        ],
+      },
+    });
+    nextPost = () =>
+      Promise.resolve({ filename: 'my-system.xlsx', bytes_written: 1024, opened: true });
+    render(withQueryClient(<Owner />));
+    await user.click(screen.getByTestId('save-system-button'));
+    expect(screen.getByText(/That file is then the case you have open/)).toBeInTheDocument();
+    await user.click(screen.getByTestId('save-confirm'));
+    await waitFor(() =>
+      expect(useCaseStore.getState().selection).toEqual({
+        primaryPath: 'my-system.xlsx',
+        addfiles: [],
+      }),
+    );
+    // The dialog spoke of a system with no file, so it does not stay.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // No copy beside it, and nothing says that something else is being edited.
+    expect(useCaseStore.getState().savedCopy).toBeNull();
+    expect(success).toHaveBeenCalledWith('Saved as my-system.xlsx', {
+      description: 'It is the case you have open now, and Save writes to it.',
+    });
+    // What was drafted on the diagram is on it still.
+    expect(useDraftsStore.getState().byCase['my-system.xlsx']).toHaveLength(1);
+    useDraftsStore.setState({ byCase: {} });
+    success.mockRestore();
   });
 
   it('skips the sidecar write entirely when no diagram has been drawn', async () => {
@@ -533,11 +571,9 @@ describe('<SaveSystemDialog /> saving as .raw', () => {
   });
 });
 
-describe('<SaveSystemDialog /> the formats the engine writes', () => {
-  it('offers m when the engine writes matpower: preview, note, and the save it sends', async () => {
+describe('<SaveSystemDialog /> the formats, which TENSA writes itself', () => {
+  it('offers m: preview, note, and the save it sends', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'psse-raw', 'matpower', 'json']));
-    useSessionStore.getState().setEngine('andes');
     nextPost = () => Promise.resolve({ filename: 'my-system.m', bytes_written: 256 });
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
@@ -560,37 +596,13 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
     ]);
   });
 
-  it('offers no m when the engine does not write matpower, the three others as before', async () => {
+  it('lists TENSA first, then xlsx, raw, m, json', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'psse-raw', 'json']));
-    useSessionStore.getState().setEngine('andes');
-    render(withQueryClient(<Owner />));
-    await user.click(screen.getByTestId('save-system-button'));
-    expect(screen.queryByTestId('save-format-m')).toBeNull();
-    expect(screen.getByTestId('save-format-xlsx')).toBeInTheDocument();
-    expect(screen.getByTestId('save-format-raw')).toBeInTheDocument();
-    expect(screen.getByTestId('save-format-json')).toBeInTheDocument();
-  });
-
-  it('offers no m while the engines list has not arrived, the three others as before', async () => {
-    const user = userEvent.setup();
-    useSessionStore.getState().setEngines(null);
-    render(withQueryClient(<Owner />));
-    await user.click(screen.getByTestId('save-system-button'));
-    expect(screen.queryByTestId('save-format-m')).toBeNull();
-    expect(screen.getByTestId('save-format-xlsx')).toBeInTheDocument();
-    expect(screen.getByTestId('save-format-raw')).toBeInTheDocument();
-    expect(screen.getByTestId('save-format-json')).toBeInTheDocument();
-  });
-
-  it('lists the radios in the order xlsx, raw, m, json', async () => {
-    const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['json', 'matpower', 'psse-raw', 'xlsx']));
-    useSessionStore.getState().setEngine('andes');
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     const radios = screen.getAllByRole('radio', { name: /xlsx|raw|m|json/i });
     expect(radios.map((radio) => radio.getAttribute('data-testid'))).toEqual([
+      'save-format-tensa',
       'save-format-xlsx',
       'save-format-raw',
       'save-format-m',
@@ -600,8 +612,6 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
 
   it('refuses a name that is only the extension with m selected, and sends nothing', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'matpower']));
-    useSessionStore.getState().setEngine('andes');
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     await user.click(screen.getByTestId('save-format-m'));
@@ -613,8 +623,6 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
 
   it('refuses a name typed as ".m" and sends nothing', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'matpower']));
-    useSessionStore.getState().setEngine('andes');
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     await user.click(screen.getByTestId('save-format-m'));
@@ -627,8 +635,6 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
 
   it('accepts a one-letter name with m selected, which the old length check refused', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'matpower']));
-    useSessionStore.getState().setEngine('andes');
     nextPost = () => Promise.resolve({ filename: 'a.m', bytes_written: 64 });
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
@@ -643,60 +649,8 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
     ]);
   });
 
-  it('says the engine cannot write a case file and disables Save when it writes nothing', async () => {
-    const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting([]));
-    useSessionStore.getState().setEngine('andes');
-    render(withQueryClient(<Owner />));
-    await user.click(screen.getByTestId('save-system-button'));
-    expect(screen.getByTestId('save-format-none')).toHaveTextContent(
-      'This engine cannot write a case file.',
-    );
-    expect(screen.queryByRole('radio')).toBeNull();
-    expect(screen.getByTestId('save-confirm')).toBeDisabled();
-  });
-
-  it('moves the selection to a format that is offered when the list changes under the dialog', async () => {
-    const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'psse-raw', 'matpower', 'json']));
-    useSessionStore.getState().setEngine('andes');
-    nextPost = () => Promise.resolve({ filename: 'my-system.xlsx', bytes_written: 1024 });
-    render(withQueryClient(<Owner />));
-    await user.click(screen.getByTestId('save-system-button'));
-    await user.click(screen.getByTestId('save-format-m'));
-    expect(screen.getByTestId('save-format-m')).toBeChecked();
-
-    act(() => {
-      useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'psse-raw', 'json']));
-    });
-    expect(screen.queryByTestId('save-format-m')).toBeNull();
-    expect(screen.getByTestId('save-format-xlsx')).toBeChecked();
-
-    await user.click(screen.getByTestId('save-confirm'));
-    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
-    expect(postSpy.mock.calls[0]).toEqual([
-      '/sessions/test-session-id/save',
-      { filename: 'my-system.xlsx', format: 'xlsx', overwrite: false },
-    ]);
-  });
-
-  it('offers m in a dialog opened before the engines list arrived, once it arrives', async () => {
-    const user = userEvent.setup();
-    render(withQueryClient(<Owner />));
-    await user.click(screen.getByTestId('save-system-button'));
-    expect(screen.queryByTestId('save-format-m')).toBeNull();
-    act(() => {
-      useSessionStore
-        .getState()
-        .setEngines(enginesWriting(['xlsx', 'psse-raw', 'matpower', 'json']));
-    });
-    expect(screen.getByTestId('save-format-m')).toBeInTheDocument();
-    expect(screen.getByTestId('save-format-xlsx')).toBeChecked();
-  });
-
   it('shows the note for m only, and the m radio is described by it', async () => {
     const user = userEvent.setup();
-    useSessionStore.getState().setEngines(enginesWriting(['xlsx', 'psse-raw', 'matpower', 'json']));
     render(withQueryClient(<Owner />));
     await user.click(screen.getByTestId('save-system-button'));
     for (const other of ['xlsx', 'raw', 'json']) {
@@ -716,9 +670,6 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
     ['json', '.json'],
   ])('a name with %s selected', (format, ext) => {
     const pick = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-      useSessionStore
-        .getState()
-        .setEngines(enginesWriting(['xlsx', 'psse-raw', 'matpower', 'json']));
       render(withQueryClient(<Owner />));
       await user.click(screen.getByTestId('save-system-button'));
       await user.click(screen.getByTestId(`save-format-${format}`));
@@ -759,9 +710,6 @@ describe('<SaveSystemDialog /> the formats the engine writes', () => {
     'saves a name typed as %s with %s selected under one extension, as %s',
     async (typed, format, sent) => {
       const user = userEvent.setup();
-      useSessionStore
-        .getState()
-        .setEngines(enginesWriting(['xlsx', 'psse-raw', 'matpower', 'json']));
       render(withQueryClient(<Owner />));
       await user.click(screen.getByTestId('save-system-button'));
       await user.click(screen.getByTestId(`save-format-${format}`));
@@ -934,22 +882,9 @@ describe('<SaveSystemDialog /> why Save asked for a name', () => {
     );
   });
 
-  it('says the parameter edits live in a copy when a clone exists', async () => {
-    useCaseStore.setState({
-      selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
-      cloneInitialized: true,
-    });
-    render(withQueryClient(<Owner />));
-    await userEvent.click(screen.getByTestId('save-system-button'));
-    expect(screen.getByTestId('save-system-why-new-file')).toHaveTextContent(
-      /Save parameter edits as case/,
-    );
-  });
-
   it('says nothing for a case Save can write back, which the user chose to save as anew', async () => {
     useCaseStore.setState({
       selection: { primaryPath: parseWorkspacePath('kundur_full.xlsx'), addfiles: [] },
-      cloneInitialized: false,
     });
     render(withQueryClient(<Owner />));
     await userEvent.click(screen.getByTestId('save-system-button'));
@@ -959,7 +894,6 @@ describe('<SaveSystemDialog /> why Save asked for a name', () => {
   it('says nothing for a system built here, which has no file for Save to write', async () => {
     useCaseStore.setState({
       selection: { primaryPath: null, addfiles: [], blank: true },
-      cloneInitialized: false,
     });
     render(withQueryClient(<Owner />));
     await userEvent.click(screen.getByTestId('save-system-button'));

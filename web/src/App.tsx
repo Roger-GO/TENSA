@@ -17,7 +17,8 @@ import { RunMenu } from '@/components/shell/RunMenu';
 import { ExportMenu } from '@/components/shell/ExportMenu';
 import { SldLayoutSkeleton } from '@/components/sld/SldLayoutSkeleton';
 import { BottomDrawer } from '@/components/shell/BottomDrawer';
-import { ResultsView } from '@/components/shell/ResultsView';
+import { ResultsDrawer } from '@/components/shell/ResultsDrawer';
+import { RightSidebar } from '@/components/shell/RightSidebar';
 import { EmptyState, FolderIcon } from '@/components/ui/EmptyState';
 import { KeptResultsNote } from '@/components/history/KeptResultsNote';
 import { makeQueryClient, wireGlobalErrorRecovery } from '@/api/queries';
@@ -25,7 +26,6 @@ import { useSessionRecovery } from '@/api/useSessionRecovery';
 import { useEnginesSync } from '@/api/useEnginesSync';
 import { useSessionHeartbeat } from '@/api/useSessionHeartbeat';
 import { useReopenAfterReload } from '@/api/useReopenAfterReload';
-import { ResetRunHost } from '@/components/shell/ResetRunHost';
 import { useSessionRelease } from '@/api/useSessionRelease';
 import { useSessionMessagesSync } from '@/api/useSessionMessages';
 import { useUnsavedWorkGuard } from '@/lib/useUnsavedWorkGuard';
@@ -41,6 +41,7 @@ import { WorkspaceDropTarget } from '@/components/shell/WorkspaceDropTarget';
 import '@/store';
 import { useCaseStore } from '@/store/case';
 import { useReloadedCaseStore } from '@/store/reloadedCase';
+import { useRerunStore } from '@/store/rerun';
 import { startResultsPersistence } from '@/store/resultsPersistence';
 import { useSnapshotStore } from '@/store/snapshot';
 import { useExampleCasesStore } from '@/store/exampleCases';
@@ -58,15 +59,14 @@ import { lazyNamed } from '@/lib/lazyNamed';
 // Add element panel when an element is first added, and the snapshot and Example
 // cases dialogs when one is first opened.
 const SldCanvas = lazyNamed(() => import('@/components/sld/SldCanvas'), 'SldCanvas');
-const RightInspector = lazyNamed(
-  () => import('@/components/inspector/RightInspector'),
-  'RightInspector',
-);
+// The results over the whole window, for whoever opens them that way.
+const ResultsView = lazyNamed(() => import('@/components/shell/ResultsView'), 'ResultsView');
 const AddElementPanel = lazyNamed(
   () => import('@/components/elements/AddElementPanel'),
   'AddElementPanel',
   'overlay',
 );
+const RerunHost = lazyNamed(() => import('@/components/shell/RerunHost'), 'RerunHost', 'overlay');
 const SaveSnapshotDialog = lazyNamed(
   () => import('@/components/snapshot/SaveSnapshotDialog'),
   'SaveSnapshotDialog',
@@ -191,9 +191,6 @@ function AppInner({ children }: { children: React.ReactNode }) {
       {/* a11y: announce background job outcomes (done/failed/cancelled) to
           assistive tech regardless of whether the Activity panel is open. */}
       <JobAnnouncer />
-      {/* Reset run for the places that say a run has fixed the system and have
-          no component of their own to make the request from. */}
-      <ResetRunHost />
       {/* Case files dropped anywhere on the window are added to the workspace. */}
       <WorkspaceDropTarget />
     </>
@@ -277,7 +274,7 @@ function CanvasSlot() {
           title="No case loaded"
           description={
             dropError ??
-            'Pick a case file in the Project tab of the left sidebar, drop one anywhere in this window, or click or drag a component from its Components tab to start a blank system.'
+            'Pick a case file in the Project tab of the left sidebar or drop one anywhere in this window. To build a system, press New system in the Project tab, or click or drag a component from the Components tab.'
           }
           action={{ label: 'Browse example cases', onClick: openExampleCases }}
           emptyStateKey="app-shell-no-case"
@@ -319,6 +316,17 @@ function SnapshotDialogs() {
         <LoadSnapshotDialog />
       </LazyMount>
     </>
+  );
+}
+
+/** What works off "Run all again", fetched the first time it is pressed. */
+function RunAllAgainHost() {
+  const running = useRerunStore((s) => s.items.length > 0);
+  const stop = useRerunStore((s) => s.stop);
+  return (
+    <LazyMount when={running} onLoadFailed={stop}>
+      <RerunHost />
+    </LazyMount>
   );
 }
 
@@ -417,7 +425,7 @@ export function App() {
           }
           topBarCenter={
             <div className="flex items-center gap-3">
-              <RunButton />
+              <RunButton slotted />
               <RunStatusBadge />
             </div>
           }
@@ -431,13 +439,14 @@ export function App() {
           }
           leftSidebar={<LeftSidebar />}
           canvas={<CanvasSlot />}
-          rightInspector={
+          rightInspector={<RightSidebar />}
+          bottomDrawer={<BottomDrawer />}
+          resultsDrawer={<ResultsDrawer />}
+          resultsView={
             <Suspense fallback={<LoadingPanel />}>
-              <RightInspector />
+              <ResultsView />
             </Suspense>
           }
-          bottomDrawer={<BottomDrawer />}
-          resultsView={<ResultsView />}
           dockOverlay={
             <>
               <AddElementDock />
@@ -461,6 +470,7 @@ export function App() {
                   unreachable). Mount them at the app root so the actions work. */}
               <SnapshotDialogs />
               <ExampleCasesHost />
+              <RunAllAgainHost />
               <YbusDialogHost />
               <NetworkMatrixHost />
               <ModelDocHost />

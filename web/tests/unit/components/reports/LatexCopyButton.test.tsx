@@ -298,7 +298,7 @@ describe('<LatexCopyButton />', () => {
     await user.click(screen.getByTestId('latex-copy-button'));
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.stringMatching(/clipboard api unavailable/i),
+        expect.stringMatching(/gives no access to the clipboard/i),
       ),
     );
   });

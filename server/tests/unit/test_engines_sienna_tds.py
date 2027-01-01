@@ -1,22 +1,21 @@
 """Unit tests for the Sienna batch time-domain run and ``tds_init``.
 
 No Julia: the bridge is faked and answers recorded JSON shaped as P5-A's
-contracts. The state is loaded by hand (session, topology, power flow, key
-book), the way ``load_case`` would leave it.
+contracts, for a case opened from its document.
 """
 
 from __future__ import annotations
 
 import math
 import threading
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tensa.core.disturbance import FaultSpec, ToggleSpec
 from tensa.core.errors import NoCaseLoadedError, TdsRequestError
-from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.sienna.state import SiennaState
+from tests._sienna import StandInBridge, document_of, open_session
 
 # The recorded tds_run_json answer: one bus, one machine, three rows.
 RUN_OK: dict[str, Any] = {
@@ -58,21 +57,20 @@ INIT_OK: dict[str, Any] = {
 }
 
 
-class FakeBridge:
+@pytest.fixture(autouse=True)
+def _in_a_folder_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The workspace of the sessions here is the current folder."""
+    monkeypatch.chdir(tmp_path)
+
+
+class FakeBridge(StandInBridge):
     """Records the dynamics calls and answers the recorded JSON."""
 
     def __init__(self, run_answer: dict[str, Any] | None = None) -> None:
+        super().__init__()
         self.run_answer = RUN_OK if run_answer is None else run_answer
         self.init_answer: dict[str, Any] = INIT_OK
-        self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
-        self._started = False
-
-    @property
-    def started(self) -> bool:
-        return self._started
-
-    def start(self) -> None:
-        self._started = True
+        self.asked: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 
     def tds_run(
         self,
@@ -80,10 +78,10 @@ class FakeBridge:
         tf: float,
         step: float | None = None,
         disturbances: Any = None,
-        load_model: str = "impedance",
+        load_model: str = "as-case",
         on_step: Any = None,
     ) -> dict[str, Any]:
-        self.calls.append(
+        self.asked.append(
             ("tds_run", (session,), {
                 "tf": tf,
                 "step": step,
@@ -94,41 +92,31 @@ class FakeBridge:
         )
         return self.run_answer
 
-    def tds_init(self, session: Any, load_model: str = "impedance") -> dict[str, Any]:
-        self.calls.append(("tds_init", (session,), {"load_model": load_model}))
+    def tds_init(self, session: Any, load_model: str = "as-case") -> dict[str, Any]:
+        self.asked.append(("tds_init", (session,), {"load_model": load_model}))
         return self.init_answer
 
 
-def _book() -> KeyBook:
-    book = KeyBook()
-    book.assign(KeyEntry("bus:7", "bus", "Bus", 7, "engine"))
-    book.assign(KeyEntry("bus:2", "bus", "Bus", 2, "engine"))
-    book.assign(KeyEntry("branch:7-8-1", "line", "Line", "line-7-8-1", "file"))
-    book.assign(KeyEntry("gen:2-1", "generator", "PV", "generator-2-1", "file"))
-    book.assign(
-        KeyEntry("gen:2-1/machine", "dynamic", "GENROU", "generator-2-1/GENROU", "engine")
-    )
-    return book
-
-
 def loaded_state(
-    bridge: FakeBridge | None = None,
-    *,
-    pflow: dict[str, Any] | None = None,
+    bridge: FakeBridge | None = None, *, pflow: dict[str, Any] | None = None, solve: bool = True
 ) -> SiennaState:
-    """A state as ``load_case`` plus a converged power flow would leave it."""
-    state = SiennaState(None, None, None, bridge=bridge or FakeBridge())
-    state._session = object()  # noqa: SLF001
-    # The bus types as the Julia module writes them (PowerSystems' own names;
-    # ``kundur.topology.json`` among the samples has the same).
-    state._topology_json = {  # noqa: SLF001
-        "buses": [
-            {"number": 2, "type": "PV"},
-            {"number": 7, "type": "REF"},
-        ]
-    }
-    state._pflow_json = {"converged": True} if pflow is None else pflow  # noqa: SLF001
-    state._key_book = _book()  # noqa: SLF001
+    """A session on a chain of eight buses with two circuits at its end, after a power flow.
+
+    Bus 7 is the reference and bus 2 has a machine. ``pflow`` is what the power flow answers.
+    """
+    case = document_of(
+        "pq pv pq pq pq pq ref pq",
+        [*((bus, bus + 1) for bus in range(1, 8)), (7, 8)],
+        [(2, {"p_mw": 700.0}), (7, {})],
+        devices=[{"key": "gen:2-1/machine", "kind": "GENROU", "params": {}}],
+    )
+    bridge = bridge or FakeBridge()
+    if pflow is not None:
+        answer = {**StandInBridge.pflow(bridge, open_session(Path(), case, bridge)._system()), **pflow}  # noqa: SLF001
+        bridge.pflow = lambda *_args, **_kwargs: answer  # type: ignore[method-assign]
+    state = open_session(Path(), case, bridge)
+    if solve:
+        state.run_pflow()
     return state
 
 
@@ -139,7 +127,7 @@ def _bridge_of(state: SiennaState) -> FakeBridge:
 
 
 def _run_kwargs(bridge: FakeBridge) -> dict[str, Any]:
-    run_calls = [c for c in bridge.calls if c[0] == "tds_run"]
+    run_calls = [c for c in bridge.asked if c[0] == "tds_run"]
     assert run_calls
     return run_calls[-1][2]
 
@@ -157,7 +145,7 @@ def test_happy_path_payload_and_bridge_arguments() -> None:
     assert kwargs["tf"] == 5.0
     assert kwargs["step"] is None
     assert kwargs["disturbances"] is None
-    assert kwargs["load_model"] == "impedance"
+    assert kwargs["load_model"] == "as-case"
     assert kwargs["on_step"] is None
 
 
@@ -262,12 +250,10 @@ def test_failed_run_reports_not_converged_without_raising() -> None:
 
 
 def test_no_power_flow_is_refused_before_the_bridge_is_called() -> None:
-    for pflow in (None, {"converged": False}):
-        state = loaded_state(pflow=pflow)
-        state._pflow_json = pflow  # noqa: SLF001
+    for state in (loaded_state(solve=False), loaded_state(pflow={"converged": False})):
         with pytest.raises(TdsRequestError, match="solve the power flow first"):
             state.run_tds(tf=5.0)
-        assert _bridge_of(state).calls == []
+        assert _bridge_of(state).asked == []
 
 
 def test_option_refusals_name_the_option_and_run_nothing() -> None:
@@ -284,7 +270,7 @@ def test_option_refusals_name_the_option_and_run_nothing() -> None:
         state = loaded_state()
         with pytest.raises(TdsRequestError, match=name):
             state.run_tds(**{"tf": 5.0, **kwargs})
-        assert _bridge_of(state).calls == [], kwargs
+        assert _bridge_of(state).asked == [], kwargs
     # The schema's default integrator and None are "not given".
     state = loaded_state()
     state.run_tds(tf=5.0, integrator="trapezoidal")
@@ -342,14 +328,18 @@ def test_an_abort_sent_before_the_run_stops_it_and_is_spent() -> None:
     assert not event.is_set()
 
 
-def test_disturbances_reach_the_bridge_in_pending_order() -> None:
+def test_disturbances_reach_the_bridge_in_the_order_they_were_given() -> None:
     state = loaded_state()
-    state.add_disturbance(FaultSpec(bus_idx=7, tf=1.0, tc=1.05, xf=1e-4, rf=0.0))
-    state.add_disturbance(ToggleSpec(model="Line", dev_idx="line-7-8-1", t=1.2))
+    state.go_through(
+        [
+            {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 1e-4},
+            {"kind": "branch_trip", "target": "branch:7-8-1", "t": 1.2},
+        ]
+    )
     state.run_tds(tf=5.0)
     assert _run_kwargs(_bridge_of(state))["disturbances"] == [
         {"kind": "bus_fault", "bus": 7, "t_on": 1.0, "t_clear": 1.05, "r_pu": 0.0, "x_pu": 0.0001},
-        {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "t": 1.2},
+        {"kind": "branch_trip", "from": 7, "to": 8, "ckt": "1", "name": "7-8-i_1", "t": 1.2},
     ]
 
 
@@ -443,11 +433,11 @@ def test_init_tds_happy_path() -> None:
         "residuals": [],
         "diagnostics_truncated": False,
     }
-    assert _run_kwargs_init(_bridge_of(state))["load_model"] == "impedance"
+    assert _run_kwargs_init(_bridge_of(state))["load_model"] == "as-case"
 
 
 def _run_kwargs_init(bridge: FakeBridge) -> dict[str, Any]:
-    init_calls = [c for c in bridge.calls if c[0] == "tds_init"]
+    init_calls = [c for c in bridge.asked if c[0] == "tds_init"]
     assert init_calls
     return init_calls[-1][2]
 
@@ -470,18 +460,17 @@ def test_init_tds_not_initialized_reports_test_ok_false() -> None:
 
 
 def test_init_tds_without_a_power_flow_is_refused() -> None:
-    state = loaded_state(pflow=None)
-    state._pflow_json = None  # noqa: SLF001
+    state = loaded_state(solve=False)
     with pytest.raises(TdsRequestError, match="solve the power flow first"):
         state.init_tds()
-    assert _bridge_of(state).calls == []
+    assert _bridge_of(state).asked == []
 
 
 def test_init_tds_refuses_test_init_false() -> None:
     state = loaded_state()
     with pytest.raises(TdsRequestError, match="test_init"):
         state.init_tds(test_init=False)
-    assert _bridge_of(state).calls == []
+    assert _bridge_of(state).asked == []
 
 
 def test_init_tds_with_no_case_raises() -> None:

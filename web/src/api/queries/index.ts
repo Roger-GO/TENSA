@@ -13,9 +13,10 @@
  * Cache invalidation rules (per the plan):
  *
  * - Case load → invalidate topology (the new case has a new topology).
- * - PF run → invalidate topology (state flips from "pre-setup" to
- *   "committed" after `ss.setup()`).
- * - Reload → invalidate topology + clear PF cache.
+ * - PF run → invalidate topology (its `state` says whether the last run's
+ *   results are those of the case as it stands).
+ * - A change of the case → invalidate topology. Results are kept and marked as
+ *   being of the case before it (`store/staleResults.ts`).
  * - Sidecar PUT → invalidate sidecar GET for the same case path.
  *
  * Layout: one module per domain in this folder, all re-exported here, so every
@@ -40,6 +41,7 @@ export * from './examples';
 export * from './models';
 export * from './topology';
 export * from './case';
+export * from './caseDocument';
 export * from './elements';
 export * from './pflow';
 export * from './tds';
@@ -51,8 +53,8 @@ export * from './analysis';
 export * from './pmu';
 export * from './profiles';
 export * from './sweeps';
-export * from './clone';
 export * from './externalResults';
 export * from './ybus';
 export * from './networkMatrix';
 export * from './compare';
+export * from './analyses';

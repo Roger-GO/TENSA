@@ -83,7 +83,6 @@ _ERROR_CLASS_BY_NAME[AndesAppError.__name__] = AndesAppError
 # so ``recovery_for`` can read the right ``recovery_kind``.
 _WIRE_CATEGORY_ALIASES: dict[str, str] = {
     "no-case-loaded": "NoCaseLoadedError",
-    "disturbance-commit": "DisturbanceCommitError",
 }
 
 
@@ -98,17 +97,20 @@ _WIRE_CATEGORY_ALIASES: dict[str, str] = {
 WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     # --- 409 Conflict (pre-condition / lifecycle) ---
     "no-case-loaded": status.HTTP_409_CONFLICT,
-    "disturbance-commit": status.HTTP_409_CONFLICT,
     "SystemAlreadyLoadedError": status.HTTP_409_CONFLICT,
     "EigPrerequisiteError": status.HTTP_409_CONFLICT,
+    "NoOperatingPointError": status.HTTP_409_CONFLICT,
+    "RunOutdatedError": status.HTTP_409_CONFLICT,
     "CpfPrerequisiteError": status.HTTP_409_CONFLICT,
     "SePrerequisiteError": status.HTTP_409_CONFLICT,
+    "SeMeasurementsMissingError": status.HTTP_409_CONFLICT,
     "PflowNotConvergedError": status.HTTP_409_CONFLICT,
     "TdsNotRunError": status.HTTP_409_CONFLICT,
     "EigReportPrerequisiteError": status.HTTP_409_CONFLICT,
     "SnapshotCollisionError": status.HTTP_409_CONFLICT,
     "EngineUnsupportedError": status.HTTP_409_CONFLICT,
     "EngineUnavailableError": status.HTTP_409_CONFLICT,
+    "JuliaUnavailableError": status.HTTP_409_CONFLICT,
     # --- 404 Not Found ---
     "ElementNotFoundError": status.HTTP_404_NOT_FOUND,
     "SnapshotNotFoundError": status.HTTP_404_NOT_FOUND,
@@ -117,21 +119,25 @@ WORKER_ERROR_HTTP_MAP: dict[str, int] = {
     "SetupFailedError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "TdsRequestError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "PflowRequestError": status.HTTP_422_UNPROCESSABLE_CONTENT,
-    "EigDirtyDaeError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "EigComputationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CpfRequestError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CpfDivergedError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SeNonConvergentError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SeUnderDeterminedError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SeOptionError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    # An engine's own refusal, in words for the user: what it cannot take of a case or a run.
+    "AndesAppError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "CaseDocumentError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ElementValidationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "FillError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "YbusTooLargeError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ModelDocUnavailableError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "ElementHasDependentsError": status.HTTP_422_UNPROCESSABLE_CONTENT,
-    "CloneEditError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "DisturbanceValidationError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SiennaError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "PowerModelsError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CaseLoadError": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "UnsupportedModelsError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "CaseSaveError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SnapshotMetadataError": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "SnapshotVersionMismatchError": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -205,6 +211,10 @@ def map_worker_error(
 
     An unknown / unmapped category falls back to HTTP 500 with a clear log
     line and NO recovery (no silent CTA).
+
+    The dynamic models an engine lacks (``unsupported``) go with their error on every
+    route that can load a case, so no route has to name them. So does what is wrong of each
+    value of a fill (``problems``).
     """
     category = exc.category or ""
     recovery = _recovery_for_category(category)
@@ -230,6 +240,10 @@ def map_worker_error(
         "detail": exc.detail,
         "recovery": recovery.model_dump(mode="json") if recovery is not None else None,
     }
+    if "unsupported" in exc.extra:
+        detail["unsupported"] = exc.extra["unsupported"]
+    if "problems" in exc.extra:
+        detail["problems"] = exc.extra["problems"]
     if extras:
         for key, value in extras.items():
             detail[key] = value

@@ -5,7 +5,9 @@ import { ProblemDetailsError } from '@/api/client';
 import type { ParamValue, TopologyParamMeta } from '@/api/types';
 import { announceEdit } from '@/lib/announceEdit';
 import { cn } from '@/lib/cn';
+import { NOT_GIVEN, notGivenTitle } from '@/lib/notGiven';
 import { useDepsChanged } from '@/lib/useDepsChanged';
+import { saidAs, shownValue } from './formFields';
 
 /**
  * EditElementButton — pencil → input → save / cancel cycle for one
@@ -33,6 +35,8 @@ export interface EditElementButtonProps {
   idx: string;
   meta: TopologyParamMeta;
   value: ParamValue;
+  /** Whether the case leaves the value out: `value` is then what an engine takes for it. */
+  notGiven?: boolean;
   /** Whether the surrounding state allows editing. */
   enabled: boolean;
   onUpdated?: (newValue: ParamValue) => void;
@@ -44,10 +48,13 @@ export function EditElementButton({
   idx,
   meta,
   value,
+  notGiven = false,
   enabled,
   onUpdated,
   className,
 }: EditElementButtonProps) {
+  // A field in TENSA's words is one of the case; any other is a parameter of the model.
+  const own = meta.param !== undefined;
   const sessionId = useSessionStore((s) => s.sessionId);
   const editMutation = useEditElement();
   const [editing, setEditing] = useState(false);
@@ -82,11 +89,13 @@ export function EditElementButton({
     if (meta.kind === 'number') {
       const trimmed = draft.trim();
       const parsed = Number(trimmed);
-      if (trimmed.length === 0 || !Number.isFinite(parsed)) {
+      // A unit can have no cost and no ramp rate, so emptying one takes it away.
+      const taken = trimmed.length === 0 && meta.group === 'operation';
+      if (!taken && (trimmed.length === 0 || !Number.isFinite(parsed))) {
         setError('Enter a finite number');
         return;
       }
-      coerced = parsed;
+      coerced = taken ? '' : parsed;
     } else if (meta.kind === 'bool') {
       coerced = draft === 'true';
     } else {
@@ -102,13 +111,13 @@ export function EditElementButton({
       },
       {
         onSuccess: (entry) => {
-          const updated = entry.params?.[meta.name];
+          const updated = (own ? entry.fields : entry.params)?.[meta.name];
           setEditing(false);
-          if (updated !== undefined) {
-            onUpdated?.(updated);
-            setDraft(String(updated));
+          if (updated !== undefined || coerced === '') {
+            onUpdated?.(updated ?? '');
+            setDraft(String(updated ?? ''));
           }
-          announceEdit(model, idx, [meta.name]);
+          announceEdit(model, idx, [saidAs(meta)]);
         },
         onError: (err) => {
           if (err instanceof ProblemDetailsError) {
@@ -127,16 +136,26 @@ export function EditElementButton({
     );
   }
 
+  const isNotGiven = notGiven || (value === '' && meta.group === 'operation');
+
   if (!editing) {
     return (
       <span className={cn('group flex items-center gap-1', className)}>
-        <span className="text-foreground font-mono text-xs">{String(value)}</span>
+        {isNotGiven ? (
+          <span className="text-muted-foreground font-mono text-xs" title={notGivenTitle(value)}>
+            {NOT_GIVEN}
+          </span>
+        ) : (
+          <span className="text-foreground font-mono text-xs">
+            {own ? shownValue(value) : String(value)}
+          </span>
+        )}
         {meta.unit ? <span className="text-muted-foreground text-[10px]">{meta.unit}</span> : null}
         <button
           type="button"
           onClick={() => setEditing(true)}
-          aria-label={`Edit ${meta.name}`}
-          title={`Edit ${meta.name}`}
+          aria-label={`Edit ${meta.label ?? meta.name}`}
+          title={`Edit ${meta.label ?? meta.name}`}
           data-testid={`edit-${meta.name}`}
           className={cn(
             'text-muted-foreground hover:text-foreground',
@@ -179,8 +198,8 @@ export function EditElementButton({
             disabled={saving}
             className="bg-background border-border h-6 rounded border px-1 font-mono text-xs"
           >
-            <option value="true">true</option>
-            <option value="false">false</option>
+            <option value="true">{own ? 'yes' : 'true'}</option>
+            <option value="false">{own ? 'no' : 'false'}</option>
           </select>
         ) : (
           <input
@@ -209,7 +228,7 @@ export function EditElementButton({
           type="button"
           onClick={submit}
           disabled={saving}
-          aria-label={`Save ${meta.name}`}
+          aria-label={`Save ${meta.label ?? meta.name}`}
           className={cn(
             'text-muted-foreground hover:text-foreground',
             'inline-flex h-4 w-4 items-center justify-center rounded',
@@ -251,7 +270,7 @@ export function EditElementButton({
           type="button"
           onClick={cancel}
           disabled={saving}
-          aria-label={`Cancel editing ${meta.name}`}
+          aria-label={`Cancel editing ${meta.label ?? meta.name}`}
           className={cn(
             'text-muted-foreground hover:text-foreground',
             'inline-flex h-4 w-4 items-center justify-center rounded',

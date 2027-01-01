@@ -13,6 +13,7 @@
  * - a system built from scratch is a new blank system with its build
  *   replayed into it.
  *
+ * The disturbances scheduled for the next run come back too (`store/disturbance.ts`).
  * The drafts of the diagram and its layout are kept by the case, in the
  * browser and beside the file, so they come back with it; the drafts of a
  * system built from scratch are kept in the tab (`store/drafts.ts`). The
@@ -42,20 +43,22 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ProblemDetailsError } from './client';
 import { useLoadCase } from './queries';
-import { retryWhileBusy } from './replayJournal';
+import { isBusyRefusal, RELOAD_RETRY_DELAYS_MS, retryWhileBusy } from './replayJournal';
 import { recreateBlankSystem, replayEditsInto, reportReplay } from './restoreEdits';
 import { parseWorkspacePath } from './types';
 import type { WorkspacePath } from './types';
+import { baseOf, blankSelection } from '@/lib/blankSystem';
 import { describeError } from '@/lib/describeError';
-import { DEFAULT_ENGINE, engineLabel } from '@/lib/engines';
 import { pageIsLeaving } from '@/lib/pageLeaving';
 import { baseName } from '@/lib/paths';
 import { toast } from '@/lib/toast';
 import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { isWorkOp, journalBeforeReload, useEditJournalStore } from '@/store/editJournal';
 import type { KeptJournal } from '@/store/editJournal';
-import { isOnFile, markEngine, useReloadedCaseStore } from '@/store/reloadedCase';
+import { isOnFile, useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /** What the notices of a reopening start with: why anything was opened at all. */
 export const RELOADED = 'The page was reloaded.';
@@ -73,32 +76,17 @@ const LAYOUT_KEPT =
  * Take a reopening that failed with `err`, and say why in the words of its
  * notice. A refusal of the server ends it: the mark is dropped, and the page is
  * as on a first visit. A request that got no answer (the connection, a timeout)
- * says nothing about the case: the page stops waiting, and the mark, the edits
+ * says nothing about the case, and neither does a session
+ * that stayed busy: the page stops waiting, and the mark, the edits
  * and the drafts the tab keeps stay for the next reload.
  */
 function giveUp(err: unknown): { why: string; kept: boolean } {
-  if (err instanceof ProblemDetailsError) {
+  if (err instanceof ProblemDetailsError && !isBusyRefusal(err)) {
     useReloadedCaseStore.getState().forget();
     return { why: describeError(err), kept: false };
   }
   useReloadedCaseStore.getState().postpone();
-  // The error of a request that failed names its address, which says nothing here.
-  return { why: 'The server did not answer.', kept: true };
-}
-
-/**
- * Drop the case a reload interrupted and what the tab kept for it: it was
- * open under another engine, and its edits are not replayed into this one.
- * The same `forget` path as a case that cannot be put back, plus the journal
- * (whose own `reset` drops the copy the tab keeps).
- */
-function forgetOtherEngine(name: string, markEngineName: string, sessionEngineName: string): void {
-  useReloadedCaseStore.getState().forget();
-  useEditJournalStore.getState().reset();
-  toast.error(`${name} was not reopened`, {
-    description: `${RELOADED} It was open under ${engineLabel(markEngineName)}, and this session is ${engineLabel(sessionEngineName)}. Open it again from the Project tab of the left sidebar.`,
-    duration: 12_000,
-  });
+  return { why: `${describeError(err)}.`, kept: true };
 }
 
 /** Whether `journal` holds work that no save had written out. */
@@ -112,7 +100,8 @@ function hadUnsavedWork(journal: KeptJournal): boolean {
 export function useReopenAfterReload(): void {
   const closed = useReloadedCaseStore((s) => s.closed);
   const sessionId = useSessionStore((s) => s.sessionId);
-  const recoveryFailed = useSessionStore((s) => s.recoveryFailed);
+  // The server gives this page no session, for now or for good.
+  const noSession = useSessionStore((s) => s.recoveryFailed || s.startFailed !== null);
   const loadCase = useLoadCase();
   const queryClient = useQueryClient();
   const started = useRef(false);
@@ -123,28 +112,22 @@ export function useReopenAfterReload(): void {
     if (closed === null || started.current) return;
     const cases = useCaseStore.getState();
     if (cases.selection !== null) return;
-    if (recoveryFailed) {
+    if (noSession) {
       // No server to open it on: the page says that, and not that it is loading.
       if (cases.loadingPath !== null) cases.setLoadingPath(null);
       return;
     }
     if (cases.loadingPath === null && isOnFile(closed)) cases.setLoadingPath(closed.primaryPath);
-  }, [closed, recoveryFailed]);
+  }, [closed, noSession]);
 
   useEffect(() => {
     if (closed === null || sessionId === null || started.current) return;
     started.current = true;
     if (useCaseStore.getState().selection !== null) return;
-    // A case opened under one engine is not reopened into a session of another.
-    const sessionEngine = useSessionStore.getState().engine ?? DEFAULT_ENGINE;
-    const caseEngine = markEngine(closed);
-    if (caseEngine !== sessionEngine) {
-      useCaseStore.getState().setLoadingPath(null);
-      forgetOtherEngine(
-        isOnFile(closed) ? baseName(closed.primaryPath) : 'The system you were building',
-        caseEngine,
-        sessionEngine,
-      );
+    const picked = useCaseStore.getState().loadingPath;
+    if (picked !== null && !(isOnFile(closed) && picked === closed.primaryPath)) {
+      // The user picked another case while the page waited for its session.
+      useReloadedCaseStore.getState().postpone();
       return;
     }
     const journal = journalBeforeReload();
@@ -155,15 +138,29 @@ export function useReopenAfterReload(): void {
     // Put the journal back as the tab kept it, and its edits into the session.
     const restoreEdits = async (target: string, also?: string): Promise<void> => {
       if (journal === null || entries.length === 0) return;
-      useEditJournalStore.setState({ ...journal, entries: [...entries] });
+      const { incomplete: _, ...kept } = journal;
+      useEditJournalStore.setState({ ...kept, entries: [...entries] });
+      // The results made from here on are of the case with these edits.
+      useStaleResultsStore.getState().cut(entries);
       const outcome = await replayEditsInto(sessionId, queryClient, entries);
       reportReplay(outcome, entries, target, RELOADED, also);
     };
 
+    // Edit mode of an earlier version wrote controller parameters to a copy of the
+    // case, which there is none of now: those changes are left out, and said once.
+    const sayWhatWasLeftOut = (target: string): void => {
+      if (journal?.incomplete !== true) return;
+      toast.warning('Some edits could not be restored', {
+        description: `${RELOADED} The controller parameters changed in Edit mode of an earlier version of TENSA are not in ${target}. Change them again in the Inspector.`,
+        duration: 12_000,
+      });
+    };
+
+    useReloadedCaseStore.getState().setReopening(true);
     void (async () => {
       if (!isOnFile(closed)) {
         try {
-          await recreateBlankSystem(sessionId, queryClient);
+          await recreateBlankSystem(sessionId, queryClient, closed);
         } catch (err) {
           // Ended by the page going away: what the tab keeps is for the next page.
           if (pageIsLeaving()) return;
@@ -175,7 +172,9 @@ export function useReopenAfterReload(): void {
           return;
         }
         // Opening it resets the journal (a new selection), so the edits go in after.
-        useCaseStore.getState().setCase({ primaryPath: null, addfiles: [], blank: true });
+        useCaseStore.getState().setCase(blankSelection(baseOf(closed)));
+        // The disturbances too: they are of the system before, and it comes back but for `lost`.
+        if (!lost) useDisturbanceStore.getState().restoreAfterReload();
         if (lost) {
           toast.warning('The system was not rebuilt', {
             description: `${RELOADED} It held changes that cannot be replayed (a PMU or profile placement, a snapshot restore or a bundle import), so a new, empty system was started.`,
@@ -184,6 +183,7 @@ export function useReopenAfterReload(): void {
           return;
         }
         await restoreEdits('a new blank system');
+        sayWhatWasLeftOut('the new system');
         return;
       }
 
@@ -204,13 +204,16 @@ export function useReopenAfterReload(): void {
         return;
       }
       try {
-        await retryWhileBusy(() =>
-          loadCase.mutateAsync({
-            sessionId,
-            request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
-          }),
+        await retryWhileBusy(
+          () =>
+            loadCase.mutateAsync({
+              sessionId,
+              request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
+            }),
+          RELOAD_RETRY_DELAYS_MS,
         );
         useCaseStore.getState().setCase({ primaryPath: primary, addfiles });
+        useDisturbanceStore.getState().restoreAfterReload();
       } catch (err) {
         // Ended by the page going away: what the tab keeps is for the next page.
         if (pageIsLeaving()) return;
@@ -232,7 +235,8 @@ export function useReopenAfterReload(): void {
       // By name: a copy saved under another name may sit beside it, and the
       // edits went into the case that was open, not into the copy.
       await restoreEdits(name, LAYOUT_KEPT);
-    })();
+      sayWhatWasLeftOut(name);
+    })().finally(() => useReloadedCaseStore.getState().setReopening(false));
     // ``loadCase`` is left out: the mutation object is new at every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closed, sessionId, queryClient]);

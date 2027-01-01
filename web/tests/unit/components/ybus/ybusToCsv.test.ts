@@ -12,6 +12,7 @@ type YbusResponse = components['schemas']['YbusResponse'];
 // Bus idx values that are not their positions, so a row that wrote the
 // position in place of the idx is caught.
 const DATA: YbusResponse = {
+  engine: 'andes',
   n_bus: 3,
   base_mva: 100,
   bus_idx: ['101', '7', 'BUS 30'],

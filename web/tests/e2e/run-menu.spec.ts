@@ -1,15 +1,13 @@
 /**
  * The entries of the Run menu run.
  *
- *   open IEEE 14 -> the Run menu and the palette list the eigenvalue
- *   analysis greyed out, with "run a power flow first" under it -> Run > Run
- *   continuation power flow (CPF) -> it says why it was not started, with the
- *   CPF tab open -> Run > Run power flow (PF) -> the power flow is solved, and
- *   the notice says the run has fixed the system and where the result was kept
+ *   open IEEE 14 -> the Run menu lists every analysis, the eigenvalue analysis
+ *   among them, with nothing run before -> Run > Run state estimation (SE) -> it
+ *   says why it was not started, with its setup open -> Run > Run power flow (PF)
+ *   -> the power flow is solved, and the notice says where the result was kept
  *   -> the palette: Run eigenvalue analysis (EIG) -> the EIG tab opens with its
- *   result on all modes (none is poorly damped), says what Reload case costs,
- *   and the keyboard focus is back where it was -> Run > Run continuation
- *   power flow (CPF) -> the curve
+ *   result on all modes (none is poorly damped), and the keyboard focus is back
+ *   where it was -> Run > Run continuation power flow (CPF) -> the curve
  *
  * It drives the real UI against a real `tensa serve` (see `playwright.config.ts`).
  * The entries used to choose the routine of the Run button and run nothing; the
@@ -64,22 +62,14 @@ test('an entry of the Run menu starts its routine, or says why it cannot', async
   await expect(menu).toContainText('Run power flow (PF)');
   await expect(menu).toContainText('Run time-domain simulation (TDS)');
   await expect(menu).toContainText('Parameter sweep…');
-  // ---- The eigenvalue analysis is listed before it can run, with the reason --
-  // It used to be left out until a power flow had converged.
+  // ---- The eigenvalue analysis runs with nothing run before it ---------------
+  // It solves the power flow it starts from by itself.
   const eig = page.getByTestId('topbar-menu-run-eig');
   await expect(eig).toContainText('Run eigenvalue analysis (EIG)');
-  await expect(eig).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByTestId('topbar-menu-run-eig-reason')).toHaveText(
-    'Run a power flow first: eigenvalues are of the solved operating point.',
-  );
+  await expect(eig).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
-  // The palette says the same, where a search for it found nothing.
   await page.keyboard.press('Control+k');
-  await page.getByTestId('command-palette-input').fill('eigenvalue');
-  const row = page.getByTestId('command-palette-item-run.eig');
-  await expect(row).toHaveAttribute('aria-disabled', 'true');
-  await expect(row).toContainText('Run a power flow first');
   // What repeats a run, or changes the plot of a result, waits for one and says so.
   await page.getByTestId('command-palette-input').fill('run again');
   const again = page.getByTestId('command-palette-item-run.active-routine');
@@ -93,11 +83,11 @@ test('an entry of the Run menu starts its routine, or says why it cannot', async
   await expect(page.getByTestId('command-palette')).toBeHidden();
 
   // ---- One that cannot run yet says why, where it is run ---------------------
-  await runFromMenu(page, 'cpf');
-  await expect(toast(page, 'Continuation power flow (CPF) was not started')).toContainText(
-    'Run PFlow first',
+  await runFromMenu(page, 'se');
+  await expect(toast(page, 'State estimation (SE) was not started')).toContainText(
+    'Generate measurements first',
   );
-  await expect(page.getByTestId('analyze-run-cpf')).toBeVisible();
+  await expect(page.getByTestId('analyze-se-run')).toBeVisible();
   await expect(page.locator('[data-testid^="bus-voltage-"]')).toHaveCount(0);
 
   // ---- Run power flow (PF) solves it -----------------------------------------
@@ -106,7 +96,7 @@ test('an entry of the Run menu starts its routine, or says why it cannot', async
     timeout: 60_000,
   });
   await expect(toast(page, /PF converged in \d+ iterations/)).toContainText(
-    'Kept as PF #1 under Analysis > Compare. The run has fixed the system',
+    'Kept as PF #1 (ANDES) in the Power flow results.',
   );
 
   // ---- The palette runs too, and gives the keyboard focus back ---------------
@@ -158,12 +148,7 @@ test('an entry of the Run menu starts its routine, or says why it cannot', async
   // What no machine may make of this case: a zero eigenvalue (IEEE 14 has no
   // fixed angle reference) read as a mode that grows.
   expect(modes.eigenvalues.filter((z) => z.real > 0)).toEqual([]);
-  // And the notice of the run says what the reload it calls for would cost.
-  await expect(page.getByTestId('eig-info-tds-initialized')).toContainText(
-    'The reload loses none of your edits',
-  );
-
-  // ---- And an entry that had nothing to run on runs once it has ---------------
+  // ---- And the next routine runs right after it --------------------------------
   await Promise.all([posted(page, '/cpf'), runFromMenu(page, 'cpf')]);
   await expect(page.getByTestId('cpf-summary')).toContainText('max lambda', { timeout: 90_000 });
 });

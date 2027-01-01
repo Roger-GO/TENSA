@@ -116,7 +116,7 @@ describe('<RunStatusBadge />', () => {
     seedRun({ state: 'done', tCurrent: 5, tf: 5, converged: true });
     render(<RunStatusBadge />);
     expect(screen.getByTestId('tds-run-status-badge').getAttribute('title')).toContain(
-      'Open Analysis, then Plot',
+      'Open Plot in the Results bar',
     );
   });
 
@@ -128,10 +128,10 @@ describe('<RunStatusBadge />', () => {
     );
   });
 
-  it('shows "Aborted at t=…" when aborted', () => {
+  it('shows "Stopped at t=…" when aborted', () => {
     seedRun({ state: 'aborted', tCurrent: 2.5 });
     render(<RunStatusBadge />);
-    expect(screen.getByTestId('tds-run-status-badge')).toHaveTextContent(/aborted/i);
+    expect(screen.getByTestId('tds-run-status-badge')).toHaveTextContent(/stopped at t=/i);
     expect(screen.getByTestId('tds-run-status-badge')).toHaveTextContent(/2\.50/);
   });
 

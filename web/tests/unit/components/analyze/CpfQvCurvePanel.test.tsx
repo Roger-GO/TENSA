@@ -3,7 +3,7 @@
  *
  * The QV panel drives the EXISTING ``useCpfQvRun`` hook from a bus
  * picker + Run button and renders the QV-curve via the shared
- * ``CPFCurveChart``. We mock ``useCpfQvRun`` + ``useCurrentTopology``
+ * ``CPFCurveChart`` of the CPF results. We mock ``useCpfQvRun`` + ``useCurrentTopology``
  * (the bus picker's data source) so the tests stay synchronous. We
  * test:
  *
@@ -41,6 +41,7 @@ vi.mock('@/api/queries', async () => {
   };
 });
 
+import { CpfResults } from '@/components/analyze/AnalyzePanel';
 import { CpfQvCurvePanel } from '@/components/analyze/CpfQvCurvePanel';
 import { useSessionStore } from '@/store/session';
 import { useAnalyzeStore } from '@/store/analyze';
@@ -74,6 +75,7 @@ const TOPOLOGY: TopologySummary = {
 } as unknown as TopologySummary;
 
 const QV_RESULT: CpfResult = {
+  engine: 'andes',
   lambdas: [0, 1, 2],
   voltages_per_bus: { '5': [1.0, 0.95, 0.9] },
   bus_idxes: ['5'],
@@ -99,7 +101,7 @@ beforeEach(() => {
     recoveryFailed: false,
     recoveryAttempts: [],
   });
-  useAnalyzeStore.setState({ subMode: 'cpf', activeCpfSubMode: 'qv' });
+  useAnalyzeStore.setState({ subMode: 'cpf', activeCpfSubMode: 'qv', cpfResult: null });
   useRunModeStore.setState({ activeRoutine: 'cpf' });
   // CPF (incl. its QV mode) is PF-dependent. Seed the readiness inputs to a
   // happy-path baseline (case + converged PF) so the Run button is
@@ -143,31 +145,12 @@ describe('<CpfQvCurvePanel />', () => {
     });
   });
 
-  it('disables Run with a "Run PFlow first" tooltip when PF has not converged', async () => {
-    // No converged PF → CPF (and QV) is gated; the user should see the
-    // prerequisite BEFORE clicking, not only as a post-click 409.
+  it('can be run with no power flow before it, which the server solves with it', async () => {
     usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
     const user = userEvent.setup();
     render(withQueryClient(<CpfQvCurvePanel />));
-
     await user.selectOptions(screen.getByTestId('bus-idx-select'), '5');
-    const runButton = screen.getByTestId('cpf-qv-run');
-    expect(runButton).toBeDisabled();
-
-    await user.hover(runButton.parentElement!);
-    expect(await screen.findByTestId('cpf-qv-run-disabled-reason')).toHaveTextContent(
-      /Run PFlow first/i,
-    );
-  });
-
-  it('shows the PF reason as visible text under Run, without a hover', () => {
-    usePflowStore.setState({ lastRun: null, isRunning: false, error: null });
-    render(withQueryClient(<CpfQvCurvePanel />));
-    expect(screen.getByTestId('cpf-qv-run-hint')).toHaveTextContent(
-      'Run PFlow first; CPF requires a converged operating point.',
-    );
-    expect(screen.getByTestId('cpf-qv-run')).toHaveAttribute('aria-describedby', 'cpf-qv-run-hint');
-    expect(screen.getByRole('button', { name: 'Run power flow' })).toBeInTheDocument();
+    expect(screen.getByTestId('cpf-qv-run')).toBeEnabled();
   });
 
   it('tells the user to choose a bus while that is the only thing missing', async () => {
@@ -181,12 +164,15 @@ describe('<CpfQvCurvePanel />', () => {
     expect(screen.getByTestId('cpf-qv-run')).not.toHaveAttribute('aria-describedby');
   });
 
-  it('renders the QV chart for a result', () => {
-    mockMutationState = { mutate, isPending: false, data: QV_RESULT, error: null };
-    render(withQueryClient(<CpfQvCurvePanel />));
-    const chart = screen.getByTestId('cpf-curve');
-    expect(chart).toBeInTheDocument();
-    expect(chart).toHaveAttribute('data-mode', 'qv');
+  it('leaves the curve to the results, which draw it from the store', () => {
+    useAnalyzeStore.setState({ cpfResult: QV_RESULT });
+    const setup = render(withQueryClient(<CpfQvCurvePanel />));
+    expect(screen.queryByTestId('cpf-curve')).not.toBeInTheDocument();
+    setup.unmount();
+
+    render(withQueryClient(<CpfResults />));
+    expect(screen.getByTestId('cpf-summary')).toHaveTextContent('QV-curve');
+    expect(screen.getByTestId('cpf-curve')).toHaveAttribute('data-mode', 'qv');
     // The single requested bus's polyline renders.
     expect(screen.getByTestId('cpf-curve-line-5')).toBeInTheDocument();
   });
@@ -229,7 +215,7 @@ describe('<CpfQvCurvePanel />', () => {
       status: 409,
       detail:
         'The power flow this continuation starts from leaves 1 generator past a reactive limit.',
-      recovery: { kind: 'run-pflow' as const, label: 'Run power flow first' },
+      recovery: { kind: 'run-pflow' as const, label: 'Run the power flow' },
     };
     mockMutationState = {
       mutate,
@@ -266,8 +252,8 @@ describe('<CpfQvCurvePanel />', () => {
         { step: 2, lam: 2, idx: '1', model: 'Slack', bus: '1', limit: 'qmax', at_nose: true },
       ],
     };
-    mockMutationState = { mutate, isPending: false, data: withGenerators, error: null };
-    render(withQueryClient(<CpfQvCurvePanel />));
+    useAnalyzeStore.setState({ cpfResult: withGenerators });
+    render(withQueryClient(<CpfResults />));
     expect(screen.getByTestId('cpf-generators-nose')).toHaveTextContent(
       'The nose is where Slack 1 (bus 1) reached Qmax, at Q = 2.0000.',
     );

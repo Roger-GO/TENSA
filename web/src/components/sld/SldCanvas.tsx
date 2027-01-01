@@ -61,12 +61,9 @@ import {
 import type { SldCommand } from '@/store/sld';
 import { useHotkeys } from '@/lib/useHotkeys';
 import { SHORTCUTS } from '@/lib/shortcuts';
-import { toast } from '@/lib/toast';
+import { toast, type ToastOpts } from '@/lib/toast';
 import { describeError } from '@/lib/describeError';
-import { runLockNotice } from '@/lib/runLock';
 import { UNDO } from '@/lib/undoWording';
-import { requestResetRun } from '@/lib/resetRunRequest';
-import { useReloadDiscardsEdits } from '@/lib/useResetRunAction';
 import { useDepsChanged } from '@/lib/useDepsChanged';
 import { useLatest } from '@/lib/useLatest';
 import { lazyNamed } from '@/lib/lazyNamed';
@@ -107,6 +104,7 @@ import { DraftNode } from './nodes/DraftNode';
 import { TopologyEdge } from './edges/TopologyEdge';
 import { TransformerEdge } from './edges/TransformerEdge';
 import { StubEdge } from './edges/StubEdge';
+import { DiagramSource } from '@/components/results/ResultSource';
 import { SldCanvasHint } from './SldCanvasHint';
 import { SldDraftsIndicator } from './SldDraftsIndicator';
 import { deleteAllDrafts, deleteDraft, selectDraft } from './draftActions';
@@ -209,7 +207,6 @@ import {
   unitStatesOf,
   type CoordsByIdx,
 } from './sidecar';
-import { curatedLayoutFor } from './curated';
 import {
   buildGraph,
   defaultBarLengths,
@@ -219,6 +216,8 @@ import {
   TARGET_HANDLE,
   type UnitNodeData,
 } from './graph';
+import { placesForNewBuses } from './busPlace';
+import { grownPlaces, resized, sameRooms, symbolRooms, type SymbolRoom } from './growth';
 import {
   BAR_LENGTH,
   BAR_THICKNESS,
@@ -240,11 +239,13 @@ import {
   isTooSmallToRead,
   locateZoom,
   middleOfDiagram,
+  revealAdded,
   withinPane,
 } from './zoom';
 import { symbolBoxes } from './labels';
 import { DRAWER_STRIP_PX } from '@/components/shell/drawerSizes';
 import { cn } from '@/lib/cn';
+import { useRunUnderWay } from '@/lib/runUnderWay';
 
 // The figure of the diagram is fetched when it is first asked for: its
 // writers (SVG, PDF, PNG) are of no use to someone who never makes one.
@@ -331,6 +332,20 @@ interface HungDevices {
   on: ReadonlyMap<string, string>;
 }
 
+/** The room each symbol took when it was last looked at, and of which system. */
+interface SymbolsSeen {
+  caseKey: string | null;
+  topology: TopologySummary | null;
+  /** The edits that were made to the system by then. */
+  revision: number;
+  rooms: ReadonlyMap<string, SymbolRoom>;
+}
+const NO_SYMBOLS_SEEN: SymbolsSeen = {
+  caseKey: null,
+  topology: null,
+  revision: 0,
+  rooms: new Map(),
+};
 const NO_HUNG_DEVICES: HungDevices = { caseKey: null, topology: null, revision: 0, on: new Map() };
 
 /** No value of the power flow left off the diagram: one list, so that it is the same at every render. */
@@ -491,9 +506,8 @@ type PutSidecar = (
  * outer `SldCanvas` handles the empty / loading branches and forwards
  * here once all preconditions are met.
  *
- * The hook order is: pick curated layout (if any) → run ELK in parallel
- * (we still want a fallback for unmatched buses + drift detection) →
- * merge with stored sidecar coords → render.
+ * The hook order is: the layout saved beside the case, if any → ELK for the
+ * buses it does not place → both merged → render.
  */
 function SldCanvasInner({
   topology,
@@ -512,6 +526,31 @@ function SldCanvasInner({
   // click). The hook only resolves inside a `<ReactFlowProvider />`,
   // which `SldCanvas` mounts above this component.
   const rf = useReactFlow();
+  // The last fit: until when the view moves for it, whether it was moved since, by the
+  // user or to an element, how large the pane was and how far down the legends came then.
+  const fitRef = useRef<{
+    until: number;
+    moved: boolean;
+    legend: number;
+    pane: { width: number; height: number };
+  } | null>(null);
+  // Every way the page takes the view somewhere but a fit. A pick also changes the line
+  // above the diagram, and with it the height of the pane: said here and not read off
+  // the moves, the view is not fitted again under a pointer that is on its way.
+  const goTo = useCallback<typeof rf.setCenter>(
+    (...where) => {
+      if (fitRef.current !== null) fitRef.current.moved = true;
+      return rf.setCenter(...where);
+    },
+    [rf],
+  );
+  const zoomTo = useCallback<typeof rf.zoomTo>(
+    (...level) => {
+      if (fitRef.current !== null) fitRef.current.moved = true;
+      return rf.zoomTo(...level);
+    },
+    [rf],
+  );
   // ⌘/ (Cmd-/) opens the search popover. `enableOnFormTags` so the
   // binding still fires when the inspector's filter input or the
   // canvas-toolbar buttons have focus — same escape hatch the global
@@ -540,6 +579,7 @@ function SldCanvasInner({
   } | null>(null);
   const [showLargeBanner, setShowLargeBanner] = useState<boolean>(false);
   const [showDriftBanner, setShowDriftBanner] = useState<boolean>(false);
+  const edited = useEditJournalStore((s) => s.revision > 0);
   // The lock button of the controls was pressed: React Flow refuses drags and
   // selection until it is pressed again. The toolbar says so in place of the
   // hint, which would promise a drag that does nothing.
@@ -556,60 +596,41 @@ function SldCanvasInner({
     return () => setDiagramLocked(false);
   }, [locked, setDiagramLocked]);
 
-  // Curated layout takes precedence over auto-layout. Computed once
-  // per primaryPath; the result is folded into mergeWithDrift below.
-  // Blank sessions (no primaryPath) get no curated match.
-  const curated = useMemo(
-    () => (primaryPath ? curatedLayoutFor(primaryPath) : null),
-    [primaryPath],
-  );
-
   // Run ELK (in a worker) when the graph's shape changes, not on every new
-  // topology object, and not at all when the stored or curated layout
-  // already places every bus. A layout that misses a bus still runs ELK so
+  // topology object, and not at all when the stored layout already
+  // places every bus. A layout that misses a bus still runs ELK so
   // that bus gets an auto-position.
-  const baseSidecar = storedSidecar ?? curated;
   const {
     coords: autoCoords,
     arrangement: autoArrangement,
     needed: autoLayoutNeeded,
-  } = useAutoLayout(topology, baseSidecar);
+  } = useAutoLayout(topology, storedSidecar);
 
   // Compose the final coordinate map once auto-layout resolves (at once
   // when it is not needed). Composed while rendering, so the graph below is
   // built from it in the same render.
-  const coordsChanged = useDepsChanged([
-    autoCoords,
-    autoLayoutNeeded,
-    baseSidecar,
-    storedSidecar,
-    curated,
-    topology,
-  ]);
+  const coordsChanged = useDepsChanged([autoCoords, autoLayoutNeeded, storedSidecar, topology]);
   if (coordsChanged && !(autoLayoutNeeded && autoCoords === null)) {
-    const merged = mergeWithDrift(baseSidecar, topology, autoCoords ?? {});
+    const merged = mergeWithDrift(storedSidecar, topology, autoCoords ?? {});
     setCoords(merged.coords);
     setCoordsTopology(topology);
-    setCoordsSource({ layout: baseSidecar, auto: autoCoords });
-    setShowDriftBanner(merged.hasDrift);
-    // >30-bus banner: only when there's no curated layout AND no
-    // stored sidecar AND the case is large.
-    const isLarge =
-      topology.buses.length > LARGE_TOPOLOGY_THRESHOLD &&
-      curated === null &&
-      storedSidecar === null;
+    setCoordsSource({ layout: storedSidecar, auto: autoCoords });
+    // What was added or deleted here is no drift of the file: nothing else moves for it.
+    setShowDriftBanner(merged.hasDrift && !edited);
+    // >30-bus banner: only for a large case with no layout beside it.
+    const isLarge = topology.buses.length > LARGE_TOPOLOGY_THRESHOLD && storedSidecar === null;
     setShowLargeBanner(isLarge);
   }
 
   // React Flow's controlled state. Maintained in `nodes`/`edges` so we
   // can mutate node positions on drag without losing other props.
   //
-  // With no layout at all (no curated one, no sidecar) the diagram is the
+  // With no layout beside the case the diagram is the
   // automatic arrangement: its buses, its devices and its routes
   // (`useAutoLayout`). A saved layout brings its own routes instead: the
   // ones that were on screen when it was written, so a diagram saved from
   // the automatic arrangement comes back with the same lines.
-  const usingAutoLayout = curated === null && storedSidecar === null;
+  const usingAutoLayout = storedSidecar === null;
   const storedRoutes = useMemo(
     () => storedBranchRoutes(storedSidecar, topology),
     [storedSidecar, topology],
@@ -690,8 +711,8 @@ function SldCanvasInner({
   // (`defaultBarLengths`), unless a layout gives it a length of its own. It
   // still grows to hold a tap that lands past its tip.
   const barLengths = useMemo(
-    () => new Map([...defaultBarLengths(topology), ...barLengthsOf(savedLayout ?? curated)]),
-    [topology, savedLayout, curated],
+    () => new Map([...defaultBarLengths(topology), ...barLengthsOf(savedLayout)]),
+    [topology, savedLayout],
   );
   // The generating units whose control chain is drawn out: what was chosen
   // in this visit, over what the saved layout says.
@@ -1268,7 +1289,7 @@ function SldCanvasInner({
       );
       const name = draftName(draft, status);
       const attached = attachDraft(
-        draftKind(draft)?.label ?? draft.kind,
+        draftKind(draft).label,
         draftFields(draft, schema),
         status?.values ?? draft.values,
         bus,
@@ -1284,17 +1305,17 @@ function SldCanvasInner({
       if (ends === undefined) {
         toast.success(`Draft ${name} connected to bus ${bus}`, {
           description:
-            'It stands by that bus, on a dashed connector, until it is in the system: fill in what its form in the Inspector still asks for and press Add to system.',
+            'It stands by that bus, on a dashed connector, until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system.',
         });
       } else if (ends.from !== null && ends.to !== null) {
         toast.success(`Draft ${name} runs from bus ${ends.from} to bus ${ends.to}`, {
           description:
-            'It is drawn dashed until it is in the system: fill in what its form in the Inspector still asks for and press Add to system.',
+            'It is drawn dashed until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system.',
         });
       } else {
         toast.success(`Draft ${name} starts at bus ${bus}`, {
           description:
-            'Drop it on the bus it goes to, or pick that bus in its form in the Inspector, and it is drawn as a line between the two.',
+            'Drop it on the bus it goes to, or pick that bus in its form in the Properties tab, and it is drawn as a line between the two.',
         });
       }
       return true;
@@ -1448,7 +1469,7 @@ function SldCanvasInner({
           next = withPositions(next, stood);
           putBack = true;
           if (landed === null) {
-            toast.info('Put back where it was', {
+            sayPlaced('Put back where it was', {
               description: `${DROPPED_ON[shift.onto]} No place near there is clear either, and nothing on the diagram is drawn over anything else, so the move was not made.`,
               duration: 8_000,
             });
@@ -1463,7 +1484,7 @@ function SldCanvasInner({
             ),
           );
           if (landed === null) {
-            toast.info('Moved to the nearest free place', {
+            sayPlaced('Moved to the nearest free place', {
               description: `${DROPPED_ON[shift.onto]} Nothing on the diagram is drawn over anything else, so it stands as near as it can. ${UNDO} puts it back where it was before the move.`,
               duration: 8_000,
             });
@@ -1496,6 +1517,7 @@ function SldCanvasInner({
       // badge cannot be dragged: its place follows from what it is docked
       // to, and an override would pin it where that used to be.
       setDragOverrides(positionsOf(next));
+      useCaseStore.getState().noteHandPlaces(positionsOf(moved));
       // A draft keeps where it stands itself, for the next time the case is
       // opened: written here with the drag, so the diagram is built once.
       const draftsOf = draftCaseKey(useCaseStore.getState().selection);
@@ -1516,7 +1538,7 @@ function SldCanvasInner({
   const coordsAreCurrent =
     coordsTopology === topology &&
     coordsSource !== null &&
-    coordsSource.layout === baseSidecar &&
+    coordsSource.layout === storedSidecar &&
     coordsSource.auto === autoCoords;
   useEffect(() => {
     // A graph whose coords belong to the topology or the layout of a render
@@ -1579,14 +1601,38 @@ function SldCanvasInner({
   // The same, for the render: set each time the devices were looked at, so
   // that `inTransit` is worked out again from it.
   const [hungSeen, setHungSeen] = useState<HungDevices>(NO_HUNG_DEVICES);
+  // The room each symbol took when it was last looked at (`grownPlaces`): a unit
+  // that takes more since is drawn for a moment over what stands beside it.
+  // The models of a unit change by an edit only, as the bus of a device does.
+  const roomsRef = useRef<SymbolsSeen>(NO_SYMBOLS_SEEN);
+  // The same, for the render, as `hungSeen` is.
+  const [roomsSeen, setRoomsSeen] = useState<SymbolsSeen>(NO_SYMBOLS_SEEN);
+  const roomsNow = useMemo(() => symbolRooms(nodes), [nodes]);
+  const editRevision = useEditJournalStore((s) => s.revision);
+  const grown = useMemo(() => {
+    const ours =
+      roomsSeen.caseKey === caseKey &&
+      (roomsSeen.topology === topology || editRevision > roomsSeen.revision);
+    return ours ? resized(roomsSeen.rooms, roomsNow) : [];
+  }, [roomsSeen, roomsNow, caseKey, topology, editRevision]);
   const inTransit = useMemo(() => {
+    if (grown.length > 0) return true;
     if (hungSeen.caseKey !== caseKey) return false;
     return nodes.some((n) => {
       if (!HUNG_TYPES.has(n.type ?? '')) return false;
       const before = hungSeen.on.get(n.id);
       return before !== undefined && before !== (n.data as { parentBus?: unknown }).parentBus;
     });
-  }, [nodes, caseKey, hungSeen]);
+  }, [nodes, caseKey, hungSeen, grown]);
+  // React Flow measures a node a moment after it is first drawn, and the
+  // picture until then is made with the size a node is taken to have. A box
+  // taken too wide stands in the way of a line that is clear of the real one,
+  // and the way round it would take the place of the route the layout holds:
+  // what is kept is of a picture whose devices have all been measured.
+  const measured = useMemo(
+    () => nodes.every((n) => (n.type ?? 'bus') === 'bus' || sizes.has(n.id)),
+    [nodes, sizes],
+  );
   // Not from a graph whose positions are a render behind its layout (a
   // snapshot that was just restored, a layout that was just reset and whose
   // automatic arrangement is still on its way), and not from the edges of
@@ -1595,7 +1641,7 @@ function SldCanvasInner({
   // diagram yet, and routes kept from it would stand in for the ones the
   // layout brings.
   useEffect(() => {
-    if (dragging || !coordsAreCurrent || settled === null || inTransit) return;
+    if (dragging || !measured || !coordsAreCurrent || settled === null || inTransit) return;
     if (baseGraph === null || edges !== baseGraph.edges) return;
     if (settled.routes === draftRoutes) draftRoutesRoundsRef.current = 0;
     // Until the fields of the models are in, a draft is drawn without what
@@ -1672,7 +1718,17 @@ function SldCanvasInner({
     // case that was open, and what is drawn for that moment is the new
     // system under the name of the old one.
     if (routesToFollowRef.current) persistRequestedRef.current = true;
-  }, [settled, draftRoutes, dragging, coordsAreCurrent, baseGraph, edges, inTransit, draftsUnread]);
+  }, [
+    settled,
+    draftRoutes,
+    dragging,
+    measured,
+    coordsAreCurrent,
+    baseGraph,
+    edges,
+    inTransit,
+    draftsUnread,
+  ]);
 
   // How the lines run among the drafts is kept with the drafts
   // (`KeptDraftRoutes`): the ways round them that the picture is made with,
@@ -1684,7 +1740,8 @@ function SldCanvasInner({
   // the case before it, and that picture must not take the place of the one
   // kept for that case.
   useEffect(() => {
-    if (dragging || !coordsAreCurrent || settled === null || inTransit || draftsUnread) return;
+    if (dragging || !measured || !coordsAreCurrent || settled === null) return;
+    if (inTransit || draftsUnread) return;
     if (caseKey === null || baseGraph === null) return;
     if (edges !== baseGraph.edges || nodes !== baseGraph.nodes) return;
     useDraftsStore
@@ -1702,6 +1759,7 @@ function SldCanvasInner({
     settled,
     draftRoutes,
     dragging,
+    measured,
     coordsAreCurrent,
     baseGraph,
     nodes,
@@ -1734,6 +1792,9 @@ function SldCanvasInner({
       toSettleRef.current.add(id);
     }
     setDragOverrides(next);
+    useCaseStore
+      .getState()
+      .noteHandPlaces(Object.fromEntries(arrived.map((id) => [id, next[id]!])));
     useDraftsStore.getState().forgetPlacements(arrived);
   }, [baseGraph, placed, setDragOverrides]);
 
@@ -1863,6 +1924,123 @@ function SldCanvasInner({
     draftsUnread,
   ]);
 
+  // ---- The diagram holds still while the system is edited -------------------
+  //
+  // Only Tidy, a re-layout and the hands of the user move what has a place. An
+  // element that is added or deleted changes the shape of the graph, and with
+  // it what the automatic arrangement would make of the whole of it, so as an
+  // edit is made (the edit journal counts them, before the new topology is
+  // asked for) everything that is drawn is kept where it stands, as if it had
+  // been put there (`dragOverrides`, `routeOverrides`). Nothing is written for
+  // that, and it is no step for Undo: nothing moved. `stoodRef` remembers
+  // where the nodes of this case stood, so that one an Undo brings back comes
+  // back to its place.
+  const stoodRef = useRef<{ caseKey: string | null; at: Map<string, { x: number; y: number }> }>({
+    caseKey: null,
+    at: new Map(),
+  });
+  // The new buses there was no room for in view, until the diagram is fitted to show them.
+  const toShowRef = useRef<string[]>([]);
+  const topologyNow = useLatest(topology);
+  const caseKeyNow = useLatest(caseKey);
+  useEffect(
+    () =>
+      useEditJournalStore.subscribe((state, before) => {
+        if (state.revision === before.revision) return;
+        const [last, graph] = [hungRef.current, baseGraphRef.current];
+        // The diagram as it was at rest, of this system and this case.
+        if (graph === null || last.topology === null) return;
+        if (last.topology !== topologyNow.current || last.caseKey !== caseKeyNow.current) return;
+        const drawn = nodesRef.current.filter((n) => n.type !== DRAFT_NODE_TYPE);
+        if (stoodRef.current.caseKey !== last.caseKey) {
+          stoodRef.current = { caseKey: last.caseKey, at: new Map() };
+        }
+        for (const n of drawn) stoodRef.current.at.set(n.id, { ...n.position });
+        const { positions, routes } = arrangementOf(
+          drawn,
+          graph.edges.filter((edge) => draftIdOf(edge) === null),
+        );
+        const { dragOverrides: moved, routeOverrides: routed } = useCaseStore.getState();
+        useCaseStore.getState().setArrangement({
+          dragOverrides: { ...positions, ...moved },
+          routeOverrides: {
+            ...Object.fromEntries(Object.entries(routes).filter(([, route]) => route !== null)),
+            ...routed,
+          },
+        });
+      }),
+    [topologyNow, caseKeyNow],
+  );
+  // What an edit brought gets its place before it is first drawn: an element
+  // that was there before, the one it had; a new bus, free ground in view
+  // (`placesForNewBuses`). A new device stands by its bus, where `buildGraph`
+  // finds room. The first bus of a system has nothing to keep clear of.
+  useEffect(() => {
+    const last = hungRef.current;
+    if (last.topology === null || last.topology === topology || last.caseKey !== caseKey) return;
+    if (useEditJournalStore.getState().revision === last.revision) return;
+    const before = nodeIdsOf(last.topology);
+    const arrived = [...nodeIdsOf(topology)].filter((id) => !before.has(id));
+    const drawn = nodesRef.current;
+    const bars = new Map(
+      drawn
+        .filter((n) => n.type === 'bus' && before.has(n.id))
+        .map((n) => [n.id, middleOfBar(n.position)]),
+    );
+    if (arrived.length === 0 || bars.size === 0) return;
+    const { dragOverrides: held } = useCaseStore.getState();
+    const { place, placements: given } = useDraftsStore.getState();
+    const buses = new Set(topology.buses.map((bus) => String(bus.idx)));
+    const added: string[] = [];
+    const back: DragOverrides = {};
+    for (const id of arrived) {
+      if (held[id] !== undefined || given[id] !== undefined) continue;
+      const stood = stoodRef.current.caseKey === caseKey ? stoodRef.current.at.get(id) : undefined;
+      if (stood !== undefined && buses.has(id)) place(id, middleOfBar(stood));
+      else if (stood !== undefined) back[id] = stood;
+      else if (buses.has(id) && storedSidecar?.coordinates[id] === undefined) added.push(id);
+    }
+    if (Object.keys(back).length > 0) setDragOverrides({ ...held, ...back });
+    if (added.length === 0) return;
+    const pane = canvasRef.current?.querySelector('.react-flow')?.getBoundingClientRect();
+    const inDiagram = ({ left, top, right, bottom }: DOMRect): Rect => {
+      const from = rf.screenToFlowPosition({ x: left, y: top });
+      const to = rf.screenToFlowPosition({ x: right, y: bottom });
+      return { left: from.x, top: from.y, right: to.x, bottom: to.y };
+    };
+    let view: Rect | null = null;
+    if (pane !== undefined && pane.width > 0 && pane.height > 0) {
+      view = inDiagram(pane);
+    }
+    const over = [...document.querySelectorAll(HIDES_THE_DIAGRAM)].map((panel) =>
+      inDiagram(panel.getBoundingClientRect()),
+    );
+    const places = placesForNewBuses(added, topology, {
+      bars,
+      boxes: drawn
+        .filter((n) => n.type !== 'bus')
+        .map((n) => boxOf(n, drawnRef.current.sizes.get(n.id)))
+        .concat(
+          drawn
+            .filter((n) => n.type === 'bus')
+            .map(({ id, position: { x, y } }) => {
+              const bar = drawnRef.current.connections.bars.get(id);
+              return {
+                left: x + (bar?.start ?? 0),
+                right: x + (bar?.end ?? BAR_LENGTH),
+                top: y,
+                bottom: y + BAR_THICKNESS,
+              };
+            }),
+        ),
+      lines: [...drawnRef.current.connections.routes.values()].map((route) => route.points),
+      view,
+      over,
+    });
+    for (const [id, at] of places.at) place(id, at);
+    if (places.outOfView) toShowRef.current = [...places.at.keys()];
+  }, [topology, caseKey, storedSidecar, setDragOverrides, rf]);
+
   // A generator, load or shunt of the system that came to be on another bus
   // (the end of its connector was dragged there, or an Undo took that back)
   // is held to what a draft that is given its bus is held to: where its
@@ -1921,7 +2099,7 @@ function SldCanvasInner({
           pane,
         )
       ) {
-        void rf.setCenter(at.x + width / 2, at.y + height / 2, {
+        void goTo(at.x + width / 2, at.y + height / 2, {
           zoom: rf.getZoom(),
           duration: 250,
         });
@@ -1934,6 +2112,7 @@ function SldCanvasInner({
       setDragOverrides({ ...useCaseStore.getState().dragOverrides, ...moves });
     }
   }, [
+    goTo,
     nodes,
     baseGraph,
     dragging,
@@ -1944,6 +2123,62 @@ function SldCanvasInner({
     topology,
     setDragOverrides,
     rf,
+  ]);
+
+  // A unit that gained or lost models, or had its chain drawn out or folded, is
+  // drawn wider or narrower than it was when it was placed (`growth.ts`).
+  useEffect(() => {
+    if (dragging || !coordsAreCurrent || baseGraph === null || nodes !== baseGraph.nodes) return;
+    const last = roomsRef.current;
+    const looked = last.caseKey === caseKey && last.topology === topology;
+    if (looked && sameRooms(last.rooms, roomsNow)) return;
+    if (grown.length > 0) {
+      const { dragOverrides: held, handPlaces, noteHandPlaces } = useCaseStore.getState();
+      const at = new Map(nodes.map((n) => [n.id, n.position]));
+      const byHand = new Set(
+        Object.entries(handPlaces)
+          .filter(([id, { x, y }]) => at.get(id)?.x === x && at.get(id)?.y === y)
+          .map(([id]) => id),
+      );
+      const graphEdges = baseGraph.edges as ConnectionEdge[];
+      const moves = grownPlaces(nodes, graphEdges, grown, {
+        before: last.rooms,
+        byHand,
+        connections,
+        picture: drawnRef.current.options,
+        step: useLayoutStore.getState().sldSnapToGrid ? GRID_STEP : undefined,
+        pictures: graphEdges.length > DROP_PICTURES_UP_TO ? DROP_PICTURES_LARGE : DROP_PICTURES,
+      });
+      if (moves.size > 0) {
+        const places = Object.fromEntries(moves);
+        setDragOverrides({ ...held, ...places });
+        // One that only grew about its middle still stands where the hand put it.
+        noteHandPlaces(Object.fromEntries([...moves].filter(([id]) => byHand.has(id))));
+        // A chain that is drawn out is written, and what gave way to it with it.
+        if (looked) persistRequestedRef.current = true;
+      }
+    }
+    const seen: SymbolsSeen = {
+      caseKey,
+      topology,
+      // An edit counts from when its topology is drawn, not from when it is sent.
+      revision: looked ? last.revision : editRevision,
+      rooms: roomsNow,
+    };
+    roomsRef.current = seen;
+    setRoomsSeen(seen);
+  }, [
+    nodes,
+    baseGraph,
+    dragging,
+    coordsAreCurrent,
+    connections,
+    caseKey,
+    topology,
+    editRevision,
+    grown,
+    roomsNow,
+    setDragOverrides,
   ]);
 
   // The lines that are routed by hand, counted for the commands that reset
@@ -1975,7 +2210,13 @@ function SldCanvasInner({
   useEffect(() => {
     if (!primaryPath) return;
     const path = primaryPath;
-    return () => flushPendingSidecarPut(path);
+    const flush = () => flushPendingSidecarPut(path);
+    // A reload or a closed tab unmounts nothing, and would drop the last move.
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
   }, [primaryPath]);
 
   // The line, transformer or device connector whose route is being moved by
@@ -2003,11 +2244,15 @@ function SldCanvasInner({
       }
       // Controllers carry a sub-kind on the `'controller'` SelectedElement
       // variant (Unit 18). Prefer the sub-kind already stamped on the node
-      // by buildGraph; fall back to re-deriving from the model class.
+      // by buildGraph; fall back to the group of the model.
       if (rawKind === 'controller') {
-        const cd = node.data as { kind?: string; subKind?: ControllerSubKind };
+        const cd = node.data as {
+          kind?: string;
+          group?: string | null;
+          subKind?: ControllerSubKind;
+        };
         const modelClass = cd.kind ?? '';
-        const subKind = cd.subKind ?? subKindForControllerClass(modelClass);
+        const subKind = cd.subKind ?? subKindForControllerClass(modelClass, cd.group);
         setSelectedElement({ kind: 'controller', subKind, modelClass, idx: String(idx) });
         setSelectedNodeId(node.id, from);
         return;
@@ -2219,10 +2464,9 @@ function SldCanvasInner({
           connector === undefined
             ? 0
             : Math.sign(Math.round(connector.points[1]![0] - connector.points[0]![0]));
-        // A node object without its measured size makes React Flow measure
-        // the node again, and report the size again, each time the object is
-        // replaced. Handing the size back keeps one measurement per node.
-        const measured = sizes.get(n.id);
+        // The size React Flow reported for this node, handed back so that it
+        // keeps one measurement per node (`NOT_MEASURED` until there is one).
+        const measured = sizes.get(n.id) ?? NOT_MEASURED;
         // The P / Q readout of a generator or load stands right of a
         // connector that runs straight out of the face it hangs off. Where
         // another connector runs through it there (a line lands on the bar
@@ -2247,7 +2491,7 @@ function SldCanvasInner({
             : undefined;
         return {
           ...n,
-          ...(measured !== undefined ? { measured } : {}),
+          measured,
           selected,
           className,
           data: {
@@ -2367,7 +2611,7 @@ function SldCanvasInner({
     if (!node && !line) return;
     const currentZoom = rf.getZoom();
     const centre = node ? centreOf(node, sizes.get(node.id)) : routeMidpoint(line!.points);
-    rf.setCenter(centre.x, centre.y, {
+    goTo(centre.x, centre.y, {
       zoom: useSldStore.getState().selectedOnDiagram ? currentZoom : locateZoom(currentZoom),
       duration: 250,
     });
@@ -2387,37 +2631,17 @@ function SldCanvasInner({
   // bus is then picked (`wiring`), by a click on it or by a drag that ends
   // on it (`SldWiring`).
   const sessionId = useSessionStore((s) => s.sessionId);
-  const pfRunning = usePflowStore((s) => s.isRunning);
+  const runUnderWay = useRunUnderWay();
   const editElements = useEditElements();
-  // Why no element of the system can be moved to another bus while a run has
-  // fixed it, and the way out: the words every such place has (`runLock.ts`).
-  const lockedByRun = topology.state === 'committed';
-  const runLocksMoves = runLockNotice(useReloadDiscardsEdits());
   // Why no element of the system can be moved to another bus now. A draft
   // can always: it is not in the system.
   const moveBlocked =
     sessionId === null
       ? 'The server session is not ready yet.'
-      : lockedByRun
-        ? runLocksMoves
-        : pfRunning
-          ? 'Wait for the power flow to finish.'
-          : editElements.isPending
-            ? 'The last move is still being made.'
-            : null;
-  const sayBlocked = useCallback(
-    (reason: string) => {
-      toast.info('Not moved to another bus', {
-        description: reason,
-        duration: 8_000,
-        // The way out of a run's lock, on the notice that says it.
-        ...(reason === runLocksMoves
-          ? { action: { label: 'Reset run', onClick: () => void requestResetRun() } }
-          : {}),
-      });
-    },
-    [runLocksMoves],
-  );
+      : (runUnderWay ?? (editElements.isPending ? 'The last move is still being made.' : null));
+  const sayBlocked = useCallback((reason: string) => {
+    toast.info('Not moved to another bus', { description: reason, duration: 8_000 });
+  }, []);
   const busCount = topology.buses.length;
   const startDraw = useCallback(
     (model: BranchKind, from: string | null = null) => {
@@ -2479,7 +2703,7 @@ function SldCanvasInner({
       const noun = BRANCH_NOUN[drawingModel];
       toast.success(`Draft ${noun} drawn from bus ${from} to bus ${to}`, {
         description:
-          'It is dashed until it is in the system: fill in what its form in the Inspector still asks for and press Add to system. No run sees it before that.',
+          'It is dashed until it is in the system: fill in what its form in the Properties tab still asks for and press Add to system. No run sees it before that.',
         duration: 8_000,
       });
     },
@@ -2501,7 +2725,7 @@ function SldCanvasInner({
         if (draft === undefined || !connectsToBus(draftFields(draft, schema))) {
           toast.info(`${capitalised(wiredName(node))} is not connected to a bus`, {
             description:
-              'What it acts on is picked in its form in the Inspector. It stays where it stands on the diagram.',
+              'What it acts on is picked in its form in the Properties tab. It stays where it stands on the diagram.',
           });
           return;
         }
@@ -2762,8 +2986,8 @@ function SldCanvasInner({
           description: [
             moved === '' ? '' : `It was placed in the nearest free place. ${moved}`,
             fields.length > 1
-              ? 'Pick the two buses it runs between in its form in the Inspector, or drag it onto the bar of the bus it starts at.'
-              : 'Pick its bus in its form in the Inspector, or drag it onto the bar or the name of a bus.',
+              ? 'Pick the two buses it runs between in its form in the Properties tab, or drag it onto the bar of the bus it starts at.'
+              : 'Pick its bus in its form in the Properties tab, or drag it onto the bar or the name of a bus.',
           ]
             .filter((part) => part !== '')
             .join(' '),
@@ -2792,7 +3016,7 @@ function SldCanvasInner({
         const corners = [position, { x: position.x + width, y: position.y + height }];
         const onScreen = corners.map((corner) => rf.flowToScreenPosition(corner));
         if (pane !== undefined && !withinPane(onScreen, pane)) {
-          void rf.setCenter(position.x + width / 2, position.y + height / 2, {
+          void goTo(position.x + width / 2, position.y + height / 2, {
             zoom: rf.getZoom(),
             duration: 250,
           });
@@ -2800,7 +3024,7 @@ function SldCanvasInner({
       }
       return draft;
     },
-    [caseKey, rf, schema, topology, connectDraft],
+    [caseKey, rf, goTo, schema, topology, connectDraft],
   );
   /**
    * The bus under the pointer of `e`, within the reach a drop is aimed with:
@@ -2908,21 +3132,43 @@ function SldCanvasInner({
   //
   // Commands of the palette and of the right-click menu; the registry reaches
   // the canvas through the bridge in ``store/sld.ts``.
-  // A fit shows the whole diagram clear of the minimap and the zoom controls
-  // (`fitPadding`), from the Fit View button of those controls as well.
+  // A fit shows the whole diagram clear of the minimap, the zoom controls and the
+  // legends (`fitPadding`), from the Fit View button of those controls as well.
+  const legendsRef = useRef<HTMLDivElement | null>(null);
+  const onViewMoved = useCallback((event: unknown) => {
+    const fit = fitRef.current;
+    if (fit !== null && (event !== null || Date.now() > fit.until)) fit.moved = true;
+  }, []);
   const fitWithin = useCallback(
     (duration: number) => {
       const surface = canvasRef.current;
+      if (surface === null) {
+        void rf.fitView({ duration });
+        return;
+      }
       const bounds = rf.getNodesBounds(nodesRef.current);
-      const padding =
-        surface === null
-          ? undefined
-          : fitPadding({ width: surface.clientWidth, height: surface.clientHeight }, bounds);
-      void rf.fitView({ duration, ...(padding !== undefined ? { padding } : {}) });
+      const pane = { width: surface.clientWidth, height: surface.clientHeight };
+      const legend = cornerOf(legendsRef.current, surface);
+      const padding = fitPadding(pane, bounds, legend);
+      fitRef.current = {
+        until: Date.now() + duration + FIT_SETTLES_MS,
+        moved: false,
+        legend: legend?.height ?? 0,
+        pane,
+      };
+      void rf.fitView({ duration, padding });
     },
     [rf],
   );
   const fitView = useCallback(() => fitWithin(250), [fitWithin]);
+  // A new bus that found no room in view: the diagram is shown whole, with it.
+  useEffect(() => {
+    if (toShowRef.current.length === 0) return;
+    const drawn = new Set(nodes.map((n) => n.id));
+    if (!toShowRef.current.every((id) => drawn.has(id))) return;
+    toShowRef.current = [];
+    fitWithin(250);
+  }, [nodes, fitWithin]);
   // React Flow fits a diagram when it first draws it, to the edges of the
   // pane. Once every node has been measured it is fitted again, clear of
   // what floats over the corners.
@@ -2945,32 +3191,89 @@ function SldCanvasInner({
     const gained = (drawer?.clientHeight ?? 0) - DRAWER_STRIP_PX;
     if (!drawerKeepsTooSmall(pane, gained, rf.getNodesBounds(nodes))) return;
     layout.setDrawerLoweredForDiagram(true);
+    // The diagram is fitted again once the pane has the room (below).
     layout.setBottomDrawerCollapsed(true);
-    toast.info('The bottom drawer was lowered to its tabs', {
+    toast.info('The System bar was lowered to its tabs', {
       description:
-        'The diagram was too small to read in the room it had. Click a tab of the drawer (Buses, Lines, Analysis) to open it again; it stays as you leave it from now on.',
+        'The diagram was too small to read in the room it had. Click a tab of the bar (Buses, Lines, Generators) to open it again; it stays as you leave it from now on.',
       duration: 10_000,
     });
-    // Fitted again once the pane has the room.
-    if (typeof ResizeObserver === 'undefined') return;
+  }, [nodes, sizes, fitWithin, rf]);
+
+  // The diagram was fitted to the pane as it was then. It is fitted again when the
+  // pane takes another size (a larger window, a drawer that is dragged, a sidebar
+  // that is folded) and when the legends come over it with the first power flow or
+  // grow, unless the view was moved since: then it is where the user wants it.
+  const drawn = coords !== null;
+  useEffect(() => {
+    const [legends, surface] = [legendsRef.current, canvasRef.current];
+    if (surface === null || typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      if (surface.clientHeight <= pane.height) return;
-      observer.disconnect();
-      fitWithin(0);
+      // React Flow takes the new size of the pane in the same round.
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const fit = fitRef.current;
+        const { clientWidth: width, clientHeight: height } = surface;
+        if (fit === null || fit.moved || width === 0 || height === 0) return;
+        if (width !== fit.pane.width || height !== fit.pane.height) fitWithin(0);
+        else if ((cornerOf(legends, surface)?.height ?? 0) > fit.legend) fitWithin(250);
+      });
     });
     observer.observe(surface);
-    const giveUp = window.setTimeout(() => observer.disconnect(), 2000);
+    if (legends !== null) observer.observe(legends);
     return () => {
-      window.clearTimeout(giveUp);
+      window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [nodes, sizes, fitWithin, rf]);
+    // The legends have their place once the diagram is drawn, and not before.
+  }, [drawn, fitWithin]);
+
+  // An element that is added in a form, by an agent or by Redo can come to stand
+  // out of view, and so can everything when the diagram is laid out again for it.
+  // The view then goes to what was added (`revealAdded`), or to the ends of a line
+  // that was. A new element is placed first and laid out a moment later, so it is
+  // followed for as long as that takes.
+  const knownRef = useRef<ReadonlySet<string> | null>(null);
+  const addedRef = useRef<{ ids: string[]; until: number }>({ ids: [], until: 0 });
+  useEffect(() => {
+    if (!fittedRef.current) return;
+    const own = nodes.filter((node) => draftIdOf(node) === null);
+    const known = knownRef.current;
+    const now = new Set([...own.map((node) => node.id), ...edges.map((edge) => edge.id)]);
+    knownRef.current = now;
+    if (known === null) return;
+    const added = own.filter((node) => !known.has(node.id)).map((node) => node.id);
+    for (const edge of edges) {
+      if (!known.has(edge.id) && draftIdOf(edge) === null) added.push(edge.source, edge.target);
+    }
+    if (added.length > 0) addedRef.current = { ids: added, until: Date.now() + REVEAL_MS };
+    if (dragging) addedRef.current = { ids: [], until: 0 };
+    const { ids, until } = addedRef.current;
+    if (ids.length === 0 || Date.now() > until) return;
+    const found = own.filter((node) => ids.includes(node.id));
+    if (found.length === 0 || !found.every((node) => sizes.has(node.id))) return;
+    const pane = canvasRef.current?.querySelector('.react-flow')?.getBoundingClientRect();
+    if (pane === undefined) return;
+    const middles = found.map((node) => centreOf(node, sizes.get(node.id)));
+    const zoom = rf.getZoom();
+    const way = revealAdded(
+      middles.map((at) => rf.flowToScreenPosition(at)),
+      pane,
+      rf.getNodesBounds(nodes),
+      zoom,
+    );
+    if (way === 'fit') fitWithin(250);
+    else if (way === 'centre') {
+      const at = middles[0]!;
+      void goTo(at.x, at.y, { zoom: locateZoom(zoom), duration: 250 });
+    }
+  }, [nodes, edges, sizes, dragging, fitWithin, rf, goTo]);
 
   // In a short pane what floats over the top left corner (the draw buttons,
   // the legends) would reach down onto the zoom controls of the bottom left
   // one: it stands beside their column then.
   const [shortPane, setShortPane] = useState(false);
-  const drawn = coords !== null;
   useEffect(() => {
     const surface = canvasRef.current;
     if (surface === null || typeof ResizeObserver === 'undefined') return;
@@ -3012,19 +3315,18 @@ function SldCanvasInner({
           };
         }),
       );
-      if (to === null) void rf.zoomTo(FULL_ZOOM, { duration: 250 });
-      else void rf.setCenter(to.x, to.y, { zoom: FULL_ZOOM, duration: 250 });
+      if (to === null) void zoomTo(FULL_ZOOM, { duration: 250 });
+      else void goTo(to.x, to.y, { zoom: FULL_ZOOM, duration: 250 });
       return;
     }
     const centre = centreOf(node, sizes.get(node.id));
-    void rf.setCenter(centre.x, centre.y, { zoom: FULL_ZOOM, duration: 250 });
-  }, [rf, sizes, drawnNodeIdOf]);
+    void goTo(centre.x, centre.y, { zoom: FULL_ZOOM, duration: 250 });
+  }, [goTo, zoomTo, sizes, drawnNodeIdOf]);
 
   // Forget where things were put: the drags of this visit (``dragOverrides``),
   // the control chains drawn out in it, and the layout saved beside the case.
-  // The diagram is then laid out as when the case first opened, with the case's
-  // own curated layout if it has one and ELK otherwise. The server has no way to
-  // delete a sidecar, so it is replaced by one with no placement in it, which the
+  // The diagram is then arranged as that of a case with no layout beside it. The
+  // server has no way to delete a sidecar, so it is replaced by one with no placement in it, which the
   // canvas reads as none (``hasSavedPositions``); the figure settings are not
   // placement and stay. A layout placed by hand is work, so the toast offers
   // Undo, which puts all of it back.
@@ -3414,9 +3716,9 @@ function SldCanvasInner({
         );
       if (shown) return;
       const middle = routeMidpoint(points);
-      void rf.setCenter(middle.x, middle.y, { zoom: locateZoom(zoom), duration: 250 });
+      void goTo(middle.x, middle.y, { zoom: locateZoom(zoom), duration: 250 });
     },
-    [locked, tidying, rf],
+    [locked, tidying, rf, goTo],
   );
   // The same line given back to the automatic routing, as Reset route on its bar does.
   const resetRouteOf = useCallback(
@@ -3879,7 +4181,7 @@ function SldCanvasInner({
         setSelectedElement({ kind: 'line', idx: String(idx) });
         useSldStore.getState().clearSelectedNodeId();
         const middle = routeMidpoint(route.points);
-        void rf.setCenter(middle.x, middle.y, { zoom, duration: 250 });
+        void goTo(middle.x, middle.y, { zoom, duration: 250 });
         return;
       }
       const node = nodesRef.current.find((n) => n.id === row.id);
@@ -3887,9 +4189,9 @@ function SldCanvasInner({
       setRouteEditId(null);
       selectNode(node);
       const centre = centreOf(node, sizes.get(node.id));
-      void rf.setCenter(centre.x, centre.y, { zoom, duration: 250 });
+      void goTo(centre.x, centre.y, { zoom, duration: 250 });
     },
-    [rf, selectNode, setSelectedElement, sizes, locked, tidying],
+    [rf, goTo, selectNode, setSelectedElement, sizes, locked, tidying],
   );
   // The choices are settings of the diagram and are kept like the connector
   // style: in the store for this visit, in the layout every save sends, and
@@ -4154,6 +4456,7 @@ function SldCanvasInner({
               onEdgeContextMenu={onEdgeContextMenu}
               onSelectionContextMenu={onSelectionContextMenu}
               fitView
+              onMove={onViewMoved}
               minZoom={MIN_ZOOM}
               ariaLabelConfig={locked ? ARIA_LABELS_LOCKED : ARIA_LABELS_UNLOCKED}
               // The padlock of the controls sets this in React Flow's own
@@ -4256,7 +4559,7 @@ function SldCanvasInner({
               />
               {/* Without the sentences under their rows where the pane is
                   short: whole, the lower one was cut off by the bottom of it. */}
-              <div className="flex w-[200px] flex-col gap-1.5">
+              <div ref={legendsRef} className="flex w-[200px] flex-col gap-1.5">
                 <SldVoltageLegend compact={shortPane} />
                 <SldLimitsLegend compact={shortPane} />
               </div>
@@ -4265,6 +4568,7 @@ function SldCanvasInner({
                 any; and under them the values of the power flow that have
                 no clear place on it, while there are any. */}
             <div className="pointer-events-none absolute top-0.5 right-2 z-10 flex flex-col items-end gap-1.5">
+              <DiagramSource className="pointer-events-auto" />
               <SldDraftsIndicator
                 rows={draftList}
                 selectedId={pickedDraftId}
@@ -4480,7 +4784,29 @@ function ConnectivityRecomputeButton() {
 }
 
 const NO_SIZES: ReadonlyMap<string, NodeSize> = new Map();
+/**
+ * The `measured` of a node whose size React Flow has not reported yet: there,
+ * and empty. A node handed over without the field is one to start afresh to
+ * React Flow, which forgets the handles it has read off it (`parseHandles` in
+ * `@xyflow/system`), and it reads them again only when the size of the node on
+ * the page changes. The size is read, and reported, between a render and the
+ * effect that hands the nodes of that render over, so nodes that were made
+ * before the report can arrive after it. Without the field they took the
+ * handles away for good, and an edge between nodes with no handles is not
+ * drawn.
+ */
+const NOT_MEASURED: NonNullable<Node['measured']> = {};
 const NO_IDS: readonly string[] = [];
+
+/** How far `element` reaches from the top left corner of `surface`, or `null` with nothing in it. */
+function cornerOf(
+  element: HTMLElement | null,
+  surface: HTMLElement,
+): { width: number; height: number } | null {
+  if (element === null) return null;
+  const [box, pane] = [element.getBoundingClientRect(), surface.getBoundingClientRect()];
+  return box.height === 0 ? null : { width: box.right - pane.left, height: box.bottom - pane.top };
+}
 
 /**
  * Whether `node` is the one that is selected: the element the inspector shows
@@ -4497,6 +4823,21 @@ function isSelectedNode(
     nodeId === node.id
   );
 }
+
+/** How many notices of where something came to stand were shown: each takes the place of the last. */
+let placedNotices = 0;
+function sayPlaced(title: string, opts: ToastOpts): void {
+  // Several moves in a row would else stack them over the diagram that is being arranged.
+  toast.dismiss(`sld-placed-${placedNotices}`);
+  placedNotices += 1;
+  toast.info(title, { ...opts, id: `sld-placed-${placedNotices}` });
+}
+
+/** How long after a fit was asked for, and has run, the view can still be on its way, in ms. */
+const FIT_SETTLES_MS = 1000;
+
+/** How long after an element was added its place in a new layout is waited for, in ms. */
+const REVEAL_MS = 3000;
 
 /**
  * The middle of `node`'s box, which is what the view is centred on: its
@@ -4562,6 +4903,40 @@ function withMeasuredSizes(
     next.set(c.id, { width: measured.width, height: measured.height });
   }
   return next ?? held;
+}
+
+/** What stands over a part of the diagram: its own panels, and the form elements are added from. */
+const HIDES_THE_DIAGRAM = [
+  '.react-flow__minimap',
+  '.react-flow__controls',
+  '[data-testid="sld-voltage-legend"]',
+  '[data-testid="sld-limits-legend"]',
+  '[data-testid="add-element-panel"]',
+].join(', ');
+
+/** The ids of the nodes a system is drawn with, controllers apart. */
+function nodeIdsOf(topology: TopologySummary): Set<string> {
+  const ids = new Set(topology.buses.map((bus) => String(bus.idx)));
+  for (const entry of topology.generators ?? []) ids.add(`generator-${String(entry.idx)}`);
+  for (const entry of topology.loads ?? []) ids.add(`load-${String(entry.idx)}`);
+  for (const entry of topology.shunts ?? []) ids.add(`shunt-${String(entry.idx)}`);
+  return ids;
+}
+
+/** The box of a node, as measured or, before that, as it is taken to be. */
+function boxOf(node: Node, size: NodeSize | undefined): Rect {
+  const { x, y } = node.position;
+  return {
+    left: x,
+    top: y,
+    right: x + (size?.width ?? node.initialWidth ?? 0),
+    bottom: y + (size?.height ?? node.initialHeight ?? 0),
+  };
+}
+
+/** The middle of the bar of a bus whose node stands at `position`. */
+function middleOfBar({ x, y }: { x: number; y: number }): { x: number; y: number } {
+  return { x: x + BAR_LENGTH / 2, y: y + BAR_THICKNESS / 2 };
 }
 
 /** Where every node that can be moved stands, by node id: the form the drags are kept in. */
@@ -4715,7 +5090,7 @@ function routeNameOf(edge: Pick<Edge, 'id' | 'type' | 'data'>): string {
 
 /**
  * What a device or a draft is called where it is connected to a bus:
- * `load PQ_3`, `generator 2`, `draft PQ load 12`. Many cases name their
+ * `load PQ_3`, `generator 2`, `draft load 12`. Many cases name their
  * devices by a number, which says nothing without what it is a number of.
  */
 function wiredName(node: Pick<Node, 'id' | 'type' | 'data'>): string {

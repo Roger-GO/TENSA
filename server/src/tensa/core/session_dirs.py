@@ -1,7 +1,7 @@
 """Per-session scratch directories under ``<workspace>/.sessions/``.
 
-Clone-on-write editing (Unit 21) keeps each session's working copies in
-``<workspace>/.sessions/<session_id>/``. The server removes that directory when
+What a session writes for itself (an exchange file for another engine, Julia's
+files) goes in ``<workspace>/.sessions/<session_id>/``. The server removes that directory when
 the session closes, but a server that is killed (SIGKILL, a crash, power loss)
 leaves it behind. This module holds the bookkeeping that lets the next server
 clean up after it without touching a directory a live server is still using:
@@ -17,8 +17,8 @@ clean up after it without touching a directory a live server is still using:
 - **Robust removal.** ``remove_tree`` is ``shutil.rmtree`` that clears the
   read-only bit Windows refuses to delete through.
 
-``core/session/`` (the parent) and ``core/clone_manager.py`` (inside the
-worker) both import from here, so this module stays free of heavy imports.
+``core/session/`` (the parent) and the engines' adapters (inside the worker)
+both import from here, so this module stays free of heavy imports.
 """
 
 from __future__ import annotations
@@ -300,7 +300,7 @@ def _clear_readonly_and_retry(
     """``shutil.rmtree`` ``onexc`` handler.
 
     Windows refuses to delete a read-only file (or a directory holding one), and
-    a case file copied into a clone keeps the source's read-only bit. Clear the
+    a case file copied into one keeps the source's read-only bit. Clear the
     bit and run the failed call once more. Any other failure, and a retry that
     fails again, is raised as it happened.
     """

@@ -16,13 +16,13 @@ const SUMMARY: PflowSummary = {
 };
 
 describe('summaryRows', () => {
-  it('lists the rows in the order they add up, with the slack last', () => {
+  it('lists the rows in the order they add up, with the slack under the generation it is part of', () => {
     expect(summaryRows(SUMMARY).map((r) => r.id)).toEqual([
       'generation',
+      'slack',
       'load',
       'shunt',
       'loss',
-      'slack',
     ]);
   });
 
@@ -52,7 +52,7 @@ describe('summaryRows', () => {
     };
     const rows = summaryRows(dc);
     expect(rows.map((r) => r.q)).toEqual([null, null, null, null, null]);
-    expect(rows.map((r) => r.p)).toEqual([226.43, 223.7, 0, 2.73, 81.43]);
+    expect(rows.map((r) => r.p)).toEqual([226.43, 81.43, 223.7, 0, 2.73]);
   });
 
   it('leaves the slack row empty when the case has no slack in service', () => {
@@ -67,7 +67,7 @@ describe('summaryRows', () => {
   });
 
   it('balances: generation is load plus shunts plus losses, in P and in Q', () => {
-    const [gen, load, shunt, loss] = summaryRows(SUMMARY);
+    const [gen, load, shunt, loss] = summaryRows(SUMMARY).filter((row) => row.id !== 'slack');
     expect(gen!.p! - load!.p! - shunt!.p! - loss!.p!).toBeCloseTo(0, 1);
     expect(gen!.q! - load!.q! - shunt!.q! - loss!.q!).toBeCloseTo(0, 1);
   });

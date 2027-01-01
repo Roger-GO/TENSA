@@ -1,48 +1,39 @@
-"""The edit log against real ANDES: removing a device, finding what depends on it,
-and what ``Wrapper`` builds on the two (delete, undo, redo).
+"""The edit log against real ANDES: what ``Wrapper`` makes of a delete, an undo and a redo.
 
-ANDES has no call that removes a device, so ``tensa.core.edit_log.remove_device``
-takes one out of the lists a pre-setup System keeps (contract 14 in
-``server/ANDES_VERSIONS.md``). The first tests here are what that contract is held
-to: a System with a device removed is compared, list by list, with one ANDES read
-from a file that never had the device, and then set up and solved beside it.
+ANDES has no call that removes a device, so a delete is made on the case document and the
+System is built from that. The first tests here hold the built System to one ANDES read from
+a file that never had the device, and then set both up and solve them.
 """
 
 from __future__ import annotations
 
 import io
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+from tensa.core import case_edits
 from tensa.core.case_events import event_from_spec
 from tensa.core.disturbance import FaultSpec, ToggleSpec
-from tensa.core.edit_log import (
-    _NOT_REFERENCES,
-    _PAIRED_REFERENCES,
-    _UNTYPED_REFERENCES,
-    AddOp,
-    DeleteOp,
-    EditOp,
-    dependents,
-    is_event,
-    reference_params,
-    referrers,
-    remove_device,
-)
+from tensa.core.edit_log import AddOp, DeleteOp, EditOp
 from tensa.core.errors import (
-    DisturbanceCommitError,
-    DisturbanceValidationError,
     ElementHasDependentsError,
     ElementNotFoundError,
     ElementValidationError,
     SetupFailedError,
 )
 from tensa.core.wrapper import Wrapper
-from tensa.core.wrapper import elements as elements_mod
+from tensa.engines.andes.own_numbers import take_out
+from tensa.engines.andes.references import (
+    _NOT_REFERENCES,
+    _PAIRED_REFERENCES,
+    _UNTYPED_REFERENCES,
+    reference_params,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -67,17 +58,18 @@ def _load(case: str, *addfiles: str) -> Any:
     )
 
 
-def _without(ss: Any, model: str, idx: int | str, tmp_path: Path) -> Any:
-    """The System ANDES reads from ``ss`` written out with one device left out."""
+def _without(ss: Any, devices: Iterable[tuple[str, int | str]], tmp_path: Path) -> Any:
+    """The System ANDES reads from ``ss`` written out with ``devices`` left out."""
     import andes
     from andes.io import json as andes_json
 
     buffer = io.StringIO()
     andes_json.write(ss, buffer, overwrite=True)
     data = json.loads(buffer.getvalue())
-    rows = [row for row in data[model] if row["idx"] != idx]
-    assert len(rows) == len(data[model]) - 1
-    data[model] = rows
+    for model, idx in devices:
+        rows = [row for row in data[model] if row["idx"] != idx]
+        assert len(rows) == len(data[model]) - 1
+        data[model] = rows
     path = tmp_path / "without.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     return andes.load(str(path), setup=False, no_output=True, default_config=True)
@@ -94,59 +86,48 @@ def _same(a: Any, b: Any) -> bool:
         return bool(a == b)
 
 
-def _registries_without(ss: Any, model: str, idx: int | str) -> dict[str, list[Any]]:
-    """Each group's devices, in the order the group holds them, less one device.
+def _assert_same_devices(got: Any, want: Any) -> None:
+    """Every model of ``got`` holds the devices of ``want`` with their params, and every group
+    the same devices.
 
-    Under every name the group goes by: ANDES lists ``ACNode`` as ``ACTopology``
-    too, one object under two names.
-    """
-    own = ss.groups[ss.models[model].group]
-    return {
-        name: [held for held in group._idx2model if not (group is own and held == idx)]
-        for name, group in ss.groups.items()
-    }
-
-
-def _assert_same_devices(got: Any, want: Any, registries: dict[str, list[Any]]) -> None:
-    """Every model of ``got`` holds what ``want`` holds, in the same order, and
-    every group holds ``registries`` (what it held before, less what was removed).
-
-    The params a file does not carry are left out: the ones ANDES does not
-    export, and the ones that copy another model's values (``ExtParam``), which a
-    parser may link early and ``setup()`` fills in either System. A group is not
-    compared with ``want`` for order, because a group that spans models keeps the
-    order its devices were added in, and each file format adds them in its own.
+    The params a file does not carry are left out: the ones ANDES does not export, and the ones
+    that copy another model's values (``ExtParam``), which ``setup()`` fills in either System.
+    So is a load's name, which a file without one gives by the order of the loads.
     """
     from andes.core.param import ExtParam
 
     for name, model in want.models.items():
+        if name in ("Summary", "Output"):  # what an engine wrote about a case, not the case
+            continue
         other = got.models[name]
-        assert other.n == model.n, name
-        assert dict(other.uid) == dict(model.uid), name
+        assert set(other.idx.v) == set(model.idx.v), name
         for param_name, param in model.params.items():
-            if not param.export or isinstance(param, ExtParam):
+            if not param.export or isinstance(param, ExtParam) or param_name == "name":
                 continue
-            mine = list(other.params[param_name].v)
-            theirs = list(param.v)
-            assert len(mine) == len(theirs), (name, param_name)
-            assert all(_same(x, y) for x, y in zip(mine, theirs, strict=True)), (name, param_name)
-        # No list of the model is left longer than the model.
-        for param_name, param in other.params.items():
-            for attr in ("v", "vin", "pu_coeff"):
-                values = getattr(param, attr, None)
-                if isinstance(values, list) or getattr(values, "ndim", 0) >= 1:
-                    assert len(values) in (0, other.n), (name, param_name, attr)
+            for position, idx in enumerate(model.idx.v):
+                mine = other.params[param_name].v[other.uid[idx]]
+                assert _same(mine, param.v[position]), (name, param_name, idx)
     for name, group in want.groups.items():
-        other = got.groups[name]
-        assert list(other._idx2model) == registries[name], name
-        assert dict(other.uid) == {idx: i for i, idx in enumerate(registries[name])}, name
-        assert other.n == group.n, name
-        assert {
-            idx: model.class_name for idx, model in other._idx2model.items()
-        } == {idx: model.class_name for idx, model in group._idx2model.items()}, name
+        assert set(got.groups[name]._idx2model) == set(group._idx2model), name
 
 
-# ---- remove_device (contract 14) --------------------------------------------
+# ---- a deleted device --------------------------------------------------------
+
+
+def test_an_event_left_without_the_one_before_it_changes_nothing_and_stays() -> None:
+    """ieee14.dyr opens a line at 1 s and closes it at 1.1 s. ANDES's Toggle flips the line,
+    so without the first the second would open it; the case says that it closes the line."""
+    w = _wrapper("ieee14/ieee14.raw", "ieee14/ieee14.dyr")
+    w.delete_element("Toggle", "Toggle_1")
+    ss = w._ss
+    assert ss is not None and ss.Toggle.n == 0
+    assert [(e["t"], e["kind"]) for e in w.held.document.events] == [(1.1, "branch_close")]
+    w.delete_element("Toggle", "Toggle_2")
+    assert w.held.document.events == []
+    w.undo_last_edit()
+    w.undo_last_edit()
+    ss = w._ss
+    assert ss is not None and list(ss.Toggle.t.v) == [1.0, 1.1]
 
 
 @pytest.mark.parametrize(
@@ -157,7 +138,7 @@ def _assert_same_devices(got: Any, want: Any, registries: dict[str, list[Any]]) 
         # A model whose ExtParams the dynamic file's parser linked before setup.
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "GENROU", "GENROU_2"),
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "ESST3A", "ESST3A_2"),
-        ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "Toggle", "Toggle_1"),
+        ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "Toggle", "Toggle_2"),
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "PV", 3),
         ("ieee14/ieee14.raw", ("ieee14/ieee14.dyr",), "Bus", 14),
         ("kundur/kundur_full.xlsx", (), "Line", "Line_3"),
@@ -170,20 +151,12 @@ def _assert_same_devices(got: Any, want: Any, registries: dict[str, list[Any]]) 
 def test_a_system_with_a_device_removed_is_the_one_a_file_without_it_gives(
     case: str, addfiles: tuple[str, ...], model: str, idx: int | str, tmp_path: Path
 ) -> None:
-    ss = _load(case, *addfiles)
-    assert idx in ss.models[model].idx.v, (model, list(ss.models[model].idx.v))
-    want = _without(ss, model, idx, tmp_path)
-    registries = _registries_without(ss, model, idx)
+    w = _wrapper(case, *addfiles)
+    w.delete_element(model, idx, cascade=True)
+    deleted = w._edit_log[-1]  # noqa: SLF001
+    assert isinstance(deleted, DeleteOp) and (model, idx) in deleted.devices
 
-    remove_device(ss, model, idx)
-
-    assert idx not in ss.models[model].idx.v
-    _assert_same_devices(ss, want, registries)
-    # ANDES's own export still works on every model, which it does not when a
-    # param list is left longer than the others.
-    for instance in ss.models.values():
-        if instance.n:
-            assert len(instance.as_df()) == instance.n
+    _assert_same_devices(w._ss, _without(_load(case, *addfiles), deleted.devices, tmp_path))  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -197,54 +170,35 @@ def test_a_system_with_a_device_removed_is_the_one_a_file_without_it_gives(
 def test_a_system_with_a_device_removed_solves_like_one_read_without_it(
     case: str, addfiles: tuple[str, ...], model: str, idx: int | str, tmp_path: Path
 ) -> None:
-    ss = _load(case, *addfiles)
-    want = _without(ss, model, idx, tmp_path)
-    remove_device(ss, model, idx)
+    w = _wrapper(case, *addfiles)
+    w.delete_element(model, idx, cascade=True)
+    want = _without(_load(case, *addfiles), w._edit_log[-1].devices, tmp_path)  # noqa: SLF001
 
     solved = []
-    for system in (ss, want):
+    for system in (w._ss, want):  # noqa: SLF001
         assert system.setup()
+        if system is want:
+            # TENSA solves with the impedances of the case, and ANDES adds 1e-8 to each.
+            take_out(system)
         system.PFlow.run()
         assert system.PFlow.converged
         system.TDS.config.tf = 1.5
         system.TDS.config.no_tqdm = 1
         system.TDS.run()
         assert not system.TDS.busted and system.dae.t == pytest.approx(1.5)
-        solved.append((np.array(system.Bus.v.v), np.array(system.dae.x)))
+        states = dict(zip(system.dae.x_name, system.dae.x, strict=True))
+        solved.append((np.array(system.Bus.v.v), np.array([states[name] for name in sorted(states)])))
     np.testing.assert_allclose(solved[0][0], solved[1][0], rtol=0, atol=1e-10)
     np.testing.assert_allclose(solved[0][1], solved[1][1], rtol=0, atol=1e-8)
-
-
-def test_remove_device_refuses_what_it_cannot_do() -> None:
-    ss = _load("ieee14/ieee14.raw")
-    with pytest.raises(KeyError, match="no Line with idx='Line_99'"):
-        remove_device(ss, "Line", "Line_99")
-    assert ss.Line.n == 20
-
-    assert ss.setup()
-    with pytest.raises(RuntimeError, match="set up"):
-        remove_device(ss, "Line", "Line_3")
-    assert ss.Line.n == 20
-
-
-def test_a_correction_andes_noted_for_a_device_goes_with_it() -> None:
-    """ANDES reports the params it corrected at ``setup()``, by device. One that
-    is gone by then must not be named."""
-    ss = _load("ieee14/ieee14.raw")
-    ss.Line._param_corrections[("x", "zero")].extend(["Line_3", "Line_4"])
-
-    remove_device(ss, "Line", "Line_3")
-
-    assert ss.Line._param_corrections[("x", "zero")] == ["Line_4"]
 
 
 # ---- what depends on a device -----------------------------------------------
 
 
 def test_the_references_followed_are_the_ones_this_andes_declares() -> None:
-    """``referrers`` reads what each ``IdxParam`` says it points into. The ones
-    that say nothing are listed by hand in ``edit_log``; if an ANDES release adds
-    one, or a target that is neither a group nor a model, this says so."""
+    """The catalogue takes what each ``IdxParam`` says it points into. The ones that say nothing
+    are listed by hand in ``engines/andes/references.py``; if an ANDES release adds one, or a
+    target that is neither a group nor a model, this says so."""
     import andes
 
     ss = andes.System(no_output=True, default_config=True)
@@ -278,56 +232,36 @@ def test_the_references_followed_are_the_ones_this_andes_declares() -> None:
     }
     # Declared by ANDES 2.0.0 as targets with no model or group of that name
     # behind them, so nothing can be deleted from under them.
-    assert nowhere == {"Region", "Owner", "COI2", "Synchronous"}
+    assert nowhere == {"Region", "Owner", "COI2"}
     assert ss.groups["TimedEvent"].models.keys() == {"Fault", "Toggle", "Alter"}
 
 
-def test_dependents_follow_the_references_down() -> None:
-    ss = _load("ieee14/ieee14.raw", "ieee14/ieee14.dyr")
+def _on(w: Wrapper, model: str, idx: int | str) -> list[tuple[str, int | str]]:
+    """What a delete of the element takes with it, events last."""
+    others, events = case_edits.bound_to(w.held, w.held.keys[(model, str(idx))])
+    return [w.held.handles[key] for key in [*others, *events]]
+
+
+def test_what_goes_with_an_element_follows_the_references_down() -> None:
+    w = _wrapper("ieee14/ieee14.raw", "ieee14/ieee14.dyr")
 
     # A static generator, the machine on it, and what is on the machine.
-    assert referrers(ss, [("PV", 2)]) == [("GENROU", "GENROU_2")]
-    assert dependents(ss, "PV", 2) == [
+    assert set(_on(w, "PV", 2)) == {
         ("GENROU", "GENROU_2"),
         ("IEEEG1", "IEEEG1_4"),
         ("EXST1", "EXST1_1"),
         ("ST2CUT", "ST2CUT_3"),
-    ]
-    # A reference is matched as ANDES looks it up: the bus is 2, not "2".
-    assert dependents(ss, "PV", "2") == []
-
-    on_bus_2 = dependents(ss, "Bus", 2)
+    }
+    on_bus_2 = _on(w, "Bus", 2)
     assert {ref for ref in on_bus_2 if ref[0] == "Line"} == {
         ("Line", "Line_1"), ("Line", "Line_3"), ("Line", "Line_4"), ("Line", "Line_5"),
     }
     assert ("PV", 2) in on_bus_2 and ("ST2CUT", "ST2CUT_3") in on_bus_2
     # The case trips Line_1, which is on the bus: the two toggles follow it.
-    events = [ref for ref in on_bus_2 if is_event(ss, ref[0])]
-    assert events == [("Toggle", "Toggle_1"), ("Toggle", "Toggle_2")]
-    assert on_bus_2.index(("Line", "Line_1")) < on_bus_2.index(("Toggle", "Toggle_1"))
+    assert on_bus_2[-2:] == [("Toggle", "Toggle_1"), ("Toggle", "Toggle_2")]
 
-    assert dependents(ss, "Line", "Line_3") == []
-    assert dependents(ss, "Toggle", "Toggle_1") == []
-
-
-def test_a_toggle_names_its_device_by_model_or_by_group() -> None:
-    ss = _load("ieee14/ieee14.raw")
-    ss.add("Toggle", {"model": "Line", "dev": "Line_3", "t": 1.0})
-    ss.add("Toggle", {"model": "ACLine", "dev": "Line_4", "t": 1.0})
-    # The same idx in another model is not the device meant.
-    ss.add("Toggle", {"model": "PQ", "dev": "Line_3", "t": 1.0})
-    ss.add("Alter", {"model": "PQ", "dev": "PQ_1", "src": "p0", "t": 1.0, "method": "+", "amount": 0.1})
-
-    # ANDES knows the Toggle model as ``Toggler`` too, and a bus's group as
-    # ``ACTopology``.
-    ss.add("Toggle", {"model": "Toggler", "dev": "Toggle_1", "t": 2.0})
-    ss.add("Toggle", {"model": "ACTopology", "dev": 14, "t": 2.0})
-
-    assert dependents(ss, "Line", "Line_3") == [("Toggle", "Toggle_1"), ("Toggle", "Toggle_5")]
-    assert dependents(ss, "Line", "Line_4") == [("Toggle", "Toggle_2")]
-    # An Alter's ``src`` names a param, never a device.
-    assert dependents(ss, "PQ", "PQ_1") == [("Alter", "Alter_4")]
-    assert ("Toggle", "Toggle_6") in dependents(ss, "Bus", 14)
+    assert _on(w, "Line", "Line_3") == []
+    assert _on(w, "Toggle", "Toggle_1") == []
 
 
 # ---- Wrapper: delete --------------------------------------------------------
@@ -371,7 +305,7 @@ def test_deleting_a_generator_is_refused_with_everything_on_it_then_takes_it_all
         w.delete_element("PV", "2")
 
     assert [(d["kind"], d["idx"]) for d in refused.value.dependents] == [
-        ("GENROU", "GENROU_2"), ("IEEEG1", "IEEEG1_4"), ("EXST1", "EXST1_1"), ("ST2CUT", "ST2CUT_3"),
+        ("GENROU", "GENROU_2"), ("EXST1", "EXST1_1"), ("IEEEG1", "IEEEG1_4"), ("ST2CUT", "ST2CUT_3"),
     ]
     assert refused.value.total == 4 and refused.value.disturbances == []
     assert "cascade=true" in str(refused.value)
@@ -380,7 +314,7 @@ def test_deleting_a_generator_is_refused_with_everything_on_it_then_takes_it_all
     result = w.delete_element("PV", "2", cascade=True)
 
     assert [(e.kind, e.idx) for e in result.deleted] == [
-        ("GENROU", "GENROU_2"), ("IEEEG1", "IEEEG1_4"), ("EXST1", "EXST1_1"),
+        ("GENROU", "GENROU_2"), ("EXST1", "EXST1_1"), ("IEEEG1", "IEEEG1_4"),
         ("ST2CUT", "ST2CUT_3"), ("PV", 2),
     ]
     ss = w._ss
@@ -403,15 +337,15 @@ def test_deleting_a_line_the_case_trips_takes_the_trip_and_the_run_goes_through(
     assert refused.value.dependents == [] and refused.value.total == 0
     assert refused.value.disturbances == [
         {"source": "case", "kind": "toggle", "model": "Line", "dev_idx": "Line_1",
-         "t": 1.0, "name": "Toggle_1"},
+         "t": 1.0, "name": None},
         {"source": "case", "kind": "toggle", "model": "Line", "dev_idx": "Line_1",
-         "t": 1.1, "name": "Toggle_2"},
+         "t": 1.1, "name": None},
     ]
     assert refused.value.disturbances_total == 2
 
     result = w.delete_element("Line", "Line_1", cascade=True)
 
-    assert [d.name for d in result.disturbances] == ["Toggle_1", "Toggle_2"]
+    assert [d.t for d in result.disturbances] == [1.0, 1.1]
     assert result.topology.events == []
     assert result.topology.undo is not None and result.topology.undo.also == 2
     ss = w._ss
@@ -426,8 +360,8 @@ def test_a_case_event_is_an_element_of_the_case_and_can_be_deleted() -> None:
     result = w.delete_element("Toggle", "Toggle_2")
 
     assert [(e.kind, e.idx) for e in result.deleted] == [("Toggle", "Toggle_2")]
-    assert [(e.name, e.t) for e in result.topology.events] == [("Toggle_1", 1.0)]
-    assert [e.name for e in w.undo_last_edit().events] == ["Toggle_1", "Toggle_2"]
+    assert [e.t for e in result.topology.events] == [1.0]
+    assert [e.t for e in w.undo_last_edit().events] == [1.0, 1.1]
 
 
 def test_a_delete_keeps_the_pending_disturbances_that_act_elsewhere() -> None:
@@ -481,7 +415,6 @@ def test_a_delete_warns_about_the_pending_disturbances_on_it_and_undo_restores_t
     ss = w._ss
     assert ss is not None
     assert list(ss.Fault.bus.v) == [5] and ss.Toggle.n == 0
-    assert w._client_events == [("Fault", "Fault_1")]
 
     undone = w.undo_last_edit()
 
@@ -502,7 +435,7 @@ def test_a_committed_disturbance_is_not_an_element_to_delete() -> None:
     w = _wrapper()
     idx = w.add_disturbance(ToggleSpec(model="Line", dev_idx="Line_5", t=2.0))
 
-    with pytest.raises(ElementValidationError, match="committed for the next run"):
+    with pytest.raises(ElementValidationError, match="a disturbance of the next run"):
         w.delete_element("Toggle", idx)
 
     assert len(w.list_disturbances()) == 1
@@ -640,30 +573,40 @@ def test_undoing_the_add_of_an_element_a_pending_disturbance_acts_on_is_refused(
     assert len(w._edit_log) == 1 and w._redo_log == []
 
 
-def test_undo_and_redo_are_refused_once_the_system_is_set_up() -> None:
+def test_undo_redo_and_delete_work_once_something_has_run() -> None:
     w = _wrapper()
     w.add_element("Bus", {"idx": "100", "name": "B100", "Vn": 69.0})
     w.add_element("Bus", {"idx": "101", "name": "B101", "Vn": 69.0})
     w.undo_last_edit()
     w.run_pflow()
 
-    with pytest.raises(DisturbanceCommitError):
-        w.undo_last_edit()
-    with pytest.raises(DisturbanceCommitError):
-        w.redo_edit()
-    with pytest.raises(DisturbanceCommitError):
-        w.delete_element("Line", "Line_3")
-    assert len(w._edit_log) == 1 and len(w._redo_log) == 1
+    w.redo_edit()
+    assert "101" in _buses(w)
+    w.run_pflow()
+    w.undo_last_edit()
+    assert "100" in _buses(w) and "101" not in _buses(w)
+    w.run_pflow()
+    w.delete_element("Line", "Line_3")
+    assert len(w._edit_log) == 2 and w._redo_log == []
 
 
-def test_undo_is_the_way_out_of_an_edit_that_made_setup_fail() -> None:
+def _buses(w: Wrapper) -> set[str]:
+    return {str(bus.idx) for bus in w.topology_snapshot().buses}
+
+
+def test_undo_is_the_way_out_of_an_edit_that_made_setup_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     w = _wrapper()
-    w.add_element("PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "999", "Vn": 69, "p0": 0.1, "q0": 0.0})
+    w.add_element("PQ", {"idx": "PQ_x", "name": "PQ_x", "bus": "5", "Vn": 69, "p0": 0.1, "q0": 0.0})
+
+    # The System with the edit; an undo builds another, which sets up as it always does.
+    def refuse(*_: Any, **__: Any) -> None:
+        raise KeyError("PQ_x")
+
+    monkeypatch.setattr(w._ss, "setup", refuse)
     with pytest.raises(SetupFailedError):
         w.run_pflow()
-    with pytest.raises(SetupFailedError):
-        w.delete_element("PQ", "PQ_x")
-
     topo = w.undo_last_edit()
 
     assert topo.state == "pre-setup" and topo.undo is None
@@ -781,7 +724,7 @@ def test_an_element_added_without_an_idx_is_replayed_with_the_one_it_got() -> No
 def test_an_edit_the_log_has_no_room_for_is_refused_before_it_is_made(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(elements_mod, "EDIT_LOG_MAX", 2)
+    monkeypatch.setattr(case_edits, "EDIT_LOG_MAX", 2)
     w = _wrapper()
     w.add_element("Bus", {"idx": "100", "name": "B100", "Vn": 69.0})
     w.edit_element("Bus", "100", {"Vn": 138.0})
@@ -805,87 +748,28 @@ def test_an_edit_the_log_has_no_room_for_is_refused_before_it_is_made(
     w.add_element("Bus", {"idx": "101", "name": "B101", "Vn": 69.0})
 
 
-def test_an_edit_refused_at_its_second_value_is_recorded_with_the_first() -> None:
-    """The first value is on the System by then. An edit that left no entry would
-    lose it at the next rebuild, and an undo would take back the edit before it."""
+def test_an_edit_with_a_value_that_will_not_do_changes_nothing() -> None:
     w = _wrapper()
     w.add_element("Bus", {"idx": "100", "name": "B100", "Vn": 69.0})
     w.undo_last_edit()
-    ss = w._ss
-    assert ss is not None
-    before = float(ss.Bus.vmin.v[ss.Bus.idx2uid(3)])
+    before = w.held.document
 
-    class _Refusing(list[Any]):
-        def __setitem__(self, *_args: Any) -> None:
-            raise ValueError("synthetic")
+    with pytest.raises(ElementValidationError, match="vmin"):
+        w.edit_element("Bus", "3", {"vmax": 1.2, "vmin": "low"})
 
-    ss.Bus.vmin.v = _Refusing(ss.Bus.vmin.v)
-
-    with pytest.raises(ElementValidationError, match="ANDES rejected Bus.vmin"):
-        w.edit_element("Bus", "3", {"vmax": 1.2, "vmin": 0.8})
-
-    assert w._edit_log == [EditOp(model="Bus", idx=3, params={"vmax": 1.2})]
-    # A new edit, as far as it went: there is nothing to redo after it.
-    assert w._redo_log == []
-    # The next rebuild gives what the System held, and an undo takes it back.
-    w.delete_element("Line", "Line_3")
-    ss = w._ss
-    assert ss is not None
-    assert float(ss.Bus.vmax.v[ss.Bus.idx2uid(3)]) == 1.2
-    assert float(ss.Bus.vmin.v[ss.Bus.idx2uid(3)]) == before
-    w.undo_last_edit()
-    w.undo_last_edit()
-    ss = w._ss
-    assert ss is not None
-    assert float(ss.Bus.vmax.v[ss.Bus.idx2uid(3)]) != 1.2 and w._edit_log == []
-
-
-def test_an_edit_refused_at_its_first_value_is_not_recorded() -> None:
-    w = _wrapper()
-    w.add_element("Bus", {"idx": "100", "name": "B100", "Vn": 69.0})
-    w.undo_last_edit()
-    ss = w._ss
-    assert ss is not None
-
-    class _Refusing(list[Any]):
-        def __setitem__(self, *_args: Any) -> None:
-            raise ValueError("synthetic")
-
-    ss.Bus.vmax.v = _Refusing(ss.Bus.vmax.v)
-
-    with pytest.raises(ElementValidationError, match="ANDES rejected Bus.vmax"):
-        w.edit_element("Bus", "3", {"vmax": 1.2, "vmin": 0.8})
-
-    # Nothing was written, so nothing is recorded and the redo stands.
+    # Not the first value either, so nothing is recorded and the redo stands.
+    assert w.held.document == before
     assert w._edit_log == [] and len(w._redo_log) == 1
 
 
-def test_a_rebuild_a_disturbance_does_not_survive_leaves_the_session_as_it_was(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_an_edit_after_a_run_is_what_the_next_run_is_of() -> None:
+    """The System of a run is one of the case as it stood: an edit leaves it, and the next run
+    has another."""
     w = _wrapper()
-    w.add_element("Bus", {"idx": "100", "name": "B100", "Vn": 69.0})
-    w.add_disturbance(FaultSpec(bus_idx=5, tf=1.0, tc=1.1))
-    w.add_disturbance(ToggleSpec(model="Line", dev_idx="Line_5", t=2.0))
-    held = (w._ss, list(w._edit_log), w.list_disturbances(), list(w._client_events),
-            list(w._case_events))
-    real = Wrapper.add_disturbance
-    calls = 0
-
-    def _second_one_fails(self: Wrapper, spec: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise DisturbanceValidationError("ANDES rejected Toggle spec: synthetic")
-        return real(self, spec)
-
-    monkeypatch.setattr(Wrapper, "add_disturbance", _second_one_fails)
-
-    for rebuild in (lambda: w.delete_element("Line", "Line_3"), w.undo_last_edit):
-        calls = 0
-        with pytest.raises(DisturbanceValidationError):
-            rebuild()
-        assert w._ss is held[0]
-        assert w._edit_log == held[1] and w._redo_log == []
-        assert w.list_disturbances() == held[2]
-        assert w._client_events == held[3] and w._case_events == held[4]
+    first, system = w.run_pflow(), w._ss
+    w.edit_element("PQ", "PQ_1", {"p0": 0.5})
+    second = w.run_pflow()
+    assert w._ss is not system
+    assert second.bus_voltages != pytest.approx(first.bus_voltages, abs=1e-6)
+    w.undo_last_edit()
+    assert w.run_pflow().bus_voltages == pytest.approx(first.bus_voltages, abs=1e-12)

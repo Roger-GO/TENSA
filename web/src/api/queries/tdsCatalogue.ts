@@ -5,40 +5,13 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { andesClient, ProblemDetailsError, TIMEOUTS } from '@/api/client';
+import { andesClient, TIMEOUTS } from '@/api/client';
 import type { DaeVariableList, TdsControllerCatalogue } from '@/api/types';
+import { engineField, useRunEngine } from '@/lib/chosenEngines';
 import { useCaseStore } from '@/store/case';
-import { useSessionStore } from '@/store/session';
+import { BUSY_QUICK_TRIES, BUSY_READ, isSessionBusy } from './busyRead';
+import { useReadableSession } from './caseReady';
 import { queryKeys } from './keys';
-
-/** A read the substrate refused because something else holds the session. */
-function isSessionBusy(error: unknown): boolean {
-  return error instanceof ProblemDetailsError && error.status === 409;
-}
-
-// How many times a refused list is asked for again at once, and how long it
-// then waits between two tries.
-const BUSY_QUICK_TRIES = 3;
-const BUSY_WAIT_MS = 2_000;
-
-/**
- * Query options for a list the substrate answers in milliseconds but refuses
- * (409) while anything else holds the session. Two such lists asked for in the
- * same moment, as the TDS tab does when it opens, collide: the one that loses
- * asks again a few times, a little later each time. While a run holds the
- * session the refusal stands, and the list is then asked for once every two
- * seconds until it comes back, so it is there again when the run ends.
- *
- * All of it is one fetch that keeps trying, so the query is never an error in
- * between and never starts over: what a caller sees for the whole of a run is
- * one state, which ``isWaitingForSession`` reads.
- */
-const BUSY_READ = {
-  retry: (failureCount: number, error: Error) =>
-    isSessionBusy(error) || (!(error instanceof ProblemDetailsError) && failureCount < 1),
-  retryDelay: (attempt: number, error: Error) =>
-    isSessionBusy(error) && attempt >= BUSY_QUICK_TRIES ? BUSY_WAIT_MS : 150 * 2 ** attempt,
-} as const;
 
 /**
  * Whether a list read with ``BUSY_READ`` is being kept from its caller by
@@ -69,14 +42,15 @@ export function isWaitingForSession(
  * comes back once the run ends (see ``BUSY_READ``).
  */
 export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVariableList, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const selection = useCaseStore((s) => s.selection);
+  const engine = useRunEngine('tds');
   const enabled = sessionId !== null && selection !== null;
   // A blank system has no file; its list is still its own.
   const casePath = selection?.primaryPath ?? 'blank';
   return useQuery({
     queryKey: enabled
-      ? queryKeys.daeVariables(sessionId, casePath, q, limit)
+      ? [...queryKeys.daeVariables(sessionId, casePath, q, limit), engine]
       : ['dae-variables', 'noop'],
     enabled,
     // What is loaded can change under the same case path (an element added or
@@ -88,7 +62,11 @@ export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVar
       return await andesClient.get<DaeVariableList>(
         `/sessions/${encodeURIComponent(sessionId)}/dae-variables`,
         {
-          query: { limit: String(limit), ...(q.trim() === '' ? {} : { q: q.trim() }) },
+          query: {
+            limit: String(limit),
+            ...(q.trim() === '' ? {} : { q: q.trim() }),
+            ...engineField(engine),
+          },
           timeoutMs: TIMEOUTS.topology,
         },
       );
@@ -107,15 +85,16 @@ export function useDaeVariables(q: string, limit: number): UseQueryResult<DaeVar
  * for again the same way (``BUSY_READ``).
  */
 export function useTdsControllers(): UseQueryResult<TdsControllerCatalogue, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   const selection = useCaseStore((s) => s.selection);
+  const engine = useRunEngine('tds');
   // The batteries the element builder adds are in the topology's controllers.
   const devices = useCaseStore((s) => s.topology?.controllers?.length ?? 0);
   const enabled = sessionId !== null && selection !== null;
   const casePath = selection?.primaryPath ?? 'blank';
   return useQuery({
     queryKey: enabled
-      ? queryKeys.tdsControllers(sessionId, casePath, devices)
+      ? [...queryKeys.tdsControllers(sessionId, casePath, devices), engine]
       : ['tds-controllers', 'noop'],
     enabled,
     // A battery added in the meantime is a device to list: do not rely on an
@@ -126,7 +105,7 @@ export function useTdsControllers(): UseQueryResult<TdsControllerCatalogue, Erro
       if (!sessionId) throw new Error('useTdsControllers enabled without a session');
       return await andesClient.get<TdsControllerCatalogue>(
         `/sessions/${encodeURIComponent(sessionId)}/tds/controllers`,
-        { timeoutMs: TIMEOUTS.topology },
+        { query: engineField(engine), timeoutMs: TIMEOUTS.topology },
       );
     },
   });

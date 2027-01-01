@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import {
+  bestMatch,
+  groupedAnalyses,
+  installCommandIn,
+  pastedRows,
+  readOption,
+  readOptions,
+  readinessText,
+  shortNumber,
+} from '@/components/analyses/options';
+import {
+  ANALYSES,
+  CONTINGENCY,
+  PFLOW,
+  SERIES,
+  THREE_PHASE,
+  cell,
+  UNBALANCED,
+  engineOf,
+  option,
+} from '../../helpers/analyses';
+
+const [loadScale, stepMin] = SERIES.options as [
+  (typeof SERIES.options)[number],
+  (typeof SERIES.options)[number],
+];
+
+describe('readOption', () => {
+  it('sends nothing for an option left as it came, or emptied again', () => {
+    expect(readOption(stepMin, undefined)).toEqual({});
+    expect(readOption(stepMin, '  ')).toEqual({});
+  });
+
+  it('holds back a required option without a value', () => {
+    expect(readOption(loadScale, undefined).error).toBeDefined();
+    expect(readOption(loadScale, '').error).toBeDefined();
+    // A required option the server has a value for is not missing.
+    expect(readOption({ ...loadScale, default: [1] }, undefined)).toEqual({});
+  });
+
+  it('reads numbers within their limits', () => {
+    expect(readOption(stepMin, '15')).toEqual({ value: 15 });
+    expect(readOption(stepMin, '1e-3').error).toBe('Must be 0.01 or more.');
+    expect(readOption(stepMin, 'soon').error).toBe('Enter a number.');
+    const iterations = option('n', 'N', 'integer', { minimum: 1, maximum: 50 });
+    expect(readOption(iterations, '2.5').error).toBe('Enter a whole number.');
+    expect(readOption(iterations, '51').error).toBe('Must be 50 or less.');
+  });
+
+  it('holds a list that is one day of steps to that many values', () => {
+    const day = option('load', 'Load', 'numbers', { step_minutes: 360 });
+    expect(readOptions([day], { load: '1, 2, 3, 4' }).values).toEqual({ load: [1, 2, 3, 4] });
+    expect(readOptions([day], { load: '1, 2, 3' }).errors).toEqual({
+      load: 'This needs 4 values, one for each 360 minutes of the day, and has 3.',
+    });
+    expect(readOptions([day], {}).errors).toEqual({});
+  });
+
+  it('reads a list of numbers however it is separated, and names the one that is wrong', () => {
+    expect(readOption(loadScale, '1, 0.9\n0.8\t1.1; 1')).toEqual({ value: [1, 0.9, 0.8, 1.1, 1] });
+    expect(readOption(loadScale, '1 x 2').error).toBe('Value 2 ("x"): Enter a number.');
+    expect(readOption(loadScale, '1 -1').error).toBe('Value 2 ("-1"): Must be 0 or more.');
+  });
+
+  it('keeps false apart from not set', () => {
+    expect(readOption(option('f', 'F', 'flag'), false)).toEqual({ value: false });
+    expect(readOption(option('f', 'F', 'flag'), undefined)).toEqual({});
+  });
+
+  it('reads rows by the kind of each column, and an all-empty list as none', () => {
+    const shares = THREE_PHASE.options[0]!;
+    expect(readOption(shares, [{ key: 'load:3-1', a: '0.5', b: '0.3', c: '0.2' }, {}])).toEqual({
+      value: [{ key: 'load:3-1', a: 0.5, b: 0.3, c: 0.2 }],
+    });
+    expect(readOption(shares, [{ key: 'load:3-1', a: 'half' }]).error).toBe(
+      'Row 1: Phase a must be a number.',
+    );
+    expect(readOption(shares, [{}]).error).toBeDefined();
+    expect(readOption(shares, [{ a: '1' }])).toEqual({
+      error: 'Row 1: Load has to be given.',
+      cell: { row: 0, column: 'key' },
+    });
+  });
+
+  it('gathers the values and the errors of a form', () => {
+    expect(readOptions(SERIES.options, { step_min: '30', generation_follows: false })).toEqual({
+      values: { step_min: 30, generation_follows: false },
+      errors: { load_scale: expect.any(String) as string },
+      cells: {},
+    });
+  });
+});
+
+describe('the words of the form', () => {
+  it('rounds a default that has no short decimal', () => {
+    expect(shortNumber(1 / 120)).toBe('0.0083333');
+    expect(shortNumber(1e-9)).toBe('1e-9');
+  });
+
+  it('finds the install command in a reason', () => {
+    expect(installCommandIn('VeraGrid is not installed (pip install "tensa[veragrid]").')).toBe(
+      'pip install "tensa[veragrid]"',
+    );
+    expect(installCommandIn('Run pip install tensa[sienna], then restart.')).toBe(
+      'pip install tensa[sienna]',
+    );
+    expect(installCommandIn('It is slow. Run: tensa warm-cache --engine sienna')).toBe(
+      'tensa warm-cache --engine sienna',
+    );
+    expect(installCommandIn('No Julia was found.')).toBeNull();
+  });
+
+  it('says whether an analysis can run', () => {
+    expect(readinessText(CONTINGENCY)).toBe('Ready');
+    expect(readinessText(UNBALANCED)).toBe('Needs 1 value');
+    const more = UNBALANCED.missing.map((entry) => ({ ...entry, values: 3 }));
+    expect(readinessText({ ...UNBALANCED, missing: [...more, ...more] })).toBe('Needs 6 values');
+    // What no value meets is named instead.
+    const other = UNBALANCED.missing.map((entry) => ({ ...entry, values: 0 }));
+    expect(readinessText({ ...UNBALANCED, missing: other })).toBe('Needs machine impedance');
+    expect(readinessText({ ...UNBALANCED, missing: [...other, ...other] })).toBe(
+      'Needs machine impedance',
+    );
+    expect(readinessText({ ...PFLOW, engines: [engineOf('andes', { available: false })] })).toBe(
+      'Not available',
+    );
+  });
+
+  it('reads pasted rows with tabs or commas, a flag as a word or a digit', () => {
+    const columns = [...THREE_PHASE.options[0]!.columns.slice(0, 2), cell('on', 'On', 'flag')];
+    expect(pastedRows('load:3-1\t0.5\ttrue\r\n\nload:4-1, 0.4, 0\n', columns)).toEqual([
+      { key: 'load:3-1', a: '0.5', on: true },
+      { key: 'load:4-1', a: '0.4', on: false },
+    ]);
+  });
+});
+
+describe('bestMatch', () => {
+  const named = (...labels: string[]) =>
+    labels.map((label) => ({ ...PFLOW, label, routine: label as never }));
+  const best = (search: string, ...labels: string[]) => bestMatch(named(...labels), search)?.label;
+
+  it('takes the name itself before one that begins with it, wherever they stand', () => {
+    expect(
+      best('power flow', 'Optimal power flow', 'Power flow over time', 'Three-phase', 'Power flow'),
+    ).toBe('Power flow');
+    expect(best('  Power  FLOW ', 'Optimal power flow', 'Power flow')).toBe('Power flow');
+  });
+
+  it('takes a name that begins with what is typed before one that has it inside', () => {
+    expect(best('fault', 'Unbalanced fault', 'Fault level')).toBe('Fault level');
+    // A word of the name before a part of a word.
+    expect(best('eig', 'Reweighing', 'Modes, eig')).toBe('Modes, eig');
+    expect(best('flow optimal', 'Something else', 'Optimal power flow')).toBe('Optimal power flow');
+  });
+
+  it('is the first found where only the description has it, and none for no search', () => {
+    expect(best('losses', 'One', 'Two')).toBe('One');
+    expect(best(' ', 'One')).toBeUndefined();
+    expect(best('one')).toBeUndefined();
+  });
+});
+
+describe('groupedAnalyses', () => {
+  const find = (search: string) =>
+    groupedAnalyses(ANALYSES, search, (engine) => engine).map(({ group, analyses }) => [
+      group,
+      analyses.map((entry) => entry.routine),
+    ]);
+
+  it('keeps the groups in the order of the server', () => {
+    expect(find('').map(([group]) => group)).toEqual([
+      'Power flow',
+      'Dynamics',
+      'Faults',
+      'Voltage stability',
+      'Security',
+      'Protection',
+    ]);
+  });
+
+  it('finds an analysis by its words, its group or an engine of it', () => {
+    expect(find('three phase')).toEqual([['Power flow', ['pflow_3ph']]]);
+    expect(find('security')).toEqual([['Security', ['contingency']]]);
+    expect(find('sienna').flat(2)).toEqual(['Dynamics', 'tds', 'Security', 'contingency']);
+    expect(find('nothing like it')).toEqual([]);
+  });
+});

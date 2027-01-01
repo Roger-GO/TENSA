@@ -171,7 +171,7 @@ describe('runs store — run numbers and scenarios', () => {
   });
 
   it('keeps the numbers going when the active run is released and another starts', () => {
-    // What Reset run does between two runs: the first stays, the next is #2.
+    // What Clear run from view does between two runs: the first stays, the next is #2.
     start('a');
     useRunsStore.getState().markRunDone('a', 1.0, true);
     useRunsStore.getState().clearActiveRun();
@@ -294,15 +294,14 @@ describe('runs store — clearFinishedRuns', () => {
 
     useRunsStore.getState().clearFinishedRuns();
 
-    // r3 is the run Reset run would release: the Run buttons still read "Reset
-    // run" for it, and dropping it would skip the reload that button does.
+    // r3 is the active run, the one on the plot.
     const { runs, activeRunId, overlayRunIds } = useRunsStore.getState();
     expect(Object.keys(runs)).toEqual(['r3']);
     expect(activeRunId).toBe('r3');
     expect([...overlayRunIds]).toEqual(['r3']);
   });
 
-  it('drops the run Reset run released with the others, the next time', () => {
+  it('drops a run that was cleared from view with the others, the next time', () => {
     finish('r1');
     finish('r2');
     useRunsStore.getState().addOverlayRun('r2');
@@ -795,21 +794,20 @@ describe('runs store — per-run displayName + colorOverride (Unit 20 v2.0)', ()
   });
 });
 
-describe('runs store — setRunIdentity', () => {
+describe('runs store — setRunKeys', () => {
   beforeEach(reset);
   afterEach(reset);
 
-  it('records the engine and the key listing on the run', () => {
+  it('records the key listing on the run', () => {
     useRunsStore.getState().startRun({ runId: 'r1', tf: 1.0, columnNames: ['Bus_7_v'] });
     const keys = [{ key: 'bus:7', bucket: 'bus', model: 'Bus', idx: 7, source: 'file' }];
-    useRunsStore.getState().setRunIdentity('r1', 'andes', keys);
+    useRunsStore.getState().setRunKeys('r1', keys);
     const run = useRunsStore.getState().runs.r1!;
-    expect(run.engine).toBe('andes');
     expect(run.keys).toEqual(keys);
   });
 
   it('is a no-op for an unknown run id', () => {
-    useRunsStore.getState().setRunIdentity('ghost', 'andes', []);
+    useRunsStore.getState().setRunKeys('ghost', []);
     expect(useRunsStore.getState().runs.ghost).toBeUndefined();
   });
 
@@ -972,5 +970,41 @@ describe('runs store — restoreRuns', () => {
     useRunsStore.getState().setRetentionLimit(3);
     useRunsStore.getState().restoreRuns({ runs: [], retentionLimit: 12 });
     expect(useRunsStore.getState().retentionLimit).toBe(3);
+  });
+});
+
+describe('runs store: a run that is told whole', () => {
+  beforeEach(reset);
+  afterEach(reset);
+  const samples = {
+    t: Float64Array.from([0, 1]),
+    columns: { 'voltage|bus:7': Float64Array.from([1, 0.9]) },
+  };
+
+  it('shows the first and lays the next one over it', () => {
+    const add = useRunsStore.getState().addEndedRun;
+    const run = { tf: 1, samples, state: 'done' as const, converged: true };
+    add({ ...run, runId: 'a', engine: 'andes', shown: true });
+    add({ ...run, runId: 'v', engine: 'veragrid', shown: false });
+    const { runs, activeRunId, overlayRunIds } = useRunsStore.getState();
+    expect(activeRunId).toBe('a');
+    expect([...overlayRunIds]).toEqual(['v']);
+    expect(runs.v).toMatchObject({
+      engine: 'veragrid',
+      ordinal: runs.a!.ordinal! + 1,
+      seqCount: 2,
+      tCurrent: 1,
+      columnNames: ['voltage|bus:7'],
+      state: 'done',
+    });
+  });
+
+  it('fills a run that was started with no columns', () => {
+    useRunsStore.getState().startRun({ runId: 'b', tf: 1, columnNames: [] });
+    useRunsStore.getState().fillRun('b', samples);
+    const run = useRunsStore.getState().runs.b!;
+    expect(run.seqCount).toBe(2);
+    expect(run.columnNames).toEqual(['voltage|bus:7']);
+    expect(run.columns['voltage|bus:7']![1]).toBeCloseTo(0.9);
   });
 });

@@ -147,9 +147,17 @@ def test_the_differ_rows(audits: Any) -> None:
     }
 
 
+#: What the benchmarks of PowerSimulationsDynamics do not show: none has a stabiliser at
+#: the second input of an ESST1A, or one with a second filter alone. ``test_known_differences.py``
+#: reproduces both on a case of its own.
+_SHOWN_ELSEWHERE = {"esst1a-stabiliser-input", "ieeest-second-filter"}
+#: Those with VeraGrid, which the audits do not run: ``test_known_differences_veragrid.py``.
+_WITH_VERAGRID = {"regca1-lvpl-lag", "reecb1-measured-voltage"}
+
+
 def test_every_register_entry_has_its_audit_row(audits: Any) -> None:
     expects = {audit.expect for audit in audits.AUDITS}
-    for entry_id in _register_ids():
+    for entry_id in _register_ids() - _SHOWN_ELSEWHERE - _WITH_VERAGRID:
         assert f"differ:{entry_id}" in expects, entry_id
 
 
@@ -177,9 +185,10 @@ def test_agreement_bounds_are_tight(audits: Any) -> None:
     """An audit that agrees is held to a stated margin over what it measured,
     so that a real model difference fails it: its bounds are the ones
     ``agree_bounds`` works out from its row of ``_MEASURED``, the margin is
-    five to ten, no mode is allowed more than 1e-5 Hz or 1e-5 in damping (the
-    exact audits measure at most 1.1e-7 Hz), and no bound is under what the
-    runs and the power flow resolve."""
+    five to ten, no mode is allowed more than 5e-5 Hz or 1e-5 in damping (the
+    exact audits measure at most 1.1e-7 Hz, and 3.8e-6 Hz where Sienna needs a
+    lag in a filter that is off), and no bound is under what the runs and the
+    power flow resolve."""
     assert 5.0 <= audits._MARGIN <= 10.0
     step, mode_floor = audits._STEP_ERROR_PU, audits._MODE_FLOOR
     agreeing = [a for a in audits.AUDITS if a.expect == "agree"]
@@ -188,7 +197,7 @@ def test_agreement_bounds_are_tight(audits: Any) -> None:
         measured = audits._MEASURED[audit.audit_id]
         bounds = audit.bounds
         assert bounds == audits.agree_bounds(measured), audit.audit_id
-        assert bounds[4] <= 1e-5 and bounds[5] <= 1e-5, audit.audit_id
+        assert bounds[4] <= 5e-5 and bounds[5] <= 1e-5, audit.audit_id
         assert bounds[0] >= step and bounds[1] * measured.swing >= step, audit.audit_id
         assert bounds[4] >= mode_floor and bounds[5] >= mode_floor, audit.audit_id
         figures = (

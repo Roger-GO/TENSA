@@ -114,7 +114,7 @@ describe('<CaseNav />', () => {
 
     const hint = screen.getByTestId('case-nav-empty');
     expect(hint).toHaveTextContent(
-      'No case loaded. Pick a file from Saved cases below, drop a case file anywhere in this window, start a blank system with a component from the Components tab, or look through the example cases.',
+      'No case loaded. Pick a file from Saved cases below, drop a case file anywhere in this window, start a system of your own with New system or a component from the Components tab, or look through the example cases.',
     );
     await user.click(within(hint).getByRole('button', { name: 'Components tab' }));
     expect(useLayoutStore.getState().leftSidebarTab).toBe('components');
@@ -162,7 +162,6 @@ describe('<CaseNav />', () => {
     expect(screen.getByText('Loaded case')).toBeInTheDocument();
     expect(screen.getByText('ieee14.raw')).toBeInTheDocument();
     expect(screen.getByText('ieee14.dyr')).toBeInTheDocument();
-    expect(screen.getByText('pre-setup')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /change case/i })).toBeEnabled();
   });
 
@@ -182,6 +181,26 @@ describe('<CaseNav />', () => {
     render(<CaseNav />, { wrapper: Wrapper });
 
     expect(screen.getByTestId('case-nav-loaded-size')).toHaveTextContent('9 buses');
+  });
+
+  it('says the frequency and the base of the open system, whether a file holds it or not', () => {
+    seedLoadedCase();
+    const topology = { ...loadedTopology('pre-setup'), freq_hz: 50, base_mva: 250 };
+    useCaseStore.setState({ topology });
+    fetchSpy.mockImplementation(() => new Promise(() => {}));
+    const { Wrapper } = makeWrapper();
+    render(<CaseNav />, { wrapper: Wrapper });
+    expect(screen.getByTestId('case-nav-base')).toHaveTextContent(/^50 Hz, system base 250 MVA$/);
+    act(() =>
+      useCaseStore.setState({ selection: { primaryPath: null, addfiles: [], blank: true } }),
+    );
+    expect(screen.getByText('Blank system')).toBeInTheDocument();
+    expect(screen.getByTestId('case-nav-base')).toHaveTextContent('50 Hz');
+    // What the case does not say is left out.
+    act(() => useCaseStore.setState({ topology: { ...topology, freq_hz: null } }));
+    expect(screen.getByTestId('case-nav-base')).toHaveTextContent(/^system base 250 MVA$/);
+    act(() => useCaseStore.setState({ topology: { ...topology, freq_hz: null, base_mva: null } }));
+    expect(screen.queryByTestId('case-nav-base')).toBeNull();
   });
 
   it('says "1 bus" for a one-bus case, and nothing before the topology is known', () => {
@@ -208,7 +227,7 @@ describe('<CaseNav />', () => {
     await userEvent.click(screen.getByRole('button', { name: /change case/i }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent(/Discard current session\?/i);
+    expect(dialog).toHaveTextContent(/The open case and its results are closed/);
 
     await userEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
 
@@ -320,7 +339,7 @@ describe('<CaseNav />', () => {
     expect(useCaseStore.getState()).toMatchObject({ addPanelOpen: true, addPanelKind: null });
   });
 
-  it('greys Add element out and says why under it once a run has locked the system', () => {
+  it('offers Add element after a run, and holds it back only while one is under way', () => {
     seedLoadedCase();
     fetchSpy.mockImplementation(() => new Promise(() => {}));
     const { client, Wrapper } = makeWrapper();
@@ -332,16 +351,16 @@ describe('<CaseNav />', () => {
     render(<CaseNav />, { wrapper: Wrapper });
 
     const add = screen.getByRole('button', { name: 'Add element' });
+    expect(add).toBeEnabled();
+    expect(screen.queryByTestId('add-element-blocked')).toBeNull();
+
+    act(() => usePflowStore.setState({ isRunning: true }));
     expect(add).toBeDisabled();
     const reason = screen.getByTestId('add-element-blocked');
-    expect(reason).toHaveTextContent('A run has fixed the system.');
-    expect(reason).toHaveTextContent('Reset run lets you edit again');
-    // The way out stands under the sentence that names it.
-    expect(screen.getByTestId('case-nav-reset-run')).toHaveTextContent('Reset run');
+    expect(reason).toHaveTextContent('Wait for the power flow to finish.');
     // The reason is read out with the button, not only shown beside it.
     expect(add).toHaveAttribute('aria-describedby', reason.id);
-    // Changing the case is another matter, and stays possible.
-    expect(screen.getByRole('button', { name: /change case/i })).toBeEnabled();
+    act(() => usePflowStore.setState({ isRunning: false }));
   });
 
   it('holds Add element back while the case is still loading', () => {

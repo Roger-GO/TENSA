@@ -1,4 +1,4 @@
-"""What ANDES says while a command runs, and how it reaches the user.
+"""What the engines say while a command runs, and how it reaches the user.
 
 ANDES reports through the standard ``andes`` logger: that a power flow stopped
 short of its limit, that a device failed to initialise, which limits a limiter
@@ -404,6 +404,8 @@ class SessionMessage:
     source: str
     text: str
     repeat: int
+    #: The engine that said it, or empty for what TENSA says itself.
+    engine: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,7 +428,9 @@ class MessagePage:
 
 
 def _says_the_same(a: SessionMessage, b: SessionMessage) -> bool:
-    return (a.level, a.logger, a.source, a.text) == (b.level, b.logger, b.source, b.text)
+    return (a.level, a.engine, a.logger, a.source, a.text) == (
+        b.level, b.engine, b.logger, b.source, b.text
+    )
 
 
 def _as_message(seq: int, entry: object) -> SessionMessage | None:
@@ -443,6 +447,7 @@ def _as_message(seq: int, entry: object) -> SessionMessage | None:
             source=str(entry.get("source", "")),
             text=str(entry["text"]),
             repeat=max(1, int(entry.get("repeat", 1))),
+            engine=str(entry.get("engine", "")),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -489,6 +494,16 @@ class MessageLog:
                 if len(self._items) > self._capacity:
                     self._items.popleft()
                     self._dropped += 1
+
+    def last(self) -> int:
+        """The number of the newest message, 0 before any."""
+        with self._lock:
+            return self._next_seq - 1
+
+    def said_since(self, after: int) -> set[tuple[str, str]]:
+        """The engine and the text of every message numbered above ``after``."""
+        with self._lock:
+            return {(m.engine, m.text) for m in self._items if m.seq > after}
 
     def page(
         self,

@@ -74,11 +74,15 @@ jobs:
   # ../web/dist), so there is one server and one origin, and the bundle under
   # test is the one a user gets from pip. See web/playwright.config.ts.
   e2e:
-    name: e2e (Playwright, real substrate)
+    name: e2e (Playwright, real substrate, part ${{ matrix.part }} of 3)
     runs-on: ubuntu-latest
-    # This job took 17.4 minutes on a recent push, and each case of the example gallery adds
-    # a few tens of seconds of specs, so 20 left no room.
+    # One job outran 25 minutes with the specs of four engines, a little over half way. The
+    # spec files are dealt over three jobs side by side, each with a server of its own.
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     env:
       E2E_PORT: "8765"
     steps:
@@ -166,13 +170,13 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:${{ env.E2E_PORT }}
           E2E_NO_WEBSERVER: "1"
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard=${{ matrix.part }}/3
 
       - name: Upload the Playwright report
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             web/playwright-report
             web/test-results

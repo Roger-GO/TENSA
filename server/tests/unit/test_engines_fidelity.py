@@ -12,11 +12,13 @@ from pathlib import Path
 import pytest
 
 from tensa.engines import fidelity
+from tensa.engines.case_doc import validate_case_document
 from tensa.engines.fidelity import (
     COMMON_MODELS,
     fidelity_entries,
     load_audited_models,
     load_known_differences,
+    model_notes,
     model_state,
     models_map,
 )
@@ -52,6 +54,10 @@ def test_register_loads_its_entries() -> None:
         "esac1a-rate-feedback",
         "exac1-transducer",
         "exst1-output-limiter",
+        "esst1a-stabiliser-input",
+        "ieeest-second-filter",
+        "regca1-lvpl-lag",
+        "reecb1-measured-voltage",
     }
     tgov1 = entries["tgov1-torque"]
     assert tgov1.model == "TGOV1"
@@ -101,7 +107,7 @@ def test_sienna_tgov1_is_the_known_difference() -> None:
 
 
 def test_sienna_other_common_models_are_exact_once_audited(monkeypatch: pytest.MonkeyPatch) -> None:
-    differing = {entry.model for entry in fidelity.KNOWN_DIFFERENCES}
+    differing = {entry.model for entry in fidelity.KNOWN_DIFFERENCES if "sienna" in entry.engines}
     monkeypatch.setattr(fidelity, "AUDITED_MODELS", frozenset())
     for model in sorted(COMMON_MODELS - differing):
         assert model_state("sienna", model, unsupported=False) == "unverified"
@@ -115,7 +121,7 @@ def test_sienna_other_common_models_are_exact_once_audited(monkeypatch: pytest.M
 
 
 def test_a_sienna_only_model_is_unverified_and_every_andes_model_exact() -> None:
-    """ANDES is the reference engine for every model it holds (spec section 8);
+    """The states are found by comparison with ANDES (spec section 8);
     a model only Sienna simulates stays unverified."""
     assert model_state("sienna", "GENROE", unsupported=False) == "unverified"
     assert model_state("andes", "EXDC2", unsupported=False) == "exact"
@@ -179,7 +185,7 @@ def test_fidelity_entries_lists_only_non_exact(monkeypatch: pytest.MonkeyPatch) 
     assert governor["model"] == "TGOV1"
     assert governor["state"] == "known-difference:tgov1-torque"
     assert governor["detail"] == (
-        "Sienna hands the machine a torque of P_m / omega; ANDES hands it P_m."
+        "Sienna hands the machine a torque of P_m / omega; ANDES and VeraGrid hand it P_m."
     )
     assert "handling" not in governor
     assert machine["key"] == "gen:1-1/machine"
@@ -250,3 +256,63 @@ def test_common_models_matches_the_matrix() -> None:
         }
     ) == COMMON_MODELS
     assert len(COMMON_MODELS) == 14
+
+
+def test_the_entries_of_a_case_are_said_to_the_user() -> None:
+    rows = [{"model": "TGOV1", "bus": bus, "id": "1"} for bus in range(1, 11)]
+    entries = fidelity_entries(
+        "sienna",
+        [*rows, {"model": "EXST1", "bus": 1, "id": "1"}, {"model": "GENROU", "bus": 1, "id": "1"}],
+        [{"model": "EXDC2", "bus": 2, "id": "1", "reason": "no such model"}],
+    )
+    dropped, *known = model_notes("Sienna", entries)
+    assert dropped == "Sienna ran without these models, which it does not have: EXDC2 of gen:2-1."
+    assert [note.split(" ", 1)[0] for note in known] == ["TGOV1", "EXST1"]
+    assert "a torque of P_m / omega" in known[0]
+    assert known[0].endswith("gen:10-1, gen:2-1, gen:3-1, gen:4-1, gen:5-1, gen:6-1, gen:7-1 and 2 more.")
+    # What only a large movement shows is no matter for the modes.
+    assert not any("EXST1" in note for note in model_notes("Sienna", entries, linear=True))
+    assert model_notes("ANDES", []) == []
+
+
+def test_a_difference_of_some_data_is_told_of_the_devices_that_have_them() -> None:
+    """The model keeps its own state, and the entry of a device says what is different."""
+    known = next(entry for entry in fidelity.KNOWN_DIFFERENCES if entry.id == "esst1a-stabiliser-input")
+    assert known.when and known.model == "ESST1A"
+    assert model_state("sienna", "ESST1A", unsupported=False) == "exact"
+    entry = fidelity.difference_entry(known.id, "gen:3-1/exciter")
+    assert entry["state"] == "known-difference:esst1a-stabiliser-input"
+    (note,) = fidelity.model_notes("ANDES", [entry], linear=True)
+    assert known.summary in note and note.endswith("The case has it on gen:3-1.")
+
+
+def test_a_condition_of_the_register_is_text(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="entry 0: when"):
+        load_known_differences(_write(tmp_path, [_entry(when="")]))
+
+
+def test_a_kind_andes_has_no_model_of_is_told_as_run_as_another_or_left_out() -> None:
+    """AC7B is in no run of ANDES, a GENSAL runs as a GENROU, and what no study needs is not told."""
+    unit = {"key": "gen:1-1", "bus": 1, "id": "1", "p_mw": 0.0, "q_mvar": 0.0}
+    document = validate_case_document(
+        {
+            "tensa_case": 1, "name": "small", "base_mva": 100.0, "freq_hz": 60.0,
+            "buses": [{"key": "bus:1", "number": 1, "type": "ref", "vn_kv": 230.0}],
+            "generators": [unit],
+            "devices": [
+                {"key": "gen:1-1/machine", "kind": "GENSAL", "params": {}},
+                {"key": "gen:1-1/exciter", "kind": "AC7B", "params": {}},
+                {"key": "gen:1-1/governor", "kind": "TGOV1", "params": {}},
+            ],
+        }
+    )  # fmt: skip
+    machine, exciter = fidelity.other_model_entries(document)
+    assert (machine["key"], machine["model"], machine["state"]) == ("gen:1-1/machine", "GENSAL", "unverified")
+    assert "runs it as GENROU" in machine["detail"]
+    left_out, run_as = model_notes("ANDES", [machine, exciter])
+    assert "AC7B of gen:1-1" in left_out
+    assert run_as == f"{machine['detail']}. The case has it on gen:1-1."
+    assert exciter == {
+        "key": "gen:1-1/exciter", "model": "AC7B", "state": "unsupported", "handling": "dropped",
+        "reason": "ANDES has no model AC7B",
+    }  # fmt: skip

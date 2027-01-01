@@ -14,7 +14,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { andesClient, TIMEOUTS } from '@/api/client';
 import { retryWhileBusy } from '@/api/replayJournal';
 import type { components } from '@/api/generated';
-import { useSessionStore } from '@/store/session';
+import { useReadableSession } from './caseReady';
 import { queryKeys } from './keys';
 
 /** ``GET /sessions/{id}/models``: the models ANDES ships, grouped as ANDES groups them. */
@@ -31,11 +31,11 @@ type ModelDoc = components['schemas']['ModelDoc'];
  * Errors:
  *
  * - 404: the session was not found or is already closed.
- * - 409: the session's engine is not ANDES, and only ANDES documents its
+ * - 409: ANDES is not installed here, and only ANDES documents its
  *   models.
  */
 export function useSupportedModels(): UseQueryResult<SupportedModels, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey: sessionId ? queryKeys.models(sessionId) : ['models', 'noop'],
     enabled: sessionId !== null,
@@ -63,12 +63,12 @@ export function useSupportedModels(): UseQueryResult<SupportedModels, Error> {
  *
  * - 404: the session was not found or is already closed, or no model ANDES
  *   ships has that name. The dialog shows the unknown model as its own state.
- * - 409: the session's engine is not ANDES, and only ANDES documents its
+ * - 409: ANDES is not installed here, and only ANDES documents its
  *   models.
  * - 422: ANDES failed to write the documentation of that model.
  */
 export function useModelDoc(model: string | null): UseQueryResult<ModelDoc, Error> {
-  const sessionId = useSessionStore((s) => s.sessionId);
+  const sessionId = useReadableSession();
   return useQuery({
     queryKey:
       sessionId !== null && model !== null

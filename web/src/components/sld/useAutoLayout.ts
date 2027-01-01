@@ -14,7 +14,7 @@
  * A new `topology` object arrives after every power-flow run, reload and
  * parameter edit, and none of those move a bus. This hook starts a layout
  * only when the graph's shape changes (`layoutSignature`: bus idx values
- * and branch terminals), and not at all when the stored or curated layout
+ * and branch terminals), and not at all when the stored layout
  * already places every bus, since `mergeWithDrift` then never reads an
  * auto-layout coordinate.
  */
@@ -101,7 +101,7 @@ export async function arrangeDiagram(
 
 /**
  * @param topology Current topology; only its graph shape matters here.
- * @param base The stored sidecar, or the curated layout when there is none.
+ * @param base The layout saved beside the case, if any.
  */
 export function useAutoLayout(
   topology: TopologySummary,

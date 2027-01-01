@@ -1,19 +1,18 @@
 /**
- * Tables of the dynamic models: the machines (GENROU, GENCLS), the exciters and
- * the governors, one table to a model.
+ * Tables of the dynamic models: the machines, the exciters and
+ * the governors, one table to a model, and of every other model no table of the
+ * drawer lists (a stabilizer, a converter, a motor, a DC node).
  *
  * The static tables hold what power flow needs; these hold what the time-domain
- * run needs, and every parameter the model takes is a column, read from the
+ * run needs, and the parameters of the model are its columns, read from the
  * topology schema the add and edit forms use, in the order they list it, with its
- * unit in the heading. A case with more than one model of a kind (IEEEX1 and
+ * unit in the heading and what ANDES says of it as a tooltip. The ones that are
+ * seldom set (`more` in the schema) are columns once More parameters is pressed. A case with more than one model of a kind (IEEEX1 and
  * ESDC2A exciters, say) has a chip per model above the table, since the models
  * have different parameters and cannot share columns.
  *
  * The values are the case's own and can be changed in the table, like those of the
- * static tables, by the same route and with the same locks (see
- * ``useGridEditing``). A machine can be changed before a run only. An exciter or a
- * governor can also be changed after one with Edit mode on, which writes it to a copy
- * of the case file: the switch is in the bar.
+ * static tables, by the same route (``useGridEditing``).
  *
  * ANDES holds a GENROU's inertia as ``M`` (= 2H), and engineers think in ``H``, so
  * a GENROU has both columns: ``H`` is ``M`` over two, and typing one sets ``M``. A
@@ -27,23 +26,31 @@ import { useMemo, useState } from 'react';
 import { DataGrid, type ColumnConfig } from './DataGrid';
 import { formatParamValue } from './gridCells';
 import { useGridEditing, type GridEditTarget } from './useGridEditing';
-import { useCurrentTopology, useTopologySchema } from '@/api/queries';
+import { useCurrentTopology, useNotGiven, useTopologySchema } from '@/api/queries';
 import type { ParamValue, TopologyEntry, TopologyParamMeta, TopologySummary } from '@/api/types';
 import { cn } from '@/lib/cn';
 import { finiteOrNull, isFiniteNumber } from '@/lib/finite';
 import { subKindForControllerClass } from '@/lib/controllers';
-import { DYNAMIC_GENERATOR_KINDS } from '@/lib/topology';
+import { groupOf, isMachine } from '@/lib/modelGroups';
+import { isUndrawnGroup } from '@/lib/topology';
 import { useCaseStore } from '@/store/case';
 import { useSldStore } from '@/store/sld';
 
-export type ModelFamily = 'machines' | 'exciters' | 'governors';
+export type ModelFamily = 'machines' | 'exciters' | 'governors' | 'others';
 
 interface ModelRow {
   rowId: string;
+  entry: TopologyEntry;
   idx: string;
   name: string;
-  /** The ANDES model class (`GENROU`, `IEEEX1`). */
+  /** The model (`GENROU`, `IEEEX1`). */
   kind: string;
+  /** The group of the model. */
+  group: string | null;
+  /** Whether the diagram has no symbol for it (`others` of the topology). */
+  undrawn: boolean;
+  /** A motor the case lists with its loads, which the diagram draws as one. */
+  load: boolean;
   params: Readonly<Record<string, ParamValue>>;
 }
 
@@ -66,7 +73,7 @@ const FAMILIES: Record<ModelFamily, FamilySpec> = {
     noun: 'machines',
     emptyHint: 'Open the case with its .dyr file, or an .xlsx that has them.',
     controllers: false,
-    entries: (t) => t.generators.filter((g) => DYNAMIC_GENERATOR_KINDS.has(g.kind)),
+    entries: (t) => t.generators.filter(isMachine),
   },
   exciters: {
     label: 'Exciters',
@@ -75,7 +82,7 @@ const FAMILIES: Record<ModelFamily, FamilySpec> = {
     emptyHint: 'Open the case with its .dyr file, or an .xlsx that has them.',
     controllers: true,
     entries: (t) =>
-      (t.controllers ?? []).filter((c) => subKindForControllerClass(c.kind) === 'exciter'),
+      (t.controllers ?? []).filter((c) => subKindForControllerClass(c.kind, c.group) === 'exciter'),
   },
   governors: {
     label: 'Governors',
@@ -84,7 +91,24 @@ const FAMILIES: Record<ModelFamily, FamilySpec> = {
     emptyHint: 'Open the case with its .dyr file, or an .xlsx that has them.',
     controllers: true,
     entries: (t) =>
-      (t.controllers ?? []).filter((c) => subKindForControllerClass(c.kind) === 'governor'),
+      (t.controllers ?? []).filter(
+        (c) => subKindForControllerClass(c.kind, c.group) === 'governor',
+      ),
+  },
+  others: {
+    label: 'Other models',
+    testId: 'other-models-grid',
+    noun: 'other models',
+    emptyHint: 'Stabilizers, converters, motors, measurements and DC devices are listed here.',
+    controllers: true,
+    entries: (t) => [
+      ...(t.controllers ?? []).filter((c) => {
+        const subKind = subKindForControllerClass(c.kind, c.group);
+        return subKind !== 'exciter' && subKind !== 'governor';
+      }),
+      ...t.loads.filter((l) => groupOf(l) === 'Motor'),
+      ...(t.others ?? []),
+    ],
   },
 };
 
@@ -109,7 +133,8 @@ function settleInertia(
   params: Record<string, ParamValue>,
 ): Record<string, ParamValue> {
   const { H: h, M: m, ...rest } = params;
-  if (row.kind !== 'GENROU' || typeof h !== 'number' || typeof m !== 'number') return params;
+  if (DERIVED[row.kind]?.H === undefined || typeof h !== 'number' || typeof m !== 'number')
+    return params;
   if (sameInertia(2 * h, m)) return { ...rest, M: m };
   const held = row.params.M;
   if (typeof held === 'number') {
@@ -121,13 +146,13 @@ function settleInertia(
   );
 }
 
-const MACHINE_TARGET: GridEditTarget<ModelRow> = {
+const EDIT_TARGET: GridEditTarget<ModelRow> = {
   model: (r) => r.kind,
   idx: (r) => r.idx,
-  dynamic: true,
   settle: settleInertia,
 };
-const CONTROLLER_TARGET: GridEditTarget<ModelRow> = { ...MACHINE_TARGET, controllers: true };
+
+const halfOfM = (p: Readonly<Record<string, ParamValue>>) => (isFiniteNumber(p.M) ? p.M / 2 : null);
 
 /**
  * A parameter the schema lists that the model has no attribute of: its value comes
@@ -138,9 +163,8 @@ const DERIVED: Record<
   string,
   Record<string, (params: Readonly<Record<string, ParamValue>>) => number | null>
 > = {
-  GENROU: {
-    H: (p) => (isFiniteNumber(p.M) ? p.M / 2 : null),
-  },
+  GENROU: { H: halfOfM },
+  GENCLS: { H: halfOfM },
 };
 
 /** What a model's table has columns for: the schema's parameters, or the entries' own when it knows none. */
@@ -179,7 +203,9 @@ function columnsFor(
       columns.push({
         key: meta.name,
         label,
-        title: derive ? `${meta.name} is M divided by two. Typing it sets M.` : undefined,
+        title: derive
+          ? `${meta.name} is M divided by two. Typing it sets M.`
+          : (meta.info ?? undefined),
         minWidth,
         numeric: true,
         format: formatParamValue,
@@ -193,7 +219,10 @@ function columnsFor(
       columns.push({
         key: meta.name,
         label,
-        title: meta.kind === 'string' ? undefined : `Links to a ${meta.kind.replace('_idx', '')}`,
+        title:
+          meta.kind === 'string'
+            ? (meta.info ?? undefined)
+            : `Links to a ${meta.kind.replace('_idx', '')}`,
         minWidth,
         accessor: (r) => {
           const v = r.params[meta.name];
@@ -217,19 +246,23 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   const setSelectedNodeId = useSldStore((s) => s.setSelectedNodeId);
   const selectedNodeId = useSldStore((s) => s.selectedNodeId);
   const setSelectedElement = useCaseStore((s) => s.setSelectedElement);
-  const editing = useGridEditing(spec.controllers ? CONTROLLER_TARGET : MACHINE_TARGET);
   const [chosen, setChosen] = useState<string | null>(null);
 
   const rowsByKind = useMemo(() => {
     const byKind = new Map<string, ModelRow[]>();
     if (!topology) return byKind;
+    const loads = new Set(topology.loads);
     for (const entry of spec.entries(topology)) {
       const idx = String(entry.idx);
       const row: ModelRow = {
         rowId: `${entry.kind}-${idx}`,
+        entry,
         idx,
         name: entry.name,
         kind: entry.kind,
+        group: entry.group ?? null,
+        undrawn: isUndrawnGroup(entry.group),
+        load: loads.has(entry),
         params: entry.params ?? {},
       };
       byKind.set(entry.kind, [...(byKind.get(entry.kind) ?? []), row]);
@@ -243,19 +276,31 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
     () => (kind === null ? [] : (rowsByKind.get(kind) ?? [])),
     [rowsByKind, kind],
   );
-  const schemaMetas = kind === null ? undefined : schema.data?.models[kind];
+  const [showMore, setShowMore] = useState(false);
+  const everyMeta = kind === null ? undefined : schema.data?.models[kind];
+  const moreCount = everyMeta?.filter((m) => m.more).length ?? 0;
+  const schemaMetas = useMemo(
+    () => (showMore ? everyMeta : everyMeta?.filter((m) => !m.more)),
+    [showMore, everyMeta],
+  );
   const columns = useMemo(
     () => (kind === null ? [] : columnsFor(kind, metasFor(schemaMetas, rows))),
     [kind, schemaMetas, rows],
   );
 
+  const editing = useGridEditing(EDIT_TARGET);
+  const notGiven = useNotGiven();
+
   const onRowClick = (id: string) => {
     const row = rows.find((r) => r.rowId === id);
     if (row === undefined) return;
-    if (spec.controllers) {
+    if (row.load) {
+      setSelectedElement({ kind: 'load', idx: row.idx, modelClass: row.kind });
+      setSelectedNodeId(`load-${row.idx}`);
+    } else if (spec.controllers) {
       setSelectedElement({
         kind: 'controller',
-        subKind: subKindForControllerClass(row.kind),
+        subKind: subKindForControllerClass(row.kind, row.group),
         modelClass: row.kind,
         idx: row.idx,
       });
@@ -271,6 +316,9 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   if (spec.controllers) {
     if (selectedNodeId?.startsWith('controller-')) {
       selectedRowId = selectedNodeId.replace(/^controller-/, '');
+    } else if (selectedNodeId?.startsWith('load-')) {
+      const selectedIdx = selectedNodeId.replace(/^load-/, '');
+      selectedRowId = rows.find((r) => r.load && r.idx === selectedIdx)?.rowId ?? null;
     }
   } else if (selectedNodeId?.startsWith('generator-')) {
     const selectedIdx = selectedNodeId.replace(/^generator-/, '');
@@ -280,30 +328,49 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
       {kinds.length > 0 ? (
-        <div
-          role="group"
-          aria-label="Model"
-          data-testid={`${spec.testId}-models`}
-          className="border-border bg-muted/10 flex shrink-0 flex-wrap items-center gap-1 border-b px-1 py-0.5"
-        >
-          {kinds.map((k) => (
+        <div className="border-border bg-muted/10 flex shrink-0 items-start gap-1 border-b px-1 py-0.5">
+          <div
+            role="group"
+            aria-label="Model"
+            data-testid={`${spec.testId}-models`}
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
+          >
+            {kinds.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={k === kind}
+                data-testid={`${spec.testId}-model-${k}`}
+                onClick={() => setChosen(k)}
+                className={cn(
+                  'rounded-[var(--radius-sm)] border px-2 py-0.5 font-mono text-[11px]',
+                  'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
+                  k === kind
+                    ? 'border-primary bg-primary/10 text-foreground'
+                    : 'border-border text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {k} <span className="text-muted-foreground">{rowsByKind.get(k)?.length ?? 0}</span>
+              </button>
+            ))}
+          </div>
+          {moreCount > 0 ? (
             <button
-              key={k}
               type="button"
-              aria-pressed={k === kind}
-              data-testid={`${spec.testId}-model-${k}`}
-              onClick={() => setChosen(k)}
+              aria-pressed={showMore}
+              data-testid={`${spec.testId}-more`}
+              onClick={() => setShowMore((shown) => !shown)}
               className={cn(
-                'rounded-[var(--radius-sm)] border px-2 py-0.5 font-mono text-[11px]',
+                'shrink-0 rounded-[var(--radius-sm)] border px-2 py-0.5 text-[11px]',
                 'focus-visible:ring-2 focus-visible:ring-[var(--color-ring)] focus-visible:outline-none',
-                k === kind
+                showMore
                   ? 'border-primary bg-primary/10 text-foreground'
                   : 'border-border text-muted-foreground hover:text-foreground',
               )}
             >
-              {k} <span className="text-muted-foreground">{rowsByKind.get(k)?.length ?? 0}</span>
+              More parameters ({moreCount})
             </button>
-          ))}
+          ) : null}
         </div>
       ) : null}
       <DataGrid<ModelRow>
@@ -323,6 +390,12 @@ export function ModelParamsGrid({ family, className }: ModelParamsGridProps) {
         filterable
         copyable
         editing={editing}
+        notGiven={(row, column) => {
+          if (column.key === 'idx' || column.key === 'name') return false;
+          // Every other column is a parameter the model has. H is read from M.
+          const param = DERIVED[row.kind]?.[column.key] ? 'M' : column.key;
+          return !(param in row.params) || notGiven(row.entry, param);
+        }}
       />
     </div>
   );
@@ -338,4 +411,8 @@ export function ExcitersGrid({ className }: { className?: string }) {
 
 export function GovernorsGrid({ className }: { className?: string }) {
   return <ModelParamsGrid family="governors" className={className} />;
+}
+
+export function OtherModelsGrid({ className }: { className?: string }) {
+  return <ModelParamsGrid family="others" className={className} />;
 }

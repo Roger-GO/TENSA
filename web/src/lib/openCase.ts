@@ -7,15 +7,24 @@
 import { useCallback } from 'react';
 import { useLoadCase } from '@/api/queries';
 import { parseWorkspacePath } from '@/api/types';
-import type { WorkspaceFile, WorkspacePath } from '@/api/types';
+import type { SessionId, WorkspaceFile, WorkspacePath } from '@/api/types';
 import { useCaseStore } from '@/store/case';
+import type { CaseSelection } from '@/store/case';
+import { useReloadedCaseStore } from '@/store/reloadedCase';
 import { useSessionStore } from '@/store/session';
 import { describeError } from '@/lib/describeError';
-import { baseName } from '@/lib/paths';
+import { baseName, extensionOf } from '@/lib/paths';
+import { sessionReady } from '@/lib/sessionReady';
 import { toast } from '@/lib/toast';
 
-type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm';
-const PRIMARY_FORMATS: ReadonlySet<PrimaryFormat> = new Set(['xlsx', 'raw', 'json', 'm']);
+type PrimaryFormat = 'xlsx' | 'raw' | 'json' | 'm' | 'veragrid';
+const PRIMARY_FORMATS: ReadonlySet<PrimaryFormat> = new Set([
+  'xlsx',
+  'raw',
+  'json',
+  'm',
+  'veragrid',
+]);
 
 /** True for a workspace file that is a case a session can load. */
 export function isPrimaryCase(file: WorkspaceFile): file is WorkspaceFile & {
@@ -27,8 +36,58 @@ export function isPrimaryCase(file: WorkspaceFile): file is WorkspaceFile & {
   return true;
 }
 
+/**
+ * The dynamic file a `.raw` belongs with: the `.dyr` of the same name beside it, which is how
+ * PSS/E keeps the two halves of a case. None for any other case, or where there is none.
+ */
+export function pairedDynamics(primary: string, names: readonly string[]): string[] {
+  if (extensionOf(primary).toLowerCase() !== '.raw') return [];
+  const pair = `${primary.slice(0, -'.raw'.length)}.dyr`.toLowerCase();
+  return names.filter((name) => name.toLowerCase() === pair).slice(0, 1);
+}
+
 /** One notice at a time: a second case opened replaces the first one's. */
 const OPENED_TOAST_ID = 'case-opened';
+
+/** Counts the picks, so that one that had to wait can tell whether another came after it. */
+let picks = 0;
+
+/** Whether a case is on its way into the session, the edits a reload of the page interrupted included. */
+function caseUnderWay(): boolean {
+  return useCaseStore.getState().loadingPath !== null || useReloadedCaseStore.getState().reopening;
+}
+
+/** Settles once no case is on its way into the session. */
+async function caseSettled(): Promise<void> {
+  while (caseUnderWay()) {
+    await new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (caseUnderWay()) return;
+        stopCases();
+        stopReopening();
+        resolve();
+      };
+      const stopCases = useCaseStore.subscribe(check);
+      const stopReopening = useReloadedCaseStore.subscribe(check);
+    });
+    // The load says it has ended before what follows it (recording the case) has run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/** Whether `selection` is `primary` opened with exactly `addfiles`. */
+function isOpen(
+  selection: CaseSelection | null,
+  primary: WorkspacePath,
+  addfiles: readonly WorkspacePath[],
+): boolean {
+  return (
+    selection !== null &&
+    selection.primaryPath === primary &&
+    selection.addfiles.length === addfiles.length &&
+    selection.addfiles.every((path, i) => path === addfiles[i])
+  );
+}
 
 export interface OpenCase {
   /**
@@ -48,27 +107,31 @@ export interface OpenCase {
  *      so a click does not tear down the PF results, snapshots and disturbance
  *      log just to land back at the same case, and when that file is being
  *      opened at this moment.
- *   3. Dispatch the load mutation and mirror the resolved selection into the
+ *   3. Wait for the session, for a click made before the page has one
+ *      (`sessionReady`): the case reads as loading meanwhile, and of two picks
+ *      the last one counts. A pick made while another case is on its way waits
+ *      for that one in the same manner, because the session takes one at a
+ *      time and would refuse it.
+ *   4. Dispatch the load mutation and mirror the resolved selection into the
  *      case slice once it has loaded.
- *   4. Say which file was opened. A copy of the open case draws the same
+ *   5. Say which file was opened. A copy of the open case draws the same
  *      diagram, and the header that names the loaded case can be scrolled out
  *      of view in the list the row was clicked in, so nothing else on screen
  *      says the click took.
  *
- * A click on a file in the saved-cases list or the palette passes no addfiles, so
- * a `.raw` opens without its `.dyr`; a recent case, or files dropped together,
- * pass the dynamic files the case was opened with.
+ * The saved-cases list and the palette open a `.raw` with the `.dyr` of its name
+ * (`pairedDynamics`); a recent case, or files dropped together, pass the dynamic
+ * files the case was opened with, and the card of the open case has a choice of
+ * another one or of none. A pair that cannot be loaded is offered without its
+ * dynamic file: an engine may not have one of its models.
  */
 export function useOpenCase(): OpenCase {
-  const sessionId = useSessionStore((s) => s.sessionId);
-  const caseSelection = useCaseStore((s) => s.selection);
   const setCase = useCaseStore((s) => s.setCase);
   const loadCase = useLoadCase();
 
   const openCase = useCallback(
-    (fileName: string, addfileNames: readonly string[] = []) => {
-      if (!sessionId) return;
-      let primary;
+    function open(fileName: string, addfileNames: readonly string[] = []): void {
+      let primary: WorkspacePath;
       let addfiles: WorkspacePath[];
       try {
         primary = parseWorkspacePath(fileName);
@@ -77,14 +140,9 @@ export function useOpenCase(): OpenCase {
         toast.error(`Invalid workspace path: ${describeError(err)}`);
         return;
       }
-      if (
-        caseSelection !== null &&
-        caseSelection.primaryPath === primary &&
-        caseSelection.addfiles.length === addfiles.length &&
-        caseSelection.addfiles.every((path, i) => path === addfiles[i])
-      ) {
-        return;
-      }
+      picks += 1;
+      const pick = picks;
+      if (!caseUnderWay() && isOpen(useCaseStore.getState().selection, primary, addfiles)) return;
       // The same file is being opened already (a second click on its row, or
       // the reopening after a reload of the page): one load of it is enough,
       // and a second would be refused by a session that is busy with the first.
@@ -94,25 +152,72 @@ export function useOpenCase(): OpenCase {
       // which calls this, is gone the moment it closes. The load goes on without
       // it, and what has to follow it (recording the case, saying why it failed)
       // must not depend on it.
-      loadCase
-        .mutateAsync({
-          sessionId,
-          request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
-        })
-        .then(
-          () => {
-            setCase({ primaryPath: primary, addfiles });
-            toast.success(`Opened ${baseName(primary)}`, {
-              id: OPENED_TOAST_ID,
-              description: 'It is the loaded case now, named at the top of the Project tab.',
-            });
-          },
-          (err: unknown) => {
-            toast.error(`Load failed: ${describeError(err)}`);
-          },
-        );
+      const load = (sessionId: SessionId): Promise<void> =>
+        loadCase
+          .mutateAsync({
+            sessionId,
+            request: { primary_path: primary, addfiles: addfiles.length > 0 ? addfiles : null },
+          })
+          .then(
+            () => {
+              setCase({ primaryPath: primary, addfiles });
+              const beside = addfiles.map(baseName).join(', ');
+              toast.success(`Opened ${baseName(primary)}${beside ? ` with ${beside}` : ''}`, {
+                id: OPENED_TOAST_ID,
+                description: 'It is the loaded case now, named at the top of the Project tab.',
+              });
+            },
+            (err: unknown) => {
+              const message = `Load failed: ${describeError(err)}`;
+              if (addfiles.length === 0) {
+                toast.error(message);
+                return;
+              }
+              toast.error(message, {
+                action: {
+                  label: 'Open without dynamics',
+                  onClick: () => open(primary, []),
+                },
+              });
+            },
+          );
+      const failed = (err: unknown): void => {
+        toast.error(`Could not open ${baseName(primary)}`, { description: describeError(err) });
+      };
+      const { sessionId, recoveryInProgress } = useSessionStore.getState();
+      if (sessionId !== null && !recoveryInProgress) {
+        if (!caseUnderWay()) {
+          void load(sessionId);
+          return;
+        }
+        toast.info(`${baseName(primary)} opens next`, {
+          id: OPENED_TOAST_ID,
+          description: 'Another case is still being opened.',
+        });
+        void caseSettled().then(() => {
+          // Another case was picked since, or this one is open already.
+          if (pick !== picks || isOpen(useCaseStore.getState().selection, primary, addfiles)) {
+            toast.dismiss(OPENED_TOAST_ID);
+            return;
+          }
+          return sessionReady().then(load, failed);
+        });
+        return;
+      }
+      const cases = useCaseStore.getState();
+      cases.setLoadingPath(primary);
+      /** Another case was picked while this one waited. */
+      const overtaken = () => useCaseStore.getState().loadingPath !== primary;
+      sessionReady().then(
+        (ready) => (overtaken() ? undefined : load(ready)),
+        (err: unknown) => {
+          if (overtaken()) return;
+          cases.setLoadingPath(null);
+          failed(err);
+        },
+      );
     },
-    [sessionId, caseSelection, loadCase, setCase],
+    [loadCase, setCase],
   );
 
   return { openCase, isPending: loadCase.isPending };

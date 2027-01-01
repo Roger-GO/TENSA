@@ -10,13 +10,15 @@ import type {
   SessionId,
   TopologySummary,
 } from '@/api/types';
+import { blankBody, type SystemBase } from '@/lib/blankSystem';
 import { useCaseStore } from '@/store/case';
+import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
 import { useMessagesStore } from '@/store/messages';
-import { usePflowStore } from '@/store/pflow';
 import { useRecentCasesStore } from '@/store/recentCases';
 import { queryKeys, snapshotsKey } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+import { takeOffDisturbances } from './heldDisturbances';
 
 export interface LoadCaseVars {
   sessionId: SessionId;
@@ -73,8 +75,11 @@ export function useLoadCase(): UseMutationResult<TopologySummary, Error, LoadCas
 }
 
 /**
- * `POST /sessions/{id}/reload`. Re-parses the case (full cost, not a
- * fast path); invalidates topology + clears PF cache.
+ * `POST /sessions/{id}/reload`: back to the file. The case is read from it again, without
+ * the edits made since it was opened and without the disturbances the session holds (the
+ * page's own list stays). The results stay too, marked as being of the case before
+ * (the edit journal does that with every change). Also the way back for a session whose
+ * worker died.
  */
 export function useReloadCase(): UseMutationResult<TopologySummary, Error, SessionId> {
   const queryClient = useQueryClient();
@@ -90,7 +95,8 @@ export function useReloadCase(): UseMutationResult<TopologySummary, Error, Sessi
       useEditJournalStore.getState().record({ op: 'reload' });
       queryClient.setQueryData(queryKeys.topology(sessionId), data);
       useCaseStore.getState().setTopology(data);
-      usePflowStore.getState().clearPflow();
+      useDisturbanceStore.setState({ committed: false, dirty: true });
+      useDisturbanceStore.getState().setHeld(false);
       if (ctx) reconcileJobSuccess(ctx.jobId, data);
     },
     onError: (err, _vars, ctx) => {
@@ -99,22 +105,39 @@ export function useReloadCase(): UseMutationResult<TopologySummary, Error, Sessi
   });
 }
 
+export interface BlankSystemVars {
+  sessionId: SessionId;
+  /** Put it in the place of the system that is open, which the server otherwise refuses. */
+  replace?: boolean;
+  /** Its frequency and its base power; the usual ones when left out. */
+  base?: SystemBase;
+}
+
 /**
- * `POST /sessions/{id}/blank`. Creates a brand-new empty `andes.System()`
- * for the session. Caller seeds the topology query cache with the
+ * `POST /sessions/{id}/blank`. Starts an empty system in the session. Caller seeds the topology query cache with the
  * returned blank summary so the canvas renders the empty-state prompt
  * without an extra round-trip.
  */
-export function useBlankSystem(): UseMutationResult<BlankSystemResponse, Error, SessionId> {
+export function useBlankSystem(): UseMutationResult<
+  BlankSystemResponse,
+  Error,
+  SessionId | BlankSystemVars
+> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (sessionId: SessionId) => {
+    mutationFn: async (vars) => {
+      const { sessionId, replace, base }: BlankSystemVars =
+        typeof vars === 'string' ? { sessionId: vars } : vars;
       return await andesClient.post<BlankSystemResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/blank`,
-        { body: {}, timeoutMs: TIMEOUTS.workspace },
+        {
+          body: { ...blankBody(base ?? null), ...(replace ? { replace } : {}) },
+          timeoutMs: TIMEOUTS.caseLoad,
+        },
       );
     },
-    onSuccess: (data, sessionId) => {
+    onSuccess: (data, vars) => {
+      const sessionId = typeof vars === 'string' ? vars : vars.sessionId;
       queryClient.setQueryData(queryKeys.topology(sessionId), data.topology);
       useCaseStore.getState().setTopology(data.topology);
     },
@@ -147,16 +170,21 @@ export function useSaveCase(): UseMutationResult<SaveCaseResponse, Error, SaveCa
   return useMutation({
     mutationKey: SAVE_CASE_MUTATION_KEY,
     mutationFn: async ({ sessionId, body }: SaveCaseVars) => {
+      await takeOffDisturbances(queryClient, sessionId);
       return await andesClient.post<SaveCaseResponse>(
         `/sessions/${encodeURIComponent(sessionId)}/save`,
-        { body, timeoutMs: TIMEOUTS.workspace },
+        { body, timeoutMs: TIMEOUTS.caseLoad },
       );
     },
     onMutate: () => ({ jobId: registerJob('case-save') }),
     onSuccess: (data, { sessionId, body }, ctx) => {
       const journal = useEditJournalStore.getState();
-      if (body.filename === useCaseStore.getState().selection?.primaryPath) {
-        journal.markSavedInPlace();
+      const opened = data.opened === true;
+      if (opened || body.filename === useCaseStore.getState().selection?.primaryPath) {
+        // The dialog that saved it puts the file in the place of the system that had none,
+        // after the layout and the drafts are with it (`SaveSystemDialog`).
+        if (opened) journal.markOpenedAsSaved();
+        else journal.markSavedInPlace();
         // Until this read is back the cached `undo` and `redo` name edits the
         // substrate no longer holds, and Undo and Redo wait for it.
         void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });

@@ -28,8 +28,11 @@
  *   Cleared on case change and when PFlow is cleared.
  * - ``seMeasurementsCount`` — measurement count returned by the
  *   ``/se/measurements/generate`` endpoint. ``null`` until the user
- *   clicks "Generate Measurements"; once populated, the "Run SE"
+ *   clicks "Generate Measurements"; once populated, the "Run state estimation"
  *   button is enabled. Cleared with ``seResult``.
+ * - ``seForm`` — the options shared by the SE setup and its results.
+ * - ``seRunStatus`` and ``seLastRunOptions`` — which run the bad-data
+ *   test belongs to, and whether that run is still under way or failed.
  *
  * Lifecycle: not persisted across tabs. EIG / CPF / SE results are
  * cleared on case change OR (for EIG) when ``selectedModeId`` would
@@ -37,6 +40,7 @@
  */
 import { create } from 'zustand';
 import type { CpfResult, EigResult, EigSweepResponse, SeResult } from '@/api/types';
+import { useStaleResultsStore } from '@/store/staleResults';
 
 /** Sub-mode picker values for the Analyze panel. */
 export type AnalyzeSubMode = 'pflow' | 'tds' | 'eig' | 'cpf' | 'se';
@@ -82,12 +86,47 @@ export const DEFAULT_EIG_FILTER: EigFilter = {
   realAbsMax: 5,
 };
 
+export type SeAlgorithm = 'wls' | 'lav';
+
+/** The text and choices of the SE form, shared by its setup and results. */
+export interface SeFormState {
+  noiseSeedText: string;
+  algorithm: SeAlgorithm;
+  tolText: string;
+  maxIterText: string;
+  runNoiseSeedText: string;
+}
+
+export const DEFAULT_SE_FORM: SeFormState = {
+  noiseSeedText: '',
+  algorithm: 'wls',
+  tolText: '',
+  maxIterText: '',
+  runNoiseSeedText: '',
+};
+
+/** The options of the SE run that made the current result. */
+export interface SeRunOptionsSnapshot {
+  algorithm?: SeAlgorithm;
+  tol?: number;
+  maxIter?: number;
+  noiseSeed?: number;
+}
+
+export type SeRunStatus = 'idle' | 'pending' | 'success' | 'error';
+
 export interface AnalyzeState {
   subMode: AnalyzeSubMode;
   setSubMode: (next: AnalyzeSubMode) => void;
 
   eigResult: EigResult | null;
   setEigResult: (result: EigResult | null) => void;
+  /** The last modes each engine found, all of the same case. */
+  eigByEngine: Readonly<Record<string, EigResult>>;
+  /** Keep the modes of an engine beside the ones that are shown. */
+  keepEig: (result: EigResult) => void;
+  /** Show the modes an engine found before. */
+  showEig: (engine: string) => void;
   clearEigResult: () => void;
 
   /**
@@ -139,11 +178,30 @@ export interface AnalyzeState {
   /**
    * Measurement count from the most recent
    * ``/se/measurements/generate`` call (Unit 13). ``null`` until the
-   * user clicks "Generate Measurements"; once populated, the "Run SE"
+   * user clicks "Generate Measurements"; once populated, the "Run state estimation"
    * button is enabled. Cleared alongside ``seResult``.
    */
   seMeasurementsCount: number | null;
   setSeMeasurementsCount: (count: number | null) => void;
+  /** What took the last set of measurements away, until there is another. */
+  seMeasurementsDropped: 'change' | 'run' | null;
+  /** The session holds no measurements any more: the case changed, or the disturbances of a run did. */
+  dropSeMeasurements: (by: 'change' | 'run') => void;
+
+  seForm: SeFormState;
+  setSeForm: (next: Partial<SeFormState>) => void;
+  resetSeForm: () => void;
+
+  seRunStatus: SeRunStatus;
+  seLastRunOptions: SeRunOptionsSnapshot | null;
+  startSeRun: (options: SeRunOptionsSnapshot) => void;
+  finishSeRun: (status: 'success' | 'error') => void;
+}
+
+/** `byEngine` with a new result: of the case as it stands, so none of another case stays. */
+function withEig(byEngine: AnalyzeState['eigByEngine'], result: EigResult) {
+  const kept = useStaleResultsStore.getState().stale.has('eig') ? {} : byEngine;
+  return { ...kept, [result.engine]: result };
 }
 
 export const useAnalyzeStore = create<AnalyzeState>((set) => ({
@@ -162,9 +220,21 @@ export const useAnalyzeStore = create<AnalyzeState>((set) => ({
       } else if (nextSelected !== null && nextSelected >= result.mode_count) {
         nextSelected = null;
       }
-      return { eigResult: result, selectedModeId: nextSelected };
+      return {
+        eigResult: result,
+        eigByEngine: result === null ? {} : withEig(s.eigByEngine, result),
+        selectedModeId: nextSelected,
+      };
     }),
-  clearEigResult: () => set({ eigResult: null, selectedModeId: null }),
+  eigByEngine: {},
+  keepEig: (result) => set((s) => ({ eigByEngine: withEig(s.eigByEngine, result) })),
+  // A mode of one engine is not the mode of that number in another.
+  showEig: (engine) =>
+    set((s) => {
+      const result = s.eigByEngine[engine];
+      return result === undefined ? s : { eigResult: result, selectedModeId: null };
+    }),
+  clearEigResult: () => set({ eigResult: null, eigByEngine: {}, selectedModeId: null }),
 
   eigSweepResult: null,
   setEigSweepResult: (result) => set({ eigSweepResult: result }),
@@ -185,11 +255,42 @@ export const useAnalyzeStore = create<AnalyzeState>((set) => ({
   setActiveCpfSubMode: (next) => set({ activeCpfSubMode: next }),
 
   seResult: null,
-  setSeResult: (result) => set({ seResult: result }),
-  clearSeResult: () => set({ seResult: null, seMeasurementsCount: null }),
+  setSeResult: (result) =>
+    set((s) => ({
+      seResult: result,
+      // A result is the answer of a successful run. Keep the run marker in
+      // step with it, including when a result is restored on its own.
+      seRunStatus: result === null ? s.seRunStatus : 'success',
+    })),
+  clearSeResult: () =>
+    set({
+      seResult: null,
+      seMeasurementsCount: null,
+      seMeasurementsDropped: null,
+      seRunStatus: 'idle',
+      seLastRunOptions: null,
+    }),
 
   seMeasurementsCount: null,
-  setSeMeasurementsCount: (count) => set({ seMeasurementsCount: count }),
+  setSeMeasurementsCount: (count) =>
+    set({ seMeasurementsCount: count, seMeasurementsDropped: null }),
+  seMeasurementsDropped: null,
+  dropSeMeasurements: (by) =>
+    set((s) => ({
+      seMeasurementsCount: null,
+      seMeasurementsDropped: s.seMeasurementsCount === null ? s.seMeasurementsDropped : by,
+    })),
+
+  seForm: { ...DEFAULT_SE_FORM },
+  setSeForm: (next) => set((s) => ({ seForm: { ...s.seForm, ...next } })),
+  // A freshly mounted setup has no run of its own yet. Drop any options left
+  // by an earlier setup so they cannot hide a restored result's bad-data test.
+  resetSeForm: () => set({ seForm: { ...DEFAULT_SE_FORM }, seLastRunOptions: null }),
+
+  seRunStatus: 'idle',
+  seLastRunOptions: null,
+  startSeRun: (options) => set({ seRunStatus: 'pending', seLastRunOptions: options }),
+  finishSeRun: (status) => set({ seRunStatus: status }),
 }));
 
 /**

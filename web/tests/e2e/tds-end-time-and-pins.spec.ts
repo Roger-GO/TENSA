@@ -4,7 +4,7 @@
  *
  *   load Kundur -> the Disturbances list says when a run ends -> its link opens
  *   the TDS tab -> end time 2 s -> run -> Export plot as CSV ends at 2 s -> pin
- *   the run -> Reset run -> end time 3 s -> run -> the plot draws both, the new
+ *   the run -> end time 3 s -> run -> the plot draws both, the new
  *   one marked active under its own label -> Export plot holds the new run, to
  *   3 s -> reload -> the pin is back -> a third run is drawn beside it
  *
@@ -21,6 +21,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page, reloadWithCase } from './fixtures';
+import { openAnalysis, startTds } from './workbench';
 
 const CASE_FILE = 'kundur_full.xlsx';
 
@@ -56,8 +57,7 @@ async function openCase(page: Page, caseFile: string): Promise<void> {
 
 /** Run a time-domain simulation with the settings as they are, to its end. */
 async function runTds(page: Page, tf: number): Promise<void> {
-  await page.getByTestId('run-mode-tds').click();
-  await page.getByTestId('run-tds-button').click();
+  await startTds(page);
   await expect(page.getByTestId('tds-run-status-badge')).toContainText(`Done at t=${tf}.00`, {
     timeout: 120_000,
   });
@@ -99,13 +99,10 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await openCase(page, CASE_FILE);
 
   // ---- the end time, from where a run is set up ----------------------------------
-  const runEnd = page.getByTestId('scheduled-disturbances-run-end');
-  await expect(runEnd).toContainText('A TDS run ends at 10 s.');
-  await page.getByRole('button', { name: 'Change the end time' }).click();
+  await openAnalysis(page, 'tds');
   await expect(page.getByTestId('tds-config-panel')).toBeVisible();
-  await expect(page.getByLabel('tf — end time (s)')).toHaveValue('10');
-  await page.getByLabel('tf — end time (s)').fill('2');
-  await expect(runEnd).toContainText('A TDS run ends at 2 s.');
+  await expect(page.getByLabel('End time (tf, s)')).toHaveValue('10');
+  await page.getByLabel('End time (tf, s)').fill('2');
 
   // ---- the record ends at 2 s, not at the mean of its last steps -------------------
   await runTds(page, 2);
@@ -123,10 +120,8 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   await page.getByTestId(`history-run-row-pin-${firstRunId}`).click();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('history-drawer')).toBeHidden();
-  await page.getByTestId('run-tds-button').click();
-  await expect(page.getByTestId('run-tds-button')).toHaveText(/run tds/i, { timeout: 60_000 });
-  await page.getByTestId('analysis-sub-tab-tds').click();
-  await page.getByLabel('tf — end time (s)').fill('3');
+  await expect(page.getByTestId('run-tds-button')).toHaveText('Run time domain');
+  await page.getByLabel('End time (tf, s)').fill('3');
   await runTds(page, 3);
 
   await expect(plot).toHaveAttribute('data-overlay-count', '2');
@@ -134,8 +129,12 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
   expect(secondRunId).not.toBe(firstRunId);
   // The plot's own legend: the variable picker under it lists the runs too.
   const legend = page.getByTestId('time-series-plot-legend');
-  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText('TDS #1 · tf=2s');
-  await expect(legend.getByTestId(`run-legend-name-${secondRunId}`)).toHaveText('TDS #2 · tf=3s');
+  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText(
+    'TDS #1 (ANDES) · tf=2s',
+  );
+  await expect(legend.getByTestId(`run-legend-name-${secondRunId}`)).toHaveText(
+    'TDS #2 (ANDES) · tf=3s',
+  );
   await expect(legend.getByTestId(`run-legend-active-${secondRunId}`)).toHaveText('active');
   await expect(legend.getByTestId(`run-legend-active-${firstRunId}`)).toHaveCount(0);
   await expect(legend.getByTestId(`run-legend-chip-${secondRunId}`)).toHaveAttribute(
@@ -173,15 +172,19 @@ test('a run ends where it was told to, and is drawn beside the runs pinned befor
     .toBe(2);
   // The page opens the case again by itself.
   await reloadWithCase(page);
-  await page.getByRole('button', { name: 'Change the end time' }).click();
-  await page.getByLabel('tf — end time (s)').fill('1');
+  await openAnalysis(page, 'tds');
+  await page.getByLabel('End time (tf, s)').fill('1');
   await runTds(page, 1);
 
   await expect(plot).toHaveAttribute('data-overlay-count', '2');
   const thirdRunId = await plot.getAttribute('data-run-id');
   expect([firstRunId, secondRunId]).not.toContain(thirdRunId);
-  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText('TDS #1 · tf=2s');
-  await expect(legend.getByTestId(`run-legend-name-${thirdRunId}`)).toHaveText('TDS #3 · tf=1s');
+  await expect(legend.getByTestId(`run-legend-name-${firstRunId}`)).toHaveText(
+    'TDS #1 (ANDES) · tf=2s',
+  );
+  await expect(legend.getByTestId(`run-legend-name-${thirdRunId}`)).toHaveText(
+    'TDS #3 (ANDES) · tf=1s',
+  );
   await expect(legend.getByTestId(`run-legend-active-${thirdRunId}`)).toHaveText('active');
 
   expect(leavePrompts).toEqual([]);

@@ -43,7 +43,7 @@ def _manager(request: Request) -> SessionManager:
     "/sessions/{session_id}/messages",
     openapi_extra={"x-tensa-gui-location": "messages-panel"},
     operation_id="listMessages",
-    summary="Read what ANDES said while the session's commands ran.",
+    summary="Read what the engines and TENSA said while the session's commands ran.",
     response_model=SessionMessages,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},
@@ -73,8 +73,9 @@ async def list_messages(
     ] = "info",
     limit: Annotated[int, Query(ge=1, le=2000, description="Most messages to return.")] = 500,
 ) -> SessionMessages:
-    """The messages ANDES logged for this session, oldest first, at most
-    ``limit`` of them. Warnings and errors are what to look for after a run that
+    """What the engines and TENSA said in this session, oldest first, at most
+    ``limit`` of them: why a run failed or ended early, what an engine left out of
+    the case, and what ANDES logs as it works. Warnings and errors are what to look for after a run that
     gave an odd result; ``info`` adds how each run went (iteration counts, the
     events a time-domain run applied). A read costs the worker nothing and does
     not wait for a command in progress."""
@@ -89,6 +90,7 @@ async def list_messages(
                 seq=m.seq,
                 time=m.time,
                 level=m.level,
+                engine=m.engine or None,
                 logger=m.logger,
                 source=m.source,
                 text=m.text,

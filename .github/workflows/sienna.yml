@@ -11,11 +11,14 @@ on:
   push:
     branches: [main, "improve/**"]
     paths:
-      # Every test marked sienna is an integration test, and the API, the
-      # session manager and the worker all sit between it and the engine, so
-      # any change to the server's code or its integration tests runs it.
+      # A test marked sienna is an integration test or the test of a study,
+      # and the API, the session manager and the worker all sit between it and
+      # the engine, so any change to the server's code or to those tests runs
+      # it. The comparisons with outside values run here on every engine.
       - "server/src/**"
       - "server/tests/integration/**"
+      - "server/tests/published/**"
+      - "server/tests/unit/routines/**"
       - "server/tests/julia/**"
       - "server/pyproject.toml"
       - "scripts/make_sienna_samples.py"
@@ -23,11 +26,14 @@ on:
       - ".github/workflows/sienna.yml"
   pull_request:
     paths:
-      # Every test marked sienna is an integration test, and the API, the
-      # session manager and the worker all sit between it and the engine, so
-      # any change to the server's code or its integration tests runs it.
+      # A test marked sienna is an integration test or the test of a study,
+      # and the API, the session manager and the worker all sit between it and
+      # the engine, so any change to the server's code or to those tests runs
+      # it. The comparisons with outside values run here on every engine.
       - "server/src/**"
       - "server/tests/integration/**"
+      - "server/tests/published/**"
+      - "server/tests/unit/routines/**"
       - "server/tests/julia/**"
       - "server/pyproject.toml"
       - "scripts/make_sienna_samples.py"
@@ -68,9 +74,15 @@ jobs:
             tests: tests/integration/test_known_differences.py
           - part: operations
             tests: tests/integration/test_sienna_dispatch.py tests/integration/test_sienna_uc.py tests/integration/test_sienna_sim.py
+          # Every comparison with an outside value, on every engine that has the
+          # analysis. These files carry no sienna mark, since most of them also run
+          # without Julia, so this -m takes the place of the step's own.
+          - part: published
+            tests: tests/published -m "not acceptance"
           - part: others
             tests: >-
               tests/integration
+              tests/unit/routines
               --ignore=tests/integration/test_model_audits.py
               --ignore=tests/integration/test_known_differences.py
               --ignore=tests/integration/test_sienna_dispatch.py
@@ -110,16 +122,21 @@ jobs:
           key: sienna-julia-1.13.4-${{ runner.os }}-${{ hashFiles('server/src/tensa/engines/sienna/envs/dyn/Manifest.toml') }}
 
       # An editable install needs no built UI.
-      - name: Install tensa with dev and sienna dependencies
+      # pandapower and VeraGrid too: tests marked sienna hold Sienna to the answers
+      # of the other engines, and no test may skip here.
+      - name: Install tensa with the dev dependencies and every engine
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "./server[dev,sienna]"
+          python -m pip install -e "./server[dev,sienna,pandapower,veragrid]"
 
       # The project's own command: copies the shipped project, instantiates and
       # precompiles it, checks that the engine's module loads and writes the
-      # stamp. It finds the julia that setup-julia put on PATH.
+      # stamp. It finds the julia that setup-julia put on PATH. Compiling the
+      # engine's own modules takes 10 to 20 minutes more, so one part does it,
+      # the one with the test that the compiled modules answer what the others
+      # do; the rest run the modules as an installation without them does.
       - name: Set up the Sienna environment
-        run: tensa warm-cache --engine sienna --project "$RUNNER_TEMP/sienna/dyn"
+        run: tensa warm-cache --engine sienna --project "$RUNNER_TEMP/sienna/dyn" ${{ matrix.part != 'others' && '--no-compile' || '' }}
 
       # The Julia module's own tests, from the repository root, against the ANDES
       # cases folder. The file exits non-zero when a test fails. It prints a line
@@ -133,7 +150,8 @@ jobs:
       # runtests_dyn.jl (TensaSiennaDyn), runtests_net.jl and runtests_dcpf.jl
       # (TensaSiennaNet's matrices and DC power flow, on cases built in code,
       # which take no folder), runtests_ops.jl (TensaSiennaOps' economic
-      # dispatch, on MATPOWER cases the test writes into a temporary folder).
+      # dispatch, on MATPOWER cases the test writes into a temporary folder),
+      # runtests_case.jl (TensaSiennaCase, on documents written in the test).
       # Every one runs; the status is the first
       # failure's. runtests_dyn.jl checks that a hook written in Python stops a
       # run, which needs PythonCall to load: it is given this job's Python, and
@@ -145,7 +163,7 @@ jobs:
           cases="$(python -c 'import andes, pathlib; print(pathlib.Path(andes.__file__).parent / "cases")')"
           status=0
           : > "$RUNNER_TEMP/julia-tests.log"
-          for file in runtests.jl runtests_dyn.jl runtests_net.jl runtests_dcpf.jl runtests_edit.jl runtests_ops.jl; do
+          for file in runtests.jl runtests_dyn.jl runtests_net.jl runtests_dcpf.jl runtests_edit.jl runtests_ops.jl runtests_case.jl; do
             echo "== $file" | tee -a "$RUNNER_TEMP/julia-tests.log"
             one=0
             julia --project="$RUNNER_TEMP/sienna/dyn" "server/tests/julia/$file" "$cases" 2>&1 | tee -a "$RUNNER_TEMP/julia-tests.log" || one=$?

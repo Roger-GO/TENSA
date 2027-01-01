@@ -11,7 +11,7 @@ from collections import deque
 from collections.abc import AsyncIterator
 from typing import Any
 
-from tensa.core.errors import WorkerDiedError
+from tensa.core.errors import NotStreamedError, WorkerDiedError
 from tensa.core.jobs import JobKind
 from tensa.core.session.buffers import (
     RUN_BUFFER_RETENTION_SECONDS,
@@ -20,14 +20,15 @@ from tensa.core.session.buffers import (
     _RunBuffer,
     _RunConsumer,
 )
+from tensa.core.session.calculate import CalculateMixin
 from tensa.core.session.errors import WORKER_DIED_CATEGORY, SessionExpiredError, WorkerError
 from tensa.core.session.jobs import _stream_error_problem
-from tensa.core.session.registry import RegistryMixin
+from tensa.engines.ops import STREAMING_ENGINES
 
 log = logging.getLogger("tensa.session")
 
 
-class RunsMixin(RegistryMixin):
+class RunsMixin(CalculateMixin):
     """A streaming run is a background task that fills a run buffer, so a client that
     drops can attach again and replay what it missed, and a job record that follows
     the run (its ``job_id`` is the ``run_id``)."""
@@ -37,8 +38,14 @@ class RunsMixin(RegistryMixin):
         session_id: str,
         op: str,
         args: dict[str, Any],
+        *,
+        engine: str | None = None,
+        leave_out_unsupported: bool = False,
     ) -> str:
         """Start a streaming run as a background task; return its ``run_id``.
+
+        ``engine`` and ``leave_out_unsupported`` are as for :meth:`calculate`. An engine that
+        does not tell a run as it goes is refused with ``NotStreamedError``.
 
         The run continues even if no client is currently attached. Frames
         flow into a per-run buffer (capacity sized from
@@ -53,6 +60,9 @@ class RunsMixin(RegistryMixin):
         if sess is None or sess.closed:
             raise self._session_expired_error(session_id, sess)
 
+        name = self.engine_of_run(session_id, op, engine)
+        if name not in STREAMING_ENGINES:
+            raise NotStreamedError(name)
         run_id = uuid.uuid4().hex
         max_rate_hz = args.get("max_rate_hz")
         if isinstance(max_rate_hz, (int, float)) and max_rate_hz > 0:
@@ -63,6 +73,7 @@ class RunsMixin(RegistryMixin):
         run_buf = _RunBuffer(
             run_id=run_id,
             session_id=session_id,
+            engine=name,
             frames=deque(maxlen=max_frames),
         )
         self._runs[run_id] = run_buf
@@ -76,11 +87,11 @@ class RunsMixin(RegistryMixin):
             session_id,
             run_id=run_id,
             kind="tds-stream",
-            request_summary=_streaming_request_summary(args),
+            request_summary=_streaming_request_summary(args) | {"engine": name},
         )
 
         task = asyncio.create_task(
-            self._drive_streaming_run(run_buf, op, args),
+            self._drive_streaming_run(run_buf, op, args, leave_out_unsupported),
             name=f"tensa-run-{run_id[:8]}",
         )
         self._run_tasks[run_id] = task
@@ -98,8 +109,9 @@ class RunsMixin(RegistryMixin):
         run_buf: _RunBuffer,
         op: str,
         args: dict[str, Any],
+        leave_out_unsupported: bool = False,
     ) -> None:
-        """Background task: drives ``invoke_streaming`` against the worker
+        """Background task: drives ``calculate_streaming`` against the engine
         and routes frames into the run buffer + connected consumers."""
         frame_seq_counter = 0
 
@@ -121,10 +133,12 @@ class RunsMixin(RegistryMixin):
                 run_buf.publish({"type": "frame", "seq": seq, "payload": payload})
 
         try:
-            result = await self.invoke_streaming(
+            result = await self.calculate_streaming(
                 run_buf.session_id,
                 op,
                 args,
+                engine=run_buf.engine,
+                leave_out_unsupported=leave_out_unsupported,
                 on_metadata=_on_metadata,
                 on_frame=_on_frame,
                 timeout=300.0,
@@ -197,9 +211,9 @@ class RunsMixin(RegistryMixin):
 
         Yields events shaped:
 
-          {"type": "metadata", "data": {...}}      (always once at start)
+          {"type": "metadata", "data": {...}, "engine": "..."}  (always once at start)
           {"type": "frame", "seq": N, "payload": <bytes>}   (one per frame)
-          {"type": "done", "result": {...}}        (terminal)
+          {"type": "done", "result": {...}, "engine": "..."}    (terminal)
           {"type": "error", "category": "...", "detail": "..."}  (terminal)
           {"type": "resync", "current_seq": N,     (terminal; client must
            "cause": "...", "reason"?: "..."}        re-fetch via batch endpoint)
@@ -247,7 +261,7 @@ class RunsMixin(RegistryMixin):
             # buffered metadata still re-yields it so the client can rebuild
             # its decoder).
             if snapshot_metadata is not None:
-                yield {"type": "metadata", "data": snapshot_metadata}
+                yield {"type": "metadata", "data": snapshot_metadata, "engine": run_buf.engine}
 
             # Replay buffered frames after last_seq.
             for seq, payload in snapshot_frames:
@@ -258,7 +272,7 @@ class RunsMixin(RegistryMixin):
             # If the run already finished by the time we attached, yield the
             # terminal event from the snapshot and exit.
             if snapshot_state == "completed":
-                yield {"type": "done", "result": snapshot_result}
+                yield {"type": "done", "result": snapshot_result, "engine": run_buf.engine}
                 return
             if snapshot_state == "error":
                 assert snapshot_error is not None
@@ -299,12 +313,16 @@ class RunsMixin(RegistryMixin):
                     yield event
                 elif event_type == "metadata":
                     if snapshot_metadata is None:
-                        yield event
+                        yield {**event, "engine": run_buf.engine}
                 elif event_type == "finished":
                     # Re-read run state — _finish_run_buffer set it before
                     # delivering this event.
                     if run_buf.state == "completed":
-                        yield {"type": "done", "result": run_buf.result_payload}
+                        yield {
+                            "type": "done",
+                            "result": run_buf.result_payload,
+                            "engine": run_buf.engine,
+                        }
                     elif run_buf.state == "error":
                         assert run_buf.error is not None
                         yield {

@@ -1,8 +1,8 @@
 """The fidelity states of the elements of a loaded case (spec section 8).
 
 Four states for one dynamic model of one element, for one engine: ``exact``,
-``known-difference:<id>``, ``unverified`` and ``unsupported``. ANDES is the
-reference engine for the models it has (spec section 8), so every model it
+``known-difference:<id>``, ``unverified`` and ``unsupported``. The
+states are found by comparison with ANDES (spec section 8), so every model it
 holds is exact; a Sienna model of the common set is a known difference where
 the register says so, exact where the audit register says so, and unverified
 otherwise, and a model only Sienna simulates stays unverified until it is
@@ -17,14 +17,17 @@ request time. It is pure Python and imports no engine.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from tensa.engines.keys import generator_key, unit_model_key
 from tensa.engines.ops import ENGINE_NAMES
 from tensa.engines.roles import role_of_model
+
+if TYPE_CHECKING:
+    from tensa.engines.case_doc import CaseDocument
 
 EXACT: Final = "exact"
 KNOWN_DIFFERENCE_PREFIX: Final = "known-difference:"
@@ -71,6 +74,9 @@ class KnownDifference:
     small_signal: bool
     evidence: str
     check: str
+    #: The data that make the difference, where the model is otherwise the same: an engine
+    #: then says which devices have them, and the model as such keeps its own state.
+    when: str | None = None
 
 
 def _register_error(index: int, field: str, problem: str) -> ValueError:
@@ -90,7 +96,7 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
     engines_raw = raw.get("engines")
     if (
         not isinstance(engines_raw, list)
-        or len(engines_raw) != 2
+        or len(engines_raw) < 2
         or not all(isinstance(name, str) for name in engines_raw)
         or len(set(engines_raw)) != 2
         or any(name not in ENGINE_NAMES for name in engines_raw)
@@ -98,11 +104,14 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
         raise _register_error(
             index,
             "engines",
-            f"must be a list of exactly two distinct engine names of {list(ENGINE_NAMES)}",
+            f"must be a list of at least two distinct engine names of {list(ENGINE_NAMES)}",
         )
     small_signal = raw.get("small_signal")
     if not isinstance(small_signal, bool):
         raise _register_error(index, "small_signal", "must be a bool")
+    when = raw.get("when")
+    if when is not None and (not isinstance(when, str) or not when):
+        raise _register_error(index, "when", "must be a non-empty string")
     model = values["model"]
     if model not in COMMON_MODELS:
         raise _register_error(index, "model", f"{model} is not one of the common models")
@@ -115,6 +124,7 @@ def _parse_entry(raw: Any, index: int) -> KnownDifference:
         small_signal=small_signal,
         evidence=values["evidence"],
         check=values["check"],
+        when=when,
     )
 
 
@@ -122,7 +132,7 @@ def load_known_differences(path: Path | None = None) -> tuple[KnownDifference, .
     """Parse the register. ``path`` defaults to ``known_differences.json`` beside
     this module. Raises ``ValueError`` naming the entry index and field for a
     missing or mistyped field, a duplicate ``id``, an ``engines`` list that does
-    not name two engines, or a ``model`` not in ``COMMON_MODELS``."""
+    not name at least two engines, or a ``model`` not in ``COMMON_MODELS``."""
     file = _REGISTER_PATH if path is None else path
     raw = json.loads(file.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
@@ -177,9 +187,9 @@ def model_state(engine: str, model: str, *, unsupported: bool) -> str:
     """The fidelity state of one dynamic model of one element, for one engine.
 
     - ``unsupported`` true: ``"unsupported"`` (the caller adds ``handling``).
-    - ANDES, any model: ``"exact"``. ANDES is the reference engine for the
-      models it has (spec section 8), so its own models are exact unless
-      unsupported.
+    - ANDES, any model: ``"exact"``. The states are found by
+      comparison with ANDES (spec section 8), so its own models are exact
+      unless unsupported.
     - Sienna, model in ``COMMON_MODELS`` with a register entry whose
       ``engines`` holds ``"sienna"``: ``"known-difference:<id>"``.
     - Sienna, model in ``COMMON_MODELS`` with ``("sienna", model)`` in
@@ -194,7 +204,7 @@ def model_state(engine: str, model: str, *, unsupported: bool) -> str:
     if model not in COMMON_MODELS:
         return UNVERIFIED
     for entry in KNOWN_DIFFERENCES:
-        if entry.model == model and engine in entry.engines:
+        if entry.model == model and engine in entry.engines and entry.when is None:
             return f"{KNOWN_DIFFERENCE_PREFIX}{entry.id}"
     if (engine, model) in AUDITED_MODELS:
         return EXACT
@@ -211,8 +221,8 @@ def _unit_key_of(row: Mapping[str, Any]) -> str:
 
 def fidelity_entries(
     engine: str,
-    dynamics: list[Mapping[str, Any]],
-    unsupported_rows: list[Mapping[str, Any]],
+    dynamics: Iterable[Mapping[str, Any]],
+    unsupported_rows: Iterable[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
     """The fidelity entries of one loaded case: one per dynamic model that is
     not ``exact``, plus one per unsupported record, sorted by key.
@@ -254,6 +264,91 @@ def fidelity_entries(
         )
     entries.sort(key=lambda entry: str(entry["key"]))
     return entries
+
+
+def difference_entry(difference_id: str, key: str) -> dict[str, Any]:
+    """The fidelity entry of a device that has a difference, for one its data make and for an
+    engine that reports no state of each model."""
+    known = next(entry for entry in KNOWN_DIFFERENCES if entry.id == difference_id)
+    return {
+        "key": key,
+        "model": known.model,
+        "state": f"{KNOWN_DIFFERENCE_PREFIX}{known.id}",
+        "detail": known.summary,
+    }
+
+
+def other_model_entries(document: CaseDocument) -> list[dict[str, Any]]:
+    """The fidelity entries of the devices of a case ANDES has no model of their kind for: run as
+    another model, which no audit has compared, or left out."""
+    from tensa.engines.andes.stand_ins import STAND_INS, runs_as
+    from tensa.engines.lacking import is_studied
+
+    entries: list[dict[str, Any]] = []
+    for device in document.devices:
+        kind = device.kind
+        if runs_as(kind) == kind or not is_studied(kind):
+            continue
+        entry = {"key": device.key, "model": kind}
+        if kind in STAND_INS:
+            stand_in = STAND_INS[kind]
+            detail = f"ANDES has no {kind} and runs it as {stand_in.model}: {stand_in.difference}"
+            entries.append(entry | {"state": UNVERIFIED, "detail": detail})
+        else:
+            reason = f"ANDES has no model {kind}"
+            entries.append(entry | {"state": UNSUPPORTED, "handling": "dropped", "reason": reason})
+    return entries
+
+
+def _units(entries: list[Mapping[str, Any]]) -> str:
+    """The generators of some entries, cut where a large case has many."""
+    keys = list(dict.fromkeys(str(entry["key"]).split("/", 1)[0] for entry in entries))
+    more = f" and {len(keys) - 8} more" if len(keys) > 8 else ""
+    return ", ".join(keys[:8]) + more
+
+
+def model_notes(
+    engine_label: str, entries: list[Mapping[str, Any]], *, linear: bool = False
+) -> list[str]:
+    """What the fidelity entries of a case mean for an answer, as sentences for a user.
+
+    With ``linear`` the answer is an eigenvalue analysis, and a difference that only a
+    large movement shows is left out.
+    """
+    notes: list[str] = []
+    dropped: dict[str, list[Mapping[str, Any]]] = {}
+    known: dict[str, list[Mapping[str, Any]]] = {}
+    unverified: dict[str, list[Mapping[str, Any]]] = {}
+    as_another: dict[str, list[Mapping[str, Any]]] = {}
+    for entry in entries:
+        state = str(entry["state"])
+        if state == UNSUPPORTED:
+            dropped.setdefault(str(entry["model"]), []).append(entry)
+        elif state == UNVERIFIED and entry.get("detail"):
+            as_another.setdefault(str(entry["detail"]), []).append(entry)
+        elif state == UNVERIFIED:
+            unverified.setdefault(str(entry["model"]), []).append(entry)
+        elif state.startswith(KNOWN_DIFFERENCE_PREFIX):
+            known.setdefault(state[len(KNOWN_DIFFERENCE_PREFIX) :], []).append(entry)
+    if dropped:
+        what = "; ".join(f"{model} of {_units(rows)}" for model, rows in sorted(dropped.items()))
+        notes.append(f"{engine_label} ran without these models, which it does not have: {what}.")
+    for difference in KNOWN_DIFFERENCES:
+        rows = known.get(difference.id)
+        if rows and (difference.small_signal or not linear):
+            notes.append(
+                f"{difference.model} is not the same model in every engine: {difference.summary} "
+                f"The case has it on {_units(rows)}."
+            )
+    notes += [
+        f"{detail}. The case has it on {_units(rows)}." for detail, rows in as_another.items()
+    ]
+    if unverified:
+        notes.append(
+            f"These models of {engine_label} have not been compared with those of another "
+            f"engine: {', '.join(sorted(unverified))}."
+        )
+    return notes
 
 
 def models_map(engine: str) -> dict[str, str]:

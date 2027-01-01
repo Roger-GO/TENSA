@@ -12,6 +12,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { midSentence } from '@/lib/midSentence';
+import { isMachine, motorsOf } from '@/lib/modelGroups';
 import { cn } from '@/lib/cn';
 
 /**
@@ -21,7 +23,7 @@ import { cn } from '@/lib/cn';
  * data — the precondition for the dynamic routines (TDS / EIG). Three states:
  *
  *   - `loading`     — a case is selected but its topology hasn't resolved yet.
- *   - `dynamic`     — the case has ≥1 controller; tooltip lists the categories.
+ *   - `dynamic`     — the case has a controller, a machine or a motor; tooltip lists the categories.
  *   - `static-only` — no controllers; tooltip nudges toward a `.dyr` addfile.
  *
  * Derived entirely client-side from `topology.controllers` (no dedicated
@@ -77,19 +79,18 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
     [topology?.controllers],
   );
 
-  // A synchronous-machine generator (GENROU/GENCLS) carries rotor DAE states,
-  // so a system with one IS dynamic even with zero controllers (matches the
-  // TDS/EIG readiness gate). Without this, a from-scratch GENCLS system read
-  // as "static-only".
+  // A synchronous machine has states of its own, so a system with one is
+  // dynamic with no controller at all (the rule of the TDS / EIG readiness).
   const dynamicGenCount = useMemo(
-    () =>
-      (topology?.generators ?? []).filter((g) => g.kind === 'GENROU' || g.kind === 'GENCLS').length,
+    () => (topology?.generators ?? []).filter(isMachine).length,
     [topology?.generators],
   );
 
+  const motorCount = useMemo(() => motorsOf(topology).length, [topology]);
+
   if (selection === null) return null;
 
-  const isDynamic = summary.total > 0 || dynamicGenCount > 0;
+  const isDynamic = summary.total > 0 || dynamicGenCount > 0 || motorCount > 0;
   const state: BadgeState = topology === null ? 'loading' : isDynamic ? 'dynamic' : 'static-only';
 
   const label = state === 'loading' ? 'Loading…' : state === 'dynamic' ? 'Dynamic' : 'Static-only';
@@ -98,8 +99,9 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
     ...(dynamicGenCount > 0
       ? [`${dynamicGenCount} synchronous machine${dynamicGenCount > 1 ? 's' : ''}`]
       : []),
+    ...(motorCount > 0 ? [`${motorCount} motor${motorCount > 1 ? 's' : ''}`] : []),
     ...SUBKIND_ORDER.filter((k) => summary.bySubKind[k] > 0).map(
-      (k) => `${summary.bySubKind[k]} ${controllerSubKindLabel(k).toLowerCase()}`,
+      (k) => `${summary.bySubKind[k]} ${midSentence(controllerSubKindLabel(k))}`,
     ),
   ];
   const tooltip =
@@ -107,7 +109,7 @@ export function DynamicContentBadge({ compact = false, className }: DynamicConte
       ? 'Reading the case…'
       : state === 'dynamic'
         ? `Dynamic models: ${present.join(', ')}. TDS / EIG available.`
-        : 'No dynamic models — load a .dyr addfile via the case picker to enable TDS / EIG.';
+        : 'No dynamic models, so no time domain or eigenvalues. A .raw case takes them from a .dyr file: add one to the workspace and choose it under Dynamic data.';
 
   const tone =
     state === 'dynamic'

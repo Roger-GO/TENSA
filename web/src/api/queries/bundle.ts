@@ -3,12 +3,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { NetworkError, ProblemDetailsError, TIMEOUTS } from '@/api/client';
 import type { SessionId, SidecarLayout } from '@/api/types';
-import { useDisturbanceStore } from '@/store/disturbance';
 import { useEditJournalStore } from '@/store/editJournal';
 import { usePflowStore } from '@/store/pflow';
 import { useRunsStore } from '@/store/runs';
 import { queryKeys } from './keys';
 import { failJob, reconcileJobSuccess, registerJob } from './jobGlue';
+import { adoptAfterTopologyRead } from './heldDisturbances';
 
 export interface ExportBundleVars {
   sessionId: SessionId;
@@ -310,7 +310,9 @@ export function useImportBundle(): UseMutationResult<
       if (data.status !== 'committed') return;
       // The bundle's case replaced the system, which the journal cannot rebuild.
       useEditJournalStore.getState().markReplaced();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.topology(sessionId) });
+      // Reads the topology again, and then puts the disturbances it brought on the page's
+      // list.
+      adoptAfterTopologyRead(queryClient, sessionId);
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceFiles });
       // The bundle's layout replaced the one beside the case file. A copy of the
       // old one may be cached (the case was open here before), and the diagram
@@ -318,11 +320,9 @@ export function useImportBundle(): UseMutationResult<
       void queryClient.invalidateQueries({ queryKey: queryKeys.sidecars });
       // Reset session-scoped slices that the import made stale: pflow
       // (no run yet on the new System), the active run (the dynamic state it
-      // left belongs to the old System; its results stay in the history, as
-      // after Reset run), disturbance committed-flag.
+      // left belongs to the old System; its results stay in the history).
       usePflowStore.getState().clearPflow();
       useRunsStore.getState().clearActiveRun();
-      useDisturbanceStore.setState({ committed: false, dirty: true });
     },
     onError: (err, _vars, ctx) => {
       if (ctx) failJob(ctx.jobId, err);

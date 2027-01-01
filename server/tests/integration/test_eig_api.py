@@ -141,9 +141,10 @@ async def test_eig_reports_the_zero_eigenvalue_as_zero_and_not_as_a_growing_mode
     body = resp.json()
 
     modes = [complex(z["real"], z["imag"]) for z in body["eigenvalues"]]
-    # The two ANDES counts as zeros: one it computes as zero and one as noise.
+    # ANDES's own reduction has a second one, of the stabiliser's filter that the case switches
+    # off (tensa.core.eig_reduction), which no mode of the system stands behind.
     zeros = [i for i, z in enumerate(modes) if z == 0]
-    assert len(zeros) == 2, sorted(modes, key=abs)[:4]
+    assert len(zeros) == 1, sorted(modes, key=abs)[:4]
     for i in zeros:
         assert body["damping_ratios"][i] == 1.0
         assert body["frequencies_hz"][i] == 0.0
@@ -186,28 +187,27 @@ async def test_eig_empty_modes_on_stock_ieee14_no_dyr(
     assert body["state_names"] == []
 
 
-# ---- edge: no PF run yet → 409 (substrate-side gate) -----------------------
 
 
 @pytest.mark.integration
-async def test_eig_without_pflow_returns_409(
+async def test_eig_solves_the_power_flow_first(
     client: httpx.AsyncClient,
 ) -> None:
-    """Per Unit 1a spike: ``EIG._pre_check`` only logs a warning when
-    PF hasn't converged before falling through to a crash. The
-    substrate gates ``ss.PFlow.converged is True`` independently and
-    raises ``EigPrerequisiteError`` → 409 with an actionable message
-    pointing at the PF run."""
+    """The power flow it starts from is solved for it, and one that does not converge is a
+    409 that says so."""
     sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
+    resp = await client.post(f"/api/sessions/{sid}/eig", json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["mode_count"] > 0
 
-    resp = await client.post(
-        f"/api/sessions/{sid}/eig",
-        json={},
+    heavy = await client.put(
+        f"/api/sessions/{sid}/elements/PQ/PQ_1", json={"params": {"p0": 500.0}}
     )
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    detail = body.get("detail") or ""
-    assert "PFlow" in detail
+    assert heavy.status_code == 200, heavy.text
+    refused = await client.post(f"/api/sessions/{sid}/eig", json={})
+    assert refused.status_code == 409, refused.text
+    assert "does not converge" in refused.json()["detail"]
+    assert refused.json()["recovery"]["kind"] == "run-pflow"
 
 
 # ---- per-mode participation -----------------------------------------------
@@ -383,7 +383,7 @@ async def test_eig_unknown_session_returns_404(
     assert resp.status_code == 404, resp.text
 
 
-# ---- load_model on an ANDES session -----------------------------------------
+# ---- load_model in ANDES ----------------------------------------------------
 
 
 @pytest.mark.integration
@@ -399,26 +399,27 @@ async def test_eig_load_model_impedance_is_what_andes_does(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["mode_count"] > 0
-    # The new fields stay at their defaults on an ANDES result.
     assert body["load_model"] is None
-    assert body["notes"] == []
+    assert body["notes"] == ["Every load is a constant impedance, as asked"]
 
 
 @pytest.mark.integration
-async def test_eig_load_model_power_is_refused_on_andes(
+async def test_eig_load_model_power_moves_the_modes_on_andes(
     client: httpx.AsyncClient,
 ) -> None:
+    """Constant power gives the loads no share in the damping, so the modes differ. The file gives
+    its loads no shares, so as the case has them they are constant impedances."""
     sid = await _create_session_and_load(client, "ieee14.raw", "ieee14.dyr")
     pf = await client.post(f"/api/sessions/{sid}/pflow", json={})
     assert pf.status_code == 200, pf.text
-    for value in ("power", "as-case"):
+    modes = []
+    for value in ("impedance", "power", "as-case"):
         resp = await client.post(f"/api/sessions/{sid}/eig", json={"load_model": value})
-        assert resp.status_code == 422, resp.text
-        assert (
-            "the ANDES engine converts loads to constant impedance for the "
-            f"eigenvalue analysis; load_model {value} is not available with it"
-            in resp.json()["detail"]
-        )
+        assert resp.status_code == 200, resp.text
+        modes.append(sorted(z["real"] for z in resp.json()["eigenvalues"]))
+    assert modes[0] == pytest.approx(modes[2], abs=1e-6)
+    assert max(abs(a - b) for a, b in zip(modes[0], modes[1], strict=True)) > 1e-3
+    assert "each is a constant impedance" in resp.json()["notes"][0]
 
 
 @pytest.mark.integration

@@ -2,8 +2,8 @@
  * Adding a component by kind from outside the Add element form: a click on a
  * row of the palette opens the form (`add`), and a row dropped where no
  * diagram is drawn yet places a draft (`place`). With no case open either
- * first starts a blank system, and neither does anything while a run has
- * locked the system.
+ * first starts a blank system, and neither does anything while a run is
+ * under way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -77,7 +77,12 @@ describe('placing a draft where no diagram is drawn yet', () => {
       callbacks.onSuccess();
       await vi.dynamicImportSettled();
     });
-    expect(useCaseStore.getState().selection).toMatchObject({ blank: true, primaryPath: null });
+    expect(useCaseStore.getState().selection).toMatchObject({
+      blank: true,
+      primaryPath: null,
+      freqHz: 60,
+      baseMva: 100,
+    });
     expect(useDraftsStore.getState().byCase[BLANK_CASE_KEY]).toMatchObject([{ kind: 'Bus' }]);
     expect(useSldStore.getState().selectedNodeId).toBe('draft-1');
     // No form is opened over it: the Inspector has the draft's own.
@@ -113,17 +118,25 @@ describe('placing a draft where no diagram is drawn yet', () => {
     expect(useDraftsStore.getState().byCase).toEqual({});
   });
 
-  it('does nothing while a run has locked the system, and says why', async () => {
+  it('places a draft after a run as before it, and waits only while one is under way', async () => {
     mockTopology = topology('committed');
     useCaseStore.setState({ selection: { primaryPath: parseWorkspacePath(CASE), addfiles: [] } });
+    usePflowStore.setState({ isRunning: true });
     const { result } = renderHook(() => useAddComponent());
-    expect(result.current.blockedReason).toMatch(/^A run has fixed the system\. Reset run lets/);
-    expect(result.current.lockedByRun).toBe(true);
+    expect(result.current.blockedReason).toBe('Wait for the power flow to finish.');
     await act(async () => {
       result.current.place('PQ');
       await vi.dynamicImportSettled();
     });
     expect(useDraftsStore.getState().byCase).toEqual({});
+
+    act(() => usePflowStore.setState({ isRunning: false }));
+    expect(result.current.blockedReason).toBeNull();
+    await act(async () => {
+      result.current.place('PQ');
+      await vi.dynamicImportSettled();
+    });
+    expect(useDraftsStore.getState().byCase[CASE]).toMatchObject([{ kind: 'PQ' }]);
   });
 });
 
@@ -134,7 +147,6 @@ describe('after a reload of the page, while the case it had open is on its way b
     useReloadedCaseStore.setState({ closed: { primaryPath: CASE, addfiles: [] } });
     const { result, rerender } = renderHook(() => useAddComponent());
     expect(result.current.blockedReason).toBe('The case this page had open is being opened again.');
-    expect(result.current.lockedByRun).toBe(false);
     act(() => result.current.add('Bus'));
     await act(async () => {
       result.current.place('Bus');

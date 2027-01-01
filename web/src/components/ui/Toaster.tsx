@@ -32,7 +32,9 @@ export function Toaster({ theme = 'light' }: ToasterProps = {}) {
   return (
     <SonnerToaster
       theme={theme}
-      position="top-right"
+      // Over the diagram. At the right it covered the search and the list of the Analysis
+      // tab, which is where the next analysis is picked while the notice of a run shows.
+      position="top-center"
       // Below the top bar, and under an open top bar menu: see `./layers`.
       offset={{ top: TOAST_TOP_OFFSET_PX }}
       mobileOffset={{ top: TOAST_TOP_OFFSET_PX }}

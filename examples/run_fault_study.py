@@ -4,17 +4,20 @@ Run with a server already serving a workspace that contains ieee14_full.xlsx:
 
     tensa serve --workspace ~/tensa-cases --port 8000
     python examples/run_fault_study.py [case_filename]
+
+TENSA_URL is the address of a server on another port (default http://127.0.0.1:8000).
 """
 
 from __future__ import annotations
 
+import os
 import sys
 
 from tensa_client import TensaClient
 
 CASE = sys.argv[1] if len(sys.argv) > 1 else "ieee14_full.xlsx"
 
-client = TensaClient("http://127.0.0.1:8000")
+client = TensaClient(os.environ.get("TENSA_URL", "http://127.0.0.1:8000"))
 
 with client.session() as s:
     print(f"Loading {CASE} ...")

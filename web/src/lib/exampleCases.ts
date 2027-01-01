@@ -15,6 +15,24 @@ export const ANALYSIS_LABELS: Record<Analysis, string> = {
   eig: 'Eigenvalues',
 };
 
+type CaseData = NonNullable<ExampleListEntry['holds']>[number];
+
+/** What a case holds, as its card names it. A card leaves out the network, which every case
+ * has, and that all its generators have what the entry says some have. */
+export const DATA_LABELS: Partial<Record<CaseData, string>> = {
+  dynamics: 'Dynamic models',
+  'machine-impedance': 'Machine impedances',
+  costs: 'Costs',
+  limits: 'Power limits',
+  ratings: 'Ratings',
+  areas: 'Areas',
+};
+
+/** The data of the case, in the words of its card. */
+export function dataLabels(example: ExampleListEntry): string[] {
+  return (example.holds ?? []).flatMap((data) => DATA_LABELS[data] ?? []);
+}
+
 /** The two groups of the dialog, in the order they are shown. */
 export const CASE_CATEGORIES: readonly {
   value: ExampleListEntry['category'];
@@ -216,7 +234,7 @@ export function hostOf(url: string): string {
   }
 }
 
-/** True when every word of `query` is found in the case's name, id, summary, tags or analyses. */
+/** True when every word of `query` is found in what the case is, holds and is ready for. */
 export function matchesFilter(example: ExampleListEntry, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
@@ -226,6 +244,8 @@ export function matchesFilter(example: ExampleListEntry, query: string): boolean
     example.summary,
     ...(example.tags ?? []),
     ...(example.analyses ?? []).map((a) => ANALYSIS_LABELS[a]),
+    ...dataLabels(example),
+    ...example.ready_for,
     sizeText(example) ?? '',
   ]
     .join(' ')

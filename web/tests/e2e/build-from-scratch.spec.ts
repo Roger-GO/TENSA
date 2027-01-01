@@ -1,134 +1,259 @@
 /**
- * Build-from-scratch e2e test. Encodes this critical path:
+ * A system built by hand in the page, from an empty one to the results that are
+ * published for it: the 3-machine 9-bus system of Anderson and Fouad, each of its
+ * elements added through the form, then the analyses that need the network, the
+ * costs, the ratings and the machines, then the file it is saved in.
  *
- *   New system → add Bus 1, 2, 3 → add Lines 1-2, 2-3
- *     → add Slack on Bus 1, PV on Bus 2, PQ load on Bus 3
- *     → Run PF → assert overlays + 3-row table.
- *
- * Like `load-pf-flow.spec.ts`, it runs against a real substrate. The workspace
- * can be empty, since the test never loads a file.
- *
- * Skipped with `test.fixme()` until it is ported. It was written against the
- * first UI (an auth-token modal and an add-element panel with its own
- * selectors). The UI has no authentication now, so the first steps and the
- * selectors below need updating. `playwright.config.ts` says how to start the
- * substrate.
+ * What an analysis is held to:
+ *  - the power flow: Anderson and Fouad, "Power System Control and Stability",
+ *    figure 2.19 (71.6 MW and 27.0 Mvar at bus 1);
+ *  - the DC and AC optimal power flow: MATPOWER's case9, 5216.03 and 5296.69 $/h;
+ *  - the modes of the machines: example 3.2 of the book, 8.7 and 13.4 rad/s.
  */
-import { test, expect, type Page } from './fixtures';
+import { test, expect, reloadWithCase } from './fixtures';
+import type { Page } from './fixtures';
+import build from '../fixtures/wscc9-build.json' with { type: 'json' };
+import { openAnalysis } from './workbench';
 
-async function fillField(page: Page, fieldName: string, value: string | number): Promise<void> {
-  const field = page.getByTestId(`field-${fieldName}`);
-  const input = field.locator('input').first();
-  await input.fill(String(value));
-}
+test.setTimeout(600_000);
 
-async function pickBus(page: Page, fieldName: string, busIdx: string): Promise<void> {
-  const field = page.getByTestId(`field-${fieldName}`);
-  await field.locator('select').first().selectOption(busIdx);
-}
+const FIRST_RUN_COACH_KEY = 'tensa:first-run-coach-v1';
 
-async function addElement(
-  page: Page,
-  kind: string,
-  params: Record<string, string | number>,
-): Promise<void> {
-  // Open the Add panel (idempotent — clicking on an open panel does
-  // nothing visible).
-  await page.getByTestId('add-element-button').click();
-  await page.getByTestId('add-element-kind').selectOption(kind);
-  // Wait for the form to render the kind's fields.
-  await expect(page.getByTestId(`element-form-${kind}`)).toBeVisible();
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((key) => {
+    window.localStorage.setItem(key, 'dismissed');
+  }, FIRST_RUN_COACH_KEY);
+});
+
+type Params = Record<string, string | number>;
+
+/** The case is on 100 MVA. */
+const BASE_MVA = 100;
+
+/** The names the forms have for what the file of the build calls otherwise. */
+const FIELD: Record<string, string> = {
+  vmax: 'v_max_pu',
+  vmin: 'v_min_pu',
+  v0: 'v_set_pu',
+  a0: 'angle_set_deg',
+  bus1: 'from_bus',
+  bus2: 'to_bus',
+  r: 'r_pu',
+  x: 'x_pu',
+  b: 'b_pu',
+  tap: 'tap',
+  rate_a: 'rate_a_mva',
+  cost_startup: 'startup_usd',
+};
+/** The powers, which the file has per unit and the forms ask for in MW and Mvar. */
+const POWER: Record<string, string> = {
+  p0: 'p_mw',
+  q0: 'q_mvar',
+  pmax: 'p_max_mw',
+  pmin: 'p_min_mw',
+  qmax: 'q_max_mvar',
+  qmin: 'q_min_mvar',
+};
+
+/** What a person types in the form of an element for what the file of the build has. */
+function typed(model: string, params: Params): Params {
+  if (model === 'GENCLS') {
+    const { M, ...rest } = params;
+    return { ...rest, H: Number(M) / 2 };
+  }
+  const out: Params = model === 'Line' ? { given_as: 'pu' } : {};
   for (const [name, value] of Object.entries(params)) {
-    if (name === 'bus' || name === 'bus1' || name === 'bus2') {
-      await pickBus(page, name, String(value));
-    } else {
-      await fillField(page, name, value);
+    if (name === 'Vn') {
+      // A device has the base voltage of its bus.
+      if (model === 'Bus') out.vn_kv = value;
+    } else if (name === 'Sn') out.mbase_mva = value;
+    else if (POWER[name]) out[POWER[name]] = Number((Number(value) * BASE_MVA).toFixed(6));
+    // A line has no tap of its own: one of 1 is what it is without.
+    else if (name === 'tap' && Number(value) === 1) continue;
+    else out[FIELD[name] ?? name] = value;
+  }
+  return out;
+}
+
+/** Fill the form of one element the way a user does, folded groups opened, and add it. */
+async function addElement(page: Page, model: string, params: Params): Promise<void> {
+  await page.getByTestId('add-element-kind').selectOption(model);
+  const form = page.getByTestId(`element-form-${model}`);
+  await expect(form).toBeVisible();
+  for (const group of ['form-advanced-disclosure', 'form-operation-disclosure']) {
+    const summary = form.getByTestId(group);
+    if (await summary.count()) {
+      if (!(await summary.evaluate((el) => el.closest('details')!.open))) {
+        await (
+          await summary.evaluateHandle((el) =>
+            el.tagName === 'SUMMARY' ? el : el.querySelector('summary')!,
+          )
+        ).click();
+      }
     }
   }
-  await page.getByRole('button', { name: new RegExp(`^add ${kind}$`, 'i') }).click();
-  // Panel closes on success.
-  await expect(page.getByTestId('add-element-panel')).toHaveCount(0, {
-    timeout: 10_000,
-  });
+  for (const [name, value] of Object.entries(params)) {
+    const field = form.getByTestId(`field-${name}`);
+    const choice = field.locator('select');
+    if (await choice.count()) await choice.first().selectOption(String(value));
+    else await field.locator('input').first().fill(String(value));
+  }
+  // The panel stays open for the next element and says which one was added.
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/elements'),
+    ),
+    form.getByTestId('element-form-submit').click(),
+  ]);
+  expect(reply.ok(), `${model} ${params.idx}: ${await reply.text()}`).toBe(true);
+  await expect(page.getByTestId('add-element-success')).toContainText(String(params.idx));
 }
 
-test.fixme('flagship: build a 3-bus system from scratch + run PF', async ({ page }) => {
+/** The parts of the results document this test reads. */
+interface Tables {
+  pflow: { generators: { key: string; p_mw: number; q_mvar: number }[] };
+  opf: { objective_usd_h: number };
+  eig: { eigenvalues: { im: number }[] };
+}
+
+interface Outcome {
+  engine: string;
+  ran: boolean;
+  problem: { detail?: string } | null;
+  document: { tables: Tables } | null;
+}
+
+/** Tick exactly these engines, run, and return the tables of each. */
+async function runOn(
+  page: Page,
+  routine: string,
+  engines: string[],
+  choose?: () => Promise<void>,
+): Promise<Record<string, Tables>> {
+  await openAnalysis(page, routine);
+  const boxes = page.getByTestId('analysis-engines').getByRole('checkbox');
+  for (const box of await boxes.all()) {
+    const id = (await box.getAttribute('data-testid')) ?? '';
+    const name = id.replace('analysis-engine-', '');
+    if (engines.includes(name)) await box.check();
+  }
+  for (const box of await boxes.all()) {
+    const id = (await box.getAttribute('data-testid')) ?? '';
+    const name = id.replace('analysis-engine-', '');
+    if (!engines.includes(name) && (await box.isEnabled())) await box.uncheck();
+  }
+  await choose?.();
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/analyses'),
+      { timeout: 300_000 },
+    ),
+    page.getByTestId('analysis-run').click(),
+  ]);
+  expect(reply.status(), await reply.text()).toBe(200);
+  const { outcomes } = (await reply.json()) as { outcomes: Outcome[] };
+  expect(outcomes.map((entry) => entry.engine).sort()).toEqual([...engines].sort());
+  return Object.fromEntries(
+    outcomes.map((entry) => {
+      expect(entry.ran, `${entry.engine}: ${entry.problem?.detail}`).toBe(true);
+      return [entry.engine, entry.document!.tables];
+    }),
+  );
+}
+
+/** The engines of the server that start at once, for one analysis. */
+async function engines(page: Page, routine: string): Promise<string[]> {
+  await openAnalysis(page, routine);
+  const boxes = page.getByTestId('analysis-engines').getByRole('checkbox');
+  const found: string[] = [];
+  for (const box of await boxes.all()) {
+    if (!(await box.isEnabled())) continue;
+    found.push(((await box.getAttribute('data-testid')) ?? '').replace('analysis-engine-', ''));
+  }
+  return found.filter((name) => name !== 'sienna');
+}
+
+async function checkResults(page: Page): Promise<void> {
+  const solvers = await engines(page, 'pflow');
+  // One engine alone runs from its own form.
+  if (solvers.length < 2) {
+    await page.getByTestId('run-pflow-button').click();
+    await expect(
+      page.locator('[data-sonner-toast]').filter({ hasText: /PF converged in \d+ iterations/ }),
+    ).toBeVisible({ timeout: 60_000 });
+  }
+  const answers = solvers.length < 2 ? {} : await runOn(page, 'pflow', solvers);
+  for (const [engine, tables] of Object.entries(answers)) {
+    const slack = tables.pflow.generators.find((row) => row.key === 'gen:1-1')!;
+    expect(slack.p_mw, engine).toBeCloseTo(71.6, 0);
+    expect(slack.q_mvar, engine).toBeCloseTo(27.0, 0);
+  }
+  const opf = await engines(page, 'opf');
+  if (opf.length > 0) {
+    for (const [model, published, within] of [
+      ['dc', 5216.03, 0.5],
+      ['ac', 5296.69, 0.5],
+    ] as const) {
+      const answers = await runOn(page, 'opf', opf, async () => {
+        await page.getByLabel('Network model').selectOption(model);
+      });
+      for (const [engine, tables] of Object.entries(answers)) {
+        const found = tables.opf.objective_usd_h;
+        expect(Math.abs(found - published), `${engine} ${model}: ${found}`).toBeLessThan(within);
+      }
+    }
+  }
+}
+
+test('the nine-bus system is built in the page, solved, saved and opened again', async ({
+  page,
+}) => {
+  page.setDefaultTimeout(30_000);
   await page.goto('/');
-
-  // Click "+ New system".
   await page.getByTestId('new-system-button').click();
-  // Empty-state CTA appears.
-  await expect(page.getByTestId('sld-empty-system')).toBeVisible({ timeout: 10_000 });
+  // The case is a 60 Hz one on 100 MVA, which is what the dialog comes with.
+  await page.getByTestId('new-system-start').click();
+  await expect(page.getByTestId('sld-empty-system')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('add-element-button').click();
+  for (const { model, params } of build.elements) {
+    await addElement(page, model, typed(model, params as unknown as Params));
+  }
+  await page.getByTestId('add-element-panel').getByRole('button', { name: /close/i }).click();
+  await expect(page.getByTestId(/^bus-node-\d+$/)).toHaveCount(9);
+  // What was added is in view, wherever the layout put it.
+  for (const bus of await page.getByTestId(/^bus-node-\d+$/).all()) {
+    await expect(bus).toBeInViewport({ timeout: 5_000 });
+  }
+  await checkResults(page);
 
-  // Bus 1, 2, 3.
-  for (const idx of ['1', '2', '3']) {
-    await addElement(page, 'Bus', {
-      idx,
-      name: `BUS${idx}`,
-      Vn: 100,
-    });
-    await expect(page.getByTestId(`bus-node-${idx}`)).toBeVisible();
+  const swing = await engines(page, 'eig');
+  const modal = swing.length < 2 ? {} : await runOn(page, 'eig', swing);
+  for (const [engine, tables] of Object.entries(modal)) {
+    const modes = tables.eig.eigenvalues
+      .map((row) => row.im)
+      .filter((im) => im > 0.1)
+      .sort((a, b) => a - b);
+    expect(modes, engine).toHaveLength(2);
+    expect(modes[0]!, engine).toBeCloseTo(8.7, 1);
+    expect(modes[1]!, engine).toBeCloseTo(13.4, 1);
   }
 
-  // Lines 1-2 and 2-3.
-  await addElement(page, 'Line', {
-    idx: 'L12',
-    name: 'L12',
-    bus1: '1',
-    bus2: '2',
-    r: 0.01,
-    x: 0.05,
-  });
-  await addElement(page, 'Line', {
-    idx: 'L23',
-    name: 'L23',
-    bus1: '2',
-    bus2: '3',
-    r: 0.01,
-    x: 0.05,
-  });
-
-  // Slack on bus 1, PV on bus 2, PQ load on bus 3.
-  await addElement(page, 'Slack', {
-    idx: 'SLACK1',
-    name: 'SLACK1',
-    bus: '1',
-    Sn: 100,
-    Vn: 100,
-    v0: 1.0,
-  });
-  await addElement(page, 'PV', {
-    idx: 'PV2',
-    name: 'PV2',
-    bus: '2',
-    Sn: 100,
-    Vn: 100,
-    p0: 0.5,
-    v0: 1.0,
-  });
-  await addElement(page, 'PQ', {
-    idx: 'L3',
-    name: 'L3',
-    bus: '3',
-    Vn: 100,
-    p0: 0.4,
-    q0: 0.1,
-  });
-
-  // Run PF.
-  await page.getByTestId('run-pflow-button').click();
-  await expect(page.getByTestId('pflow-success-toast')).toBeVisible({ timeout: 30_000 });
-
-  // SLD now shows 3 buses + 2 generators + 1 load with overlays.
-  for (const idx of ['1', '2', '3']) {
-    await expect(page.getByTestId(`bus-node-${idx}`)).toBeVisible();
-    await expect(page.getByTestId(`bus-voltage-${idx}`)).toBeVisible();
-  }
-  await expect(page.getByTestId('generator-node-SLACK1')).toBeVisible();
-  await expect(page.getByTestId('generator-node-PV2')).toBeVisible();
-  await expect(page.getByTestId('load-node-L3')).toBeVisible();
-
-  // Results table: Buses tab shows 3 rows.
-  const buses = page.getByTestId(/^results-row-bus-/);
-  await expect(buses).toHaveCount(3);
+  // Saved and opened again it is the same system, costs included.
+  const file = `built-${Date.now()}.xlsx`;
+  await page.getByTestId('topbar-menu-workspace-trigger').click();
+  await page.getByTestId('topbar-menu-workspace-save').click();
+  await page.getByTestId('save-filename').fill(file);
+  await page.getByTestId('save-confirm').click();
+  await expect(page.getByText(file).first()).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  // It had no file, so that one is the open case now, and a reload of the page reads it.
+  await expect(page.getByTestId('case-nav-loaded-name')).toHaveText(file);
+  await reloadWithCase(page);
+  await expect(page.getByTestId('case-nav-loaded-name')).toHaveText(file);
+  await expect(page.getByTestId(/^bus-node-\d+$/)).toHaveCount(9);
+  await checkResults(page);
 });

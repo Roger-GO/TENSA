@@ -98,7 +98,7 @@
       },
       "tolerance": {"abs": 1e-05},
       "kind": "stored-solution",
-      "reference": "the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored",
+      "reference": "the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored",
       "generated_by": "scripts/crosscheck_pf.py stored"
     },
     {
@@ -194,7 +194,7 @@
       },
       "tolerance": {"abs": 0.01},
       "kind": "stored-solution",
-      "reference": "the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored",
+      "reference": "the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored",
       "generated_by": "scripts/crosscheck_pf.py stored"
     },
     {
@@ -203,7 +203,7 @@
       "expected": 1249.4,
       "tolerance": {"abs": 0.5},
       "kind": "stored-solution",
-      "reference": "the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.8 to 24.5 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored",
+      "reference": "the solved state stored in case89pegase.m (the voltages and angles of RTE's snapshot that the PEGASE 89-bus data was made from, as this file carries them to six decimals; a solution of the file's equations except at the three buses 8581, 7526 and 2154, where the stored angle is 8.9 to 25 degrees from it (cause not found), so the angles of those three are left out; TENSA did not compute it); written by scripts/crosscheck_pf.py stored",
       "generated_by": "scripts/crosscheck_pf.py stored"
     },
     {
@@ -302,7 +302,7 @@
       },
       "tolerance": {"abs": 0.0001},
       "kind": "independent-solver",
-      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py",
+      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py",
       "generated_by": "scripts/crosscheck_pf.py"
     },
     {
@@ -330,7 +330,7 @@
         "1815": 1.9303778,
         "1968": -9.076484,
         "2107": 1.9115913,
-        "2154": 4.2727959,
+        "2154": 4.1196179,
         "2168": -10.9866442,
         "2267": 13.145635,
         "2268": -3.2276082,
@@ -374,7 +374,7 @@
         "7051": 1.5161211,
         "7180": -4.9698005,
         "7279": -11.2114063,
-        "7526": -2.0548589,
+        "7526": -2.2334399,
         "7563": -11.0869191,
         "7637": 19.54036,
         "7762": -1.7081302,
@@ -388,7 +388,7 @@
         "8335": -9.5846052,
         "8420": -7.2030868,
         "8574": -1.909419,
-        "8581": 30.3115494,
+        "8581": 30.7397384,
         "8605": 1.6186315,
         "8847": 1.2108407,
         "8921": -1.1133387,
@@ -401,7 +401,7 @@
       },
       "tolerance": {"abs": 0.01},
       "kind": "independent-solver",
-      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py",
+      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py",
       "generated_by": "scripts/crosscheck_pf.py"
     },
     {
@@ -410,7 +410,7 @@
       "expected": 132.426521,
       "tolerance": {"abs": 0.01, "rel": 0.001},
       "kind": "independent-solver",
-      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py",
+      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py",
       "generated_by": "scripts/crosscheck_pf.py"
     },
     {
@@ -419,7 +419,7 @@
       "expected": 1249.10231,
       "tolerance": {"abs": 0.01, "rel": 0.001},
       "kind": "independent-solver",
-      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes, with the phase shift of 3 branches that have a ratio of 0 left out, as ANDES's MATPOWER reader holds them (MATPOWER applies them, and the solution with them differs from this one by at most 0 pu in a bus voltage and 0.43 degrees in a bus angle); written by scripts/crosscheck_pf.py",
+      "reference": "pandapower 3.5.6, runpp (Newton-Raphson, tolerance 1e-8 MVA, reactive limits not enforced) on case89pegase.m, read by matpowercaseframes; written by scripts/crosscheck_pf.py",
       "generated_by": "scripts/crosscheck_pf.py"
     }
   ]

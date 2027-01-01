@@ -148,28 +148,27 @@ async def test_cpf_happy_path_returns_lambda_and_bus_voltages(
     assert "lambda" in body["done_msg"].lower() or "nose" in body["done_msg"].lower()
 
 
-# ---- edge: pre-PF call → 409 (substrate-side gate) -------------------------
 
 
 @pytest.mark.integration
-async def test_cpf_without_pflow_returns_409(
+async def test_cpf_solves_the_power_flow_first(
     client: httpx.AsyncClient,
 ) -> None:
-    """Per Unit 1a spike: ``CPF.init`` only logs a warning when PF
-    hasn't converged before falling through. The substrate gates
-    ``ss.PFlow.converged is True`` independently and raises
-    ``CpfPrerequisiteError`` → 409 with an actionable "Run PFlow first"
-    message."""
+    """The power flow it starts from is solved for it, and one that does not converge is a
+    409 that says so."""
     sid = await _create_session_and_load(client)
+    resp = await client.post(f"/api/sessions/{sid}/cpf", json={"direction": "load"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["max_lam"] > 0
 
-    resp = await client.post(
-        f"/api/sessions/{sid}/cpf",
-        json={"direction": "load"},
+    heavy = await client.put(
+        f"/api/sessions/{sid}/elements/PQ/PQ_1", json={"params": {"p0": 500.0}}
     )
-    assert resp.status_code == 409, resp.text
-    body = resp.json()
-    detail = body.get("detail") or ""
-    assert "PFlow" in detail or "pflow" in detail.lower()
+    assert heavy.status_code == 200, heavy.text
+    refused = await client.post(f"/api/sessions/{sid}/cpf", json={"direction": "load"})
+    assert refused.status_code == 409, refused.text
+    assert "does not converge" in refused.json()["detail"]
+    assert refused.json()["recovery"]["kind"] == "run-pflow"
 
 
 # ---- edge: truncated run (max_iter too small) ------------------------------
@@ -240,19 +239,13 @@ async def test_cpf_qv_returns_single_bus_trace(
     assert body["max_lam"] == pytest.approx(max(body["lambdas"]))
 
 
-# ---- QV without PFlow → 409 -----------------------------------------------
 
 
 @pytest.mark.integration
-async def test_cpf_qv_without_pflow_returns_409(
-    client: httpx.AsyncClient,
-) -> None:
+async def test_cpf_qv_solves_the_power_flow_first(client: httpx.AsyncClient) -> None:
     sid = await _create_session_and_load(client)
-    resp = await client.post(
-        f"/api/sessions/{sid}/cpf/qv",
-        json={"bus_idx": "5"},
-    )
-    assert resp.status_code == 409, resp.text
+    resp = await client.post(f"/api/sessions/{sid}/cpf/qv", json={"bus_idx": "5"})
+    assert resp.status_code == 200, resp.text
 
 
 # ---- QV against a bus with no PQ → 422 -----------------------------------
@@ -448,19 +441,18 @@ async def test_cpf_custom_direction_the_case_cannot_take_returns_422_without_a_r
 
 
 @pytest.mark.integration
-async def test_cpf_with_limits_needs_the_power_flow_solved_with_them(
+async def test_cpf_with_limits_needs_a_power_flow_that_keeps_them(
     client: httpx.AsyncClient,
 ) -> None:
     sid = await _solved_session(client)
-    refused = await client.post(f"/api/sessions/{sid}/cpf", json={"enforce_q_limits": True})
+    broken = {"enforce_q_limits": True, "pflow": {"enforce_q_limits": False}}
+    refused = await client.post(f"/api/sessions/{sid}/cpf", json=broken)
     assert refused.status_code == 409, refused.text
     problem = refused.json()
     assert "PV 2 past qmax" in problem["detail"]
-    assert "reactive limits enforced first" in problem["detail"]
+    assert "leave enforce_q_limits out of pflow" in problem["detail"]
     assert problem["recovery"]["kind"] == "run-pflow"
 
-    pf = await client.post(f"/api/sessions/{sid}/pflow", json={"enforce_q_limits": True})
-    assert pf.status_code == 200, pf.text
     resp = await client.post(f"/api/sessions/{sid}/cpf", json={"enforce_q_limits": True})
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -506,12 +498,10 @@ async def test_cpf_qv_takes_the_limits_too(
     client: httpx.AsyncClient,
 ) -> None:
     sid = await _solved_session(client)
-    refused = await client.post(
-        f"/api/sessions/{sid}/cpf/qv", json={"bus_idx": "5", "enforce_q_limits": True}
-    )
+    broken = {"bus_idx": "5", "enforce_q_limits": True, "pflow": {"enforce_q_limits": False}}
+    refused = await client.post(f"/api/sessions/{sid}/cpf/qv", json=broken)
     assert refused.status_code == 409, refused.text
 
-    await client.post(f"/api/sessions/{sid}/pflow", json={"enforce_q_limits": True})
     resp = await client.post(
         f"/api/sessions/{sid}/cpf/qv", json={"bus_idx": "5", "enforce_q_limits": True}
     )

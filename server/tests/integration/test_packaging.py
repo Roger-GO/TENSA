@@ -68,12 +68,12 @@ def _repository(root: Path, *, built_ui: bool = True) -> Path:
     shutil.copytree(
         SERVER_DIR / "src" / "tensa" / "examples", server / "src" / "tensa" / "examples"
     )
-    # So are the Sienna engine's Julia environment and module, which are not Python
+    # So are the engines' Julia environment and modules, which are not Python
     # files: the real ones, so that a pattern of the build that left them out shows.
-    for folder in ("envs", "julia"):
+    for folder in ("sienna/envs", "sienna/julia", "pandapower/julia"):
         shutil.copytree(
-            SERVER_DIR / "src" / "tensa" / "engines" / "sienna" / folder,
-            server / "src" / "tensa" / "engines" / "sienna" / folder,
+            SERVER_DIR / "src" / "tensa" / "engines" / folder,
+            server / "src" / "tensa" / "engines" / folder,
         )
     # Hatchling reads the repository's .gitignore, and the sdist carries it into
     # the wheel build, so use the real one.

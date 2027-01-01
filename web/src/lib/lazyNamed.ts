@@ -5,7 +5,7 @@
  * call site passes the dynamic import and the export's name, and the props keep
  * their types:
  *
- *   const AnalysisTab = lazyNamed(() => import('@/components/data-grid/AnalysisTab'), 'AnalysisTab');
+ *   const RightInspector = lazyNamed(() => import('@/components/inspector/RightInspector'), 'RightInspector');
  *
  * Render the result inside a ``<Suspense>`` (or ``LazyMount``).
  *

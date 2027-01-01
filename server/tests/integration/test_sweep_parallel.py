@@ -169,7 +169,7 @@ async def test_a_parallel_sweep_records_what_a_sequential_one_does_and_spares_th
     # The session's System was not reloaded: its disturbance log still holds the
     # fault as it was added, where a sequential sweep leaves the last override.
     log = await manager.invoke(sid, "list_disturbances", {})
-    assert [spec["tc"] for spec in log] == [1.1]
+    assert [spec["tc"] for spec in log["specs"]] == [1.1]
     record = manager._sessions[sid].job_registry.get_job(sweep_id)
     assert record is not None and record.status == "done"
     assert not manager._sessions[sid].abort_event.is_set()
@@ -190,7 +190,7 @@ async def test_a_sweep_too_short_to_share_runs_on_the_session_worker(
     assert all(r["error"] is None for r in buf.iterations)
     # The session's own worker ran it: it ends on the last value's reload.
     log = await manager.invoke(sid, "list_disturbances", {})
-    assert [spec["tc"] for spec in log] == [1.08]
+    assert [spec["tc"] for spec in log["specs"]] == [1.08]
 
 
 async def test_a_setting_of_one_keeps_every_sweep_on_the_session_worker(
@@ -306,7 +306,7 @@ async def test_workers_that_die_before_taking_the_case_fall_back_to_the_session_
     assert _sub_workers() == []
     # The session's own worker ran it: it ends on the last value's reload.
     log = await manager.invoke(sid, "list_disturbances", {})
-    assert [spec["tc"] for spec in log] == [QUICK_VALUES[3]]
+    assert [spec["tc"] for spec in log["specs"]] == [QUICK_VALUES[3]]
     assert not manager._sessions[sid].abort_event.is_set()
 
 

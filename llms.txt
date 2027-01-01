@@ -1,7 +1,7 @@
 # TENSA: API map for LLM agents
 
-TENSA is a web workbench + HTTP/WebSocket API around the ANDES power-system
-simulator. Everything the UI does goes through this API, so an agent can do
+TENSA is a web workbench + HTTP/WebSocket API for power-system analysis with four
+engines: ANDES, Sienna (NREL's Julia packages), pandapower and VeraGrid. Everything the UI does goes through this API, so an agent can do
 everything a human can. No authentication: the server trusts the local user and
 binds to 127.0.0.1 by default.
 
@@ -14,39 +14,29 @@ GET /api/version and tensa --version say which version is running.
 
 ## Golden workflow (order matters)
 
-1. POST /sessions                          → {"session_id": "...", "engine": "andes"}  (one engine per session, isolated
-                                             subprocess; optional body {"engine": "andes"} — no body or {} is ANDES;
-                                             {"engine": "sienna"} runs Julia/PowerSystems (409 with the reason where
-                                             Julia is not set up; the worker's first request waits a minute or two
-                                             while Julia starts). A Sienna session reads .raw (+ one .dyr) and .m,
-                                             and answers POST /case, POST /reload, GET /topology, GET /keys,
-                                             POST /pflow (method ac, the default, with tolerance and max_iterations;
-                                             method dc or ptdf-dc, a DC power flow whose reactive fields are null;
-                                             any other setting is 422) and GET /operating-point; every other session route answers 409
-                                             naming the engines that have it. A Sienna session also answers
-                                             POST /tds (batch; tf, optional h and load_model impedance|power|as-case;
-                                             integrator, tds_config_overrides, dae_vars and controllers are 422; traces are
-                                             named quantity|key, rotor_angle_rel is not reported; an optional ext_sienna block
-                                             makes branches dynamic, {"dynamic_branches": [{"target": "branch:7-8-1"}]}, and gives
-                                             a generator with no dynamic model a PSID inverter, {"inverters": [{"target": "gen:2-1",
-                                             "parameter_set": "gfl-omib"|"gfm-omib"}]}; the run then also reports i_from|<branch key>
-                                             and i_to|<branch key>; 422 for ANDES), a streamed run over the
-                                             WebSocket (start_tds with tf, h or step, load_model, decimation; columns named
-                                             quantity|key; the same refusals), POST /tds/init (test_init
-                                             false is 422) and POST/GET /sessions/{id}/disturbances (a Fault on a bus, a
-                                             Toggle on a Line or on a generator; anything else is 422). A .dyr with records PowerSystems does
-                                             not support is refused (422 naming each) unless /case is sent
-                                             "on_unsupported": "drop", which loads without them and logs a warning
-                                             for each to GET /sessions/{id}/messages)
+1. POST /sessions                          → {"session_id": "...", ...}  (no body needed; one process per session)
+                                             A session holds one system in TENSA's own form and has no engine. Opening, editing
+                                             and saving need none. Every route that calculates takes an optional "engine" (in the
+                                             JSON body, or ?engine= on a GET): "andes" | "sienna" | "pandapower" | "veragrid". Left
+                                             out, it is the first of those that has the operation and is installed on this server;
+                                             every answer names the "engine" that ran. Name it when the choice matters. An engine
+                                             without the operation is 409 (category engine_unsupported, "engines_with_op" lists those
+                                             that have it), one that is not installed 409 with the reason. The first run of an engine
+                                             in a session waits while it starts, under a minute for sienna (Julia), or minutes
+                                             where GET /engines gives it a slow_reason, which has the command that makes it quick.
+                                             Disturbances belong to the session: added once, every engine's run goes through them.
 GET /engines                               → {"engines": [...]}  (every engine the server knows, available or not, each with
-                                             available, unavailable_reason, versions, formats read/write, routines, ops,
-                                             editing; no session needed)
-2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]; optional "on_unsupported": "refuse" | "drop" (Sienna only, ignored by ANDES)
-3. (pre-setup only) POST /sessions/{id}/disturbances  (add faults/toggles/alters BEFORE running anything)
+                                             available, unavailable_reason, slow_reason, versions, formats it writes, routines, ops; no session needed)
+2. POST /sessions/{id}/case                {"primary_path": "ieee14_full.xlsx"}  primary_path is RELATIVE to the server's --workspace dir (put a file there with POST /workspace/files; a fresh workspace already holds ieee14_full.xlsx, kundur_full.xlsx, wscc9.xlsx, ieee39_full.xlsx and npcc.xlsx; GET /examples lists more); formats: xlsx raw dyr json m; optional "addfiles": ["...dyr"]
+                                             A parameter TENSA has no name for is kept and named in the "notes" of /case/neutral. A TENSA
+                                             workbook or document that connects an element to one of the wrong kind is refused with its place.
+3. POST /sessions/{id}/disturbances        what happens in the next run: fault, toggle and alter by model and idx, or the kinds of a
+                                             study by key (bus_fault, branch_trip, branch_close, gen_trip, load_step in MW and MVAr,
+                                             setpoint, set); DELETE takes them all off
 4. POST /sessions/{id}/pflow               → converged flag + bus voltages; or POST /sessions/{id}/tds {"tf": 5.0} for time-domain (batch, synchronous)
                                              pflow also returns, per line, P/Q at both ends, the loss and the loading in % of rate_a (null when unrated),
                                              per generator, its Q limits in MVAr, and a "summary" (generation, load, shunts, losses, slack output)
-                                             optional body, for that run only: {"tolerance": 1e-6, "max_iterations": 25, "flat_start": false,
+                                             optional body, for that run only: {"engine": "andes", "tolerance": 1e-6, "max_iterations": 25, "flat_start": false,
                                              "enforce_q_limits": false, "method": "NR", "n_factorize": 4, "linesearch": true}.
                                              method is NR, dishonest (reuses the Jacobian after the first n_factorize iterations) or
                                              NK (Newton-Krylov, SciPy's stopping rule: tolerance, max_iterations and linesearch do not
@@ -57,46 +47,123 @@ GET /engines                               → {"engines": [...]}  (every engine
                                              max_iterations, flat_start true, or a looser tolerance.
 5. GET  /sessions/{id}/operating-point     → PflowResult: bus_voltages/bus_angles dicts (keyed by bus idx),
                                              line_flows, generator_outputs, load_consumption
-6. POST /sessions/{id}/reload              → back to pre-setup state (required to add MORE disturbances after a run)
+6. POST /sessions/{id}/reload              → back to the case as its file has it, without the edits and the disturbances; ?keep_edits=true keeps
+                                             the edits. Never needed before a change; needed before an ANDES TDS that is to start again from t=0
 7. DELETE /sessions/{id}                   → cleanup
 
-Key state rule: a session is "pre-setup" after case load / reload, and "setup" after the
-first PF/TDS run. Disturbances and topology edits (add/edit/delete elements) are
-REJECTED with 409 once setup has happened: the error's "recovery" field tells you to reload.
+## One analysis, one engine or several
+
+A session holds a case that was opened, or a system built from nothing: POST /sessions/{id}/blank, then
+POST /sessions/{id}/elements for each element (GET /topology/schema has the models and parameters). Any analysis then
+runs on any engine that has it: TENSA translates the case, so there is nothing to open again.
+
+1. GET  /sessions/{id}/analyses            → {"analyses": [...]}: every analysis with "routine", "label", "group", "ready",
+                                             "missing" (what the case lacks, step 1b), "conditional", "assumed", "comparable", "engines" (which run it,
+                                             whether each is installed here, its own options and, where it takes fewer choices of a
+                                             common option than the others, "choices"), "options" (name, kind, unit, default,
+                                             choices, required, limits), "takes" (load_model, disturbances) and "result" (where in
+                                             an outcome's document the answer is). Read the options here; do not guess them.
+                                             An option of kind key or keys has "elements", the kinds of element it names (bus, line,
+                                             transformer, generator, load, shunt); one of kind rows has "columns", each with kind, unit,
+                                             "required", "choices", "elements" and "help". "typical" is a usual value for an option or a
+                                             column without a default: nothing takes it unless you send it. Beside "analyses" the answer has "elements"
+                                             (how many of each kind the case has and the first keys; GET /sessions/{id}/keys has all),
+                                             "areas" (for from_area and to_area) and "disturbances" (each kind and its fields).
+1b. GET  /sessions/{id}/analyses?routine=opf → that one analysis with every value it waits for. "missing" stops it on every
+                                             engine; "conditional" stops only its "engines", or only what "when" says; "assumed" is what
+                                             is taken where the case says nothing. Each is {need, id, detail, enough: one|all, values (the
+                                             least number that meets it), engines, when, settled_by (the option of those engines that lets
+                                             them run all the same, sent as true), count, places}, and a place is {key, field, name,
+                                             label, unit, sheet, column (of the workbook), why, suggestion: {value, source}|null, now,
+                                             choice}. The list without "routine" has "count" and leaves "places" empty. "can_fill" says
+                                             whether the next route works on this session. A suggestion is a choice for the user: never
+                                             send one without saying where it comes from.
+   POST /sessions/{id}/analyses/fill       {"values": {"gen:1-1": {"cost_c1": 21, "p_min_mw": 0, "p_max_mw": 70}}, "routine": "opf"}
+                                             → {"filled", "reset", "readiness"}: any number of values, in the units of the places,
+                                             all of them or none (422 with "problems": [{key, field, problem}]), one undo. It works
+                                             after a run: "reset" true means that what the runs before found has to be run again; the
+                                             edits and the disturbances are kept.
+   POST /sessions/{id}/analyses/rows       {"routine": "protection", "option": "relays", "keys": ["branch:1-2-1"] or null for all}
+                                             → {"rows", "notes"}: rows to begin from for an option with a "from_case" sentence, made
+                                             of the case's ratings and impedances. Fill in what is null and send them in "options".
+2. POST /sessions/{id}/analyses            {"routine": "pflow", "engines": ["andes", "pandapower", "veragrid"],
+                                             "options": {...}, "engine_options": {"veragrid": {...}}}
+                                             → "outcomes", one per engine in the order asked: {engine, ran, seconds, start_seconds
+                                             (what it waited for the engine to start), document, result (pflow and eig: what the
+                                             engine's own route answers), problem, notes, out_of_step}, "unsolved" ({engine, status} of each that ran and found no solution, which
+                                             is in no comparison), and "comparisons" of each engine with the first that has a
+                                             solution (empty with one
+                                             engine or an analysis that is not comparable). One engine's failure is its own "problem"
+                                             and hides no other answer. Elements are named by key in every engine. Results are in
+                                             document.tables (pflow, eig, opf, short_circuit, matrix, or study with summary, tables and
+                                             curves). "out_of_step" is null, or {t, ahead, behind} for a tds in which the rotors of two
+                                             machines of one network came half a turn apart: the first time and the two machines.
+                                             A tds can complete and be out of step, so read it before you call a run stable. For eig and tds also "load_model" impedance|power for every load (left out: by the shares the
+                                             case gives each, and a constant impedance without any; the notes say which); for tds also "disturbances"
+                                             (null keeps the events of the open case). 422 with "missing" when the case is not ready.
+                                             A request that cannot run is a 422 before any engine starts, and says what to send: an
+                                             unknown analysis or engine names the ones there are, a missing option comes with its kind,
+                                             a key the case lacks with keys it has.
+                                             Disturbances of a tds (targets are keys, times seconds):
+                                               {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.1, "r_pu": 0, "x_pu": 0.0001}
+                                               {"kind": "branch_trip" | "branch_close", "target": "branch:7-8-1", "t": 1.0}
+                                               {"kind": "gen_trip", "target": "gen:2-1", "t": 1.0}
+                                               {"kind": "load_step", "target": "load:7-1", "t": 1.0, "p_mw": 100, "q_mvar": 20}
+                                                 (what the load draws from then on, not the change)
+                                               {"kind": "setpoint", "target": "gen:2-1", "t": 1.0, "signal": "p_ref" | "v_ref" | "q_ref" |
+                                                 "omega_ref", "value": 0.05, "method": "+"}
+                                               {"kind": "set", "target": "<key>", "t": 1.0, "param": "<name>", "value": 1.0}
+                                             The request waits for the slowest engine; it is a job of kind "analysis", which
+                                             DELETE /sessions/{id}/jobs/{job_id} stops. While it goes,
+                                             GET /sessions/{id}/analyses/{routine}/so-far has the engines that
+                                             answered already ("outcomes", "comparisons") and the "waiting" ones.
+3. optional, before 2: POST /sessions/{id}/analyses/engines {"engines": ["veragrid"]} starts an engine's worker ahead of the
+                                             run, which loads for up to a minute the first time.
+4. GET  /export-formats                    → every file format, which engines read it, what it keeps and leaves out
+   POST /sessions/{id}/export              {"format": "tensa"|"xlsx"|"andes-json"|"psse"|"matpower"|"pandapower"|"veragrid"|"tensa-case",
+                                             (tensa: the TENSA workbook, holds everything; xlsx: the ANDES workbook)
+                                             "filename": "out", "overwrite": false} → {"files": [...], "notes": [...]}
+
+The case can be changed at any time, before a run and after one: edits, new elements,
+deletes, undo and disturbances all act in the next run, which is of the case as it then stands
+with every edit and disturbance made before. The topology's "state" is "committed" while the
+results of the last run are those of the case as it stands, and "pre-setup" after a change.
+EIG, CPF and SE solve the power flow themselves when it is not solved.
 
 ## Errors
 
 All errors are RFC-7807 ProblemDetails JSON: {type, title, status, detail, recovery}.
 "recovery" is machine-actionable: {kind: load-case | reload-case | run-pflow | retry |
 add-measurements | wait-for-job | wait-for-sweep | none, label: "..."}. Follow it.
+Some carry more fields: "missing" (what the case lacks for an analysis), "dependents" (what
+names an element that was to be deleted), "current_job" (what the session is doing).
 
 ## Route inventory
 
 Sessions:        POST/GET /sessions · GET/DELETE /sessions/{id}
-                 (a session with no request for 180 s is reaped; GET /sessions/{id} counts as one;
-                 every session descriptor carries "engine")
-Engines:         GET /engines  (the engines a session can be created for and what each can do)
+                 (a session with no request for 180 s is reaped; GET /sessions/{id} counts as one)
+Engines:         GET /engines  (what each engine can do, and whether it is installed)
                  Sienna needs pip install "tensa[sienna]", Julia 1.13 (on PATH or TENSA_JULIA) and a run of
                  tensa warm-cache --engine sienna, again after a TENSA upgrade; GET /engines' unavailable_reason
-                 says which is missing.
+                 says which is missing. The command compiles for 10 to 20 minutes at the end (--no-compile leaves that
+                 out, and the first run of each kind of analysis in a session then takes minutes).
 Case+topology:   POST /sessions/{id}/case · POST /sessions/{id}/reload · GET /sessions/{id}/topology
                  GET /sessions/{id}/topology/models/{model}/alterable_params · GET /sessions/{id}/connectivity
                  GET /sessions/{id}/ybus  (the bus admittance matrix ANDES builds from lines, transformers and
                  shunts: {n_bus, base_mva, bus_idx, bus_key, entries:[{row, col, re, im}]}, the nonzeros only, per unit
                  on base_mva, row and column i being the bus bus_idx[i] / bus_key[i]; it reflects device status at
-                 the time of the call and needs no power flow, but sets the case up, which closes it to disturbances;
-                 422 past 500000 nonzeros)
-                 GET /sessions/{id}/network-matrix?kind=ptdf|lodf|ybus|incidence  (Sienna only, default ptdf; the
-                 matrix PowerNetworkMatrices builds, per unit on base_mva: {kind, n_rows, n_cols, n_entries, complex,
+                 the time of the call and needs no power flow; 422 past 500000 nonzeros)
+                 GET /sessions/{id}/network-matrix?kind=ptdf|lodf|ybus|incidence[&engine=]  (sienna, pandapower or
+                 veragrid; default ptdf; the matrix that engine builds, per unit on base_mva: {kind, n_rows, n_cols, n_entries, complex,
                  base_mva, rows, cols, ref_buses (absent for ybus), distributed_slack (always false), values (row by
                  row, dense kinds) or entries (the nonzeros of ybus as {row, col, re, im})}; each axis entry is an arc
                  {from, to, keys} (the keys of every branch on the arc) or a bus {bus, key}; 422 for an unknown kind
-                 or past 250000 entries, 409 on an ANDES session, which has GET /sessions/{id}/ybus)
-Fidelity:        GET /sessions/{id}/fidelity  (the elements of the loaded case whose fidelity is not exact,
+                 or past 250000 entries; the matrix ANDES builds is GET /sessions/{id}/ybus)
+Fidelity:        GET /sessions/{id}/fidelity[?engine=]  (the elements of the loaded case whose fidelity in that engine is not exact,
                  spec section 8: one entry per dynamic model that is known-difference:<id>, unverified or
-                 unsupported (with handling and reason), sorted by key; ANDES is the reference engine, so an
-                 ANDES session whose dynamics are all common models answers an empty list; 409 when no case
-                 has been loaded)
+                 unsupported (with handling and reason), sorted by key; the states come
+                 from runs of the engines against each other, so a case whose dynamics are all common models answers an
+                 empty list; 409 when no case has been loaded)
 Keys:            GET /sessions/{id}/keys  (every element's key, each with bucket, model, idx and source, plus
                  "problems"; empty lists when no case is loaded. Every TopologyEntry also carries "key", the
                  topology carries "has_dynamics", and a pflow result carries "keys": per kind (bus, line,
@@ -105,23 +172,23 @@ Keys:            GET /sessions/{id}/keys  (every element's key, each with bucket
 Case document:   GET /sessions/{id}/case/neutral  (the loaded case in the engine-neutral form of spec section 5:
                  tensa_case 1, base_mva, freq_hz, source, buses, lines, transformers, generators, loads, shunts,
                  dynamics (key, unit, role, model; values and names null in this version, which "notes" says),
-                 events, ext; what the case does not give is null, never an engine default; both engines answer
-                 it; 409 when no case has been loaded)
+                 events, ext; what the case does not give is null, never an engine default; 409 when no case has been loaded)
 Power flow:      POST /sessions/{id}/pflow · GET /sessions/{id}/operating-point
 Dispatch:        POST /sessions/{id}/dispatch  (Sienna only; body {"network_model": "copper_plate"|"dc"|"ptdf"|"ac",
-                 optional "duals": false} -> the one-period economic dispatch: objective_check_per_h (the cost
+                 optional "duals": false, with ac optional "v_min_pu"/"v_max_pu": the voltage limits of the buses the
+                 case gives none, 422 for a bus left without} -> the one-period economic dispatch: objective_check_per_h (the cost
                  in $/h as MATPOWER counts it, recomputed from the dispatch in MW and the file's gencost, every
                  unit's constant term c0 included), objective_per_h (the solver's objective: the gencost curves
                  are read in $ of MW and the one period has no ramp limits, but the constant terms are left out)
                  and fixed_per_h (the sum of the c0, the difference between the two), generators keyed by neutral key gen:<bus>-<id> each with p_mw, bus, id and idx,
-                 slacks (every slack variable past 1e-6 MW), duals only when asked, parameters and expressions
+                 slacks (every slack variable past 1e-6 MW), duals and prices_usd_mwh (keyed bus:<number>) only when asked, flows_mw (dc), parameters and expressions
                  as PowerSimulations names them; ac (the full AC power flow equations, solved with Ipopt) also
                  returns buses (v_pu and angle_rad, keyed bus:<number>), each generator's q_mvar, branches
                  (p_from_mw, q_from_mvar, p_to_mw, q_to_mvar and the losses, keyed branch:<from>-<to>-<ckt>) and
-                 total_losses_mw, which are null or empty for the lossless models (the AC model leaves bus
-                 shunts out, and a note names them); 422 for a bad network_model
+                 total_losses_mw, which are null or empty for the lossless models (bus shunts are in
+                 every model; a phase shifter is in dc and ac, and ptdf refuses it); 422 for a bad network_model
                  or a case with no generator cost
-                 data (a PSS/E .raw case carries none: dispatch takes a MATPOWER .m case), 409 on an ANDES session)
+                 data (a PSS/E .raw case carries none: fill the costs in with POST .../analyses/fill, or open a MATPOWER .m case))
 Unit commitment: POST /sessions/{id}/uc  (Sienna only; body {"network_model": "copper_plate"|"dc"|"ptdf",
                  "horizon_h": 1..168, "resolution_min": 15|30|60, "series": one positive load factor per period
                  (horizon_h * 60 / resolution_min of them, applied to every load's max active power), optional
@@ -129,11 +196,10 @@ Unit commitment: POST /sessions/{id}/uc  (Sienna only; body {"network_model": "c
                  -> the multi-period commitment with HiGHS: every generator starts off, so one on in the first
                  period pays its start-up (the gencost row's STARTUP, its second number), and each enforces
                  the ramp its op block publishes; per generator on and p_mw per period, keyed by neutral key
-                 gen:<bus>-<id>, the cost split {energy, startup, fixed (the constant term c0 per committed
+                 gen:<bus>-<id>, the cost split {energy, startup, shutdown, fixed (the constant term c0 per committed
                  period times its length), total} in $, objective beside objective_check (recomputed from the file's gencost), periods,
                  total_load_mw per period, slacks (every slack variable past 1e-6 MW, with its period); 422 for
-                 a bad request or a case with no generator cost data (a PSS/E .raw case carries none), 409 on
-                 an ANDES session)
+                 a bad request or a case with no generator cost data (a PSS/E .raw case carries none))
 Simulation:      POST /sessions/{id}/sim  (Sienna only; body {"load_profile": 96 fractions of each load's max
                  active power, one per 15-minute step of the day (1.0 is the case's load), optional
                  "network_model": "copper_plate"|"dc"|"ptdf"} -> a day-ahead unit commitment at hourly
@@ -145,13 +211,24 @@ Simulation:      POST /sessions/{id}/sim  (Sienna only; body {"load_profile": 96
                  generators keyed by neutral key gen:<bus>-<id>; step i of DA is hour i of the day from
                  2026-01-01T00:00:00, step j of RT is 15 minutes times j; "slacks" lists every slack variable
                  of either stage past 1e-6 MW with its step; 422 for a bad profile or a case with no generator
-                 cost data (a PSS/E .raw case carries none), 409 on an ANDES session)
-TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional h, integrator, tds_config_overrides, dae_vars, controllers, names)
+                 cost data (a PSS/E .raw case carries none))
+TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional engine, h, integrator, tds_config_overrides, dae_vars, controllers, names,
+                 load_model impedance|power|as-case, leave_out_unsupported)
+                 leave_out_unsupported: a run is 422 with "unsupported" listing the dynamic models of the case its engine has no
+                 equations for; true runs without them (the same field on /eig, /tds/init and the start_tds frame, and in the
+                 engine_options of an analysis for eig, tds and ring_down). In every engine a generator left without a model gives
+                 the active and reactive power it starts from, and once its voltage is below 0.7 of what it was at the start, less
+                 by the square of the voltage; the notes name it.
+                 sienna: tf, h and load_model, and an ext_sienna block that makes branches dynamic,
+                 {"dynamic_branches": [{"target": "branch:7-8-1"}]}, and gives a generator with no dynamic model a PSID inverter,
+                 {"inverters": [{"target": "gen:2-1", "parameter_set": "gfl-omib"|"gfm-omib"}]}; the run then also reports
+                 i_from|<branch key> and i_to|<branch key>. integrator, tds_config_overrides, dae_vars and controllers are ANDES's
+                 and 422 elsewhere, as ext_sienna is. Without an engine named the fields do not choose one: name it.
                  names: "engine" (default, the series named as the engine names them) or "neutral" (each series
                  <quantity>|<key>: voltage|bus:7, rotor_speed|gen:1-1, a dae_vars variable state|<key>#<variable>;
                  a streamed run then also carries angle_rel|<bus key> of every bus against the reference bus when
                  bus_v is streamed and rotor_angle_rel|<unit key> of every machine when gen_state is; a series with
-                 no neutral name is 422 before anything runs; a Sienna session's names are already neutral and the
+                 no neutral name is 422 before anything runs; the names of sienna and veragrid are already neutral and the
                  field changes nothing). The start_tds frame takes the same field.
                  integrator: trapezoidal (default, fixed step h) | backeuler (fixed step h, first order) | trap_adapt |
                  qndf (variable step, error control from tds_config_overrides rtol/atol, bounds max_step/min_step; h
@@ -161,7 +238,7 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional h, integrat
                  their values at every step come back under "traces" ({t, variables:[{name, values}], truncated}):
                  one row per step ANDES solved, at the time it solved it, the last at tf when the run reached it.
                  GET /sessions/{id}/dae-variables[?q=&kind=&model=&limit=&offset=]  (the names a run can record: q is
-                 words that must all appear, kind x=state or y=algebraic; needs no run, does not close the case to disturbances)
+                 words that must all appear, kind x=state or y=algebraic; needs no run)
                  controllers: frequency loops the run closes on batteries and other distributed generation devices
                  (ESD1, PVD1, EV1, EV2). Parameters only, no code. Each is {"type":"droop","model":"ESD1","idx":1,
                  "gain":MW per Hz,"deadband":Hz,"p_max":MW} or {"type":"ffr","model":"ESD1","idx":1,"power":MW,
@@ -173,6 +250,10 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional h, integrat
                  GET /sessions/{id}/tds/controllers  (the devices of the loaded case a controller can command, each with
                  "p_limit" in MW and "variables": dae_vars names for its command "Pext", frequency "fHz", current and
                  state of charge; "coi_available" false means only "frequency":"bus" works; needs no run)
+                 POST /sessions/{id}/tds/in-step  (did the machines stay in step, which the answer of POST /tds does not
+                 say and an outcome of /analyses does: {"engine", "traces": the rotor angles of a run on that engine,
+                 in the shape of the "traces" of a batch run}. Returns {"out_of_step": null or {t, ahead, behind}},
+                 by the rule of /analyses)
                  POST /sessions/{id}/tds/init  (initialise the dynamic models and stop before the first step, to find
                  what does not start from a steady state; body optional {"test_init": true}, false skips ANDES's check
                  for this call only. Returns initialized, test_ok (null when not checked, which does not mean clean;
@@ -180,13 +261,10 @@ TDS:             POST /sessions/{id}/tds  (batch; body: tf, optional h, integrat
                  nan_residuals, clamped [{model, idx, var, limit_name, limit_val, unconstr}] and residuals [{name,
                  mismatch (null for NaN), equation}], both listed whether or not the test ran, each capped at 500 rows
                  with diagnostics_truncated. A failed test is 200 with test_ok false, and ANDES's tables are in the
-                 messages. Runs setup and the power flow first, so like a first run it closes the case to disturbances
-                 and edits until a reload; the next POST /tds carries on from it, with the integrator it names (qndf
-                 included): with a fixed step the same steps as a run from scratch (trap_adapt and qndf choose other
-                 steps before the first event), its traces starting at the first step rather than at 0 s, and
-                 converged false when test_ok was false.
-                 422 on a case with no dynamic models, a power flow that does not converge, or a System already
-                 initialised by this route, a run or an eigenvalue analysis: POST /sessions/{id}/reload first)
+                 messages. Runs setup and the power flow first ("pflow" in the body: its settings). The next POST /tds initialises
+                 for itself. A run never carries on from the one before it: for what comes after its end ask
+                 for a longer tf, whose first part is the same.
+                 422 on a case with no dynamic models or a power flow that does not converge)
                  POST /sessions/{id}/abort  (cooperative abort of a running TDS)
 Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"|"eig", "engine", "result", optional
                  "versions", "study", "keys", "status"} -> {"document", "skipped", "notes"}: the engine's own result
@@ -199,12 +277,14 @@ Results:         POST /results/convert  (no session; body {"kind": "pflow"|"tds"
                  when a row is outside its tolerance), then per series the largest and time-weighted RMS difference over
                  the overlap of the time ranges with the swing of the reference, then the eigenvalues matched as modes;
                  differences are comparison minus reference, rad differences wrapped to [-pi, pi); unmatched keys and
-                 modes are listed, "not_comparable" holds the pairs that cannot be compared with the reason; 413 over
+                 modes are listed, "not_comparable" holds the pairs that cannot be compared with the reason; "covered"
+                 {"unit", "until", "asked", "reference_until", "comparison_until", "steps", "of_steps"} when they were
+                 compared over less than was asked, as when one engine stopped early, else null; 413 over
                  128 MiB, 422 for a document with problems (the detail names the side and each problem) or a unit mismatch)
                  POST /studies  (no session kept; body {"case": {"primary_path", "addfiles"}, "engines": ["andes",
                  "sienna"], "study": {"tensa_study": 1, "routine": "pflow"|"tds"|"eig"|"matrices"|"dispatch",
-                 "options", "load_model", "disturbances", "record"}, optional "tolerances"} -> one session per engine
-                 from the same case, the study run on each, sessions closed again: {"outcomes": one per engine in the
+                 "options", "load_model", "disturbances", "record"}, optional "tolerances"} -> the case opened
+                 once, the study run on each engine, the case closed again: {"outcomes": one per engine in the
                  request's order, each its results document or, for a routine the engine lacks (matrices and dispatch
                  on andes), ran false with a 409 engine_unsupported problem naming the engines that have it, plus "raw",
                  the engine's own answer for matrices and dispatch, which the document has no table for; "comparisons":
@@ -232,50 +312,58 @@ Disturbances:    POST/GET /sessions/{id}/disturbances
   ToggleSpec: {"kind":"toggle","model":"Line","dev_idx":"Line_6","t":1.0}          (connect/disconnect a device at t)
   AlterSpec:  {"kind":"alter","model":"PQ","dev_idx":"PQ_1","src":"p0","t":1.0,"method":"*","amount":1.2}
               (change parameter at t; method one of + - * / =; use alterable_params to discover valid src names)
-Elements:        GET /topology/schema (every buildable model + typed params) · POST /sessions/{id}/elements (add)
+Elements:        GET /topology/schema ("models": every model ANDES can hold but events and output lists, each param with kind, unit,
+                 required, default, info and refers_to, the group or model a reference names; "kinds": the group of each model;
+                 "fields": what TENSA calls the values of a network element, in MW, kV and pu) · POST /sessions/{id}/elements (add)
                  PUT /sessions/{id}/elements/{model}/{idx} (edit) · DELETE /sessions/{id}/elements/{model}/{idx}[?cascade=true]
                  (delete any element, one the case file brought included; the file is not written. 422 with "dependents" and
                  "disturbances" when other elements name it or disturbances act on it: delete those first, or send cascade=true to
                  delete them with it. The 200 body is the topology plus "deleted" and "disturbances", what went)
-                 A Sienna session takes the same routes for a subset, one param per edit: a load (PQ: p0, q0, u), a generator
-                 (PV or Slack: p0, v0, u), a line or transformer (Line: u) and a shunt (Shunt: g, b, u); it adds a PQ or a Shunt
-                 on a bus and deletes a load or a shunt (cascade is 422). Each edit, undo and redo rebuilds the System from the
-                 case file with the edit log applied, keeps the pending disturbances, and leaves no solved power flow
+                 A network element takes the names of "fields" in an add and an edit, and gives them back as "fields" in the
+                 topology: {"model":"Load","params":{"name":"Mill","bus":"2","p_mw":3.2,"q_mvar":1.1}}. The names "called" lists work as
+                 models (Load, Generator, Grid, Transformer). A line can be given by its length: {"model":"Line","params":{"from_bus":"2",
+                 "to_bus":"3","length_km":2,"r_ohm_per_km":0.2,"x_ohm_per_km":0.35,"c_uf_per_km":0.01}} or whole with r_ohm, x_ohm, c_uf;
+                 a transformer by its nameplate: {"model":"Transformer","params":{"from_bus":"1","to_bus":"2","rate_mva":5,"vk_percent":6,
+                 "pk_kw":40}}. The case keeps r_pu, x_pu and b_pu. The names of the ANDES model (p0, Vn, bus1) work as before
                  POST /sessions/{id}/undo-last-edit · POST /sessions/{id}/redo-edit (take back / put back the last add, edit or delete;
                  the topology's "undo" and "redo" name the edit each would act on, null when there is none; a delete put back takes
                  what it took the first time, and is refused with 422 and the list if anything else has come to depend on the element)
-                 POST /sessions/{id}/blank (start empty system) · POST /sessions/{id}/save (write case file; format xlsx, json, raw or m;
-                 raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so either engine
+                 POST /sessions/{id}/blank (start empty system) · POST /sessions/{id}/save (write case file; the first save of a system started blank makes the file the open case, "opened": true; format tensa, xlsx, json, raw or m;
+                 raw also writes <name>.dyr beside it when the case has dynamic models, named in dyr_filename, so any engine
                  can open the pair; a model PSS/E has no record for is skipped and named in the notes
                  (m is MATPOWER v2: power-flow data only, no dynamics, string bus idxes renumbered, bus area and zone written as zero,
                  the loads and shunts of a bus added up; what it leaves out is logged in GET /sessions/{id}/messages))
 Jobs:            GET /sessions/{id}/jobs[?kind=&status=] · GET/DELETE /sessions/{id}/jobs/{job_id}
                  (statuses: pending running done failed cancelled)
-Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /sessions/{id}/messages  (what ANDES logged while a command ran:
-                 {"messages":[{"seq","time","level","logger","source","text","repeat"}],"first_seq","last_seq","next_after","dropped"};
-                 level is info, warning or error, source the command (load_case, run_pflow, run_tds, ...); level=warning returns warnings and
-                 errors only; logger tensa.notice marks what the server worked out itself, a generator held at a Q limit or a load turned into an impedance, which ANDES does not log;
+Messages:        GET /sessions/{id}/messages[?after=&level=&limit=] · DELETE /sessions/{id}/messages  (what every engine and TENSA said while a command ran:
+                 {"messages":[{"seq","time","level","engine","logger","source","text","repeat"}],"first_seq","last_seq","next_after","dropped"};
+                 level is info, warning or error, source the command (load_case, run_pflow, run_tds, ...) or the analysis, engine who said it (null for TENSA); level=warning returns warnings and
+                 errors only; an engine that fails leaves its problem as an error, and its notes as warnings (a model left out, a run that ended early) or info;
+                 logger tensa.notice marks what the server worked out itself, a generator held at a Q limit or a load turned into an impedance;
                  a message that repeats the newest one is kept once, its repeat count growing; it is then numbered again, so reading on by after returns it with the larger count;
                  paths of the server are not in the text (the workspace is written relative to itself, the home directory as ~, any other absolute path as <path>);
                  pass next_after back as after to read on; a read does not wait for a run in progress)
-Clone editing:   POST /sessions/{id}/case/clone (start copy-on-write edit)
-                 PUT /sessions/{id}/case/clone/params/{model}/{idx}/{param} (edit one param)
-                 POST .../case/clone/undo · .../case/clone/redo · .../case/clone/reset · .../case/clone/save-as
-                 GET .../case/clone/diff/{model}/{idx}
-Eigenanalysis:   POST /sessions/{id}/eig (optional body {"load_model": "impedance" | "power" | "as-case"}:
-                 how loads behave in the analysis; a Sienna session takes all three, default impedance, and its
-                 result echoes "load_model" and carries "notes" with the PSID small-signal validation note; an
-                 ANDES session takes it left out or "impedance", which is what ANDES does, and refuses the other
-                 two with 422) · GET .../eig/modes/{mode_idx}/participation (a Sienna session answers it from its
-                 last run_eig) · GET .../eig/state-matrix.mat (ANDES only)
+Eigenanalysis:   POST /sessions/{id}/eig (optional body {"engine", "load_model": "impedance" | "power" | "as-case",
+                 "leave_out_unsupported"}. load_model is how the loads behave:
+                 left out, or "as-case", a load follows the shares of constant impedance, current and power
+                 the case gives it, and one with none is a constant impedance; "impedance" and "power" make
+                 that of every load. "notes" say what the loads were; sienna's result echoes "load_model".
+                 The power flow it starts from is solved first)
+Where they start: an answer depends on the case and the request, never on what ran before. /eig, /eig/sweep, /tds, /tds/init, the
+                 start_tds frame, /cpf, /cpf/qv and /se/measurements/generate take "pflow": the settings of the power flow they
+                 start from, as the body of /pflow has them ({"pflow": {"enforce_q_limits": true}}). Left out, those of the case; the
+                 settings of an earlier /pflow are not remembered. A DC method is refused, and veragrid takes none on /eig and /tds.
+                 Every time-domain run starts at 0 s with every disturbance added so far.
+                 GET .../eig/modes/{mode_idx}/participation (andes, sienna: of the last run of that engine, or of the last run; 409
+                 after a change of the case, whose eigenvalues those are not) · GET .../eig/state-matrix.mat (ANDES only)
                  POST /sessions/{id}/eig/sweep {"model": "GENROU", "idx": "1", "param": "M", "values": [4, 6, 8]} (root loci data;
-                 needs a converged pflow; 1 to 200 finite values, on the base the case file holds the param in) → "points", one per
+                 1 to 200 finite values, on the base the case file holds the param in) → "points", one per
                  value in order, each {value, eigenvalues: [{real, imag}], damping_ratios, frequencies_hz} (index-aligned), mode_count.
-                 Each point is the case with the session's edits and the param at that value, read, set up, solved with the last
-                 pflow's settings and analysed afresh: the session's own system is not changed (a pflow can still follow), and a
+                 Each point is the case with the session's edits and the param at that value, read, set up, solved with the
+                 settings in "pflow" and analysed afresh: the session's own system is not changed (a pflow can still follow), and a
                  point costs a case load. Eigenvalue order is not comparable across points (match modes yourself for root loci).
                  404 unknown model/idx/param; 422 bad values or a point that fails (the detail names the value)
-CPF:             POST /sessions/{id}/cpf · POST /sessions/{id}/cpf/qv  (needs a converged pflow; every setting is for that run only)
+CPF:             POST /sessions/{id}/cpf · POST /sessions/{id}/cpf/qv  (the power flow is solved first; every setting is for that run only)
                  cpf body, all optional: {"direction": "load", "enforce_q_limits": false, "stop_at": "nose", "step": 0.1, "max_iter": 500,
                  "parameterization": "pseudo_arclength", "tol": 1e-6, "corrector_max_iter": 20, "step_min": 1e-4, "step_max": 0.5}
                  (left out, each of the last five is the case's own; the values shown are ANDES's defaults)
@@ -286,8 +374,8 @@ CPF:             POST /sessions/{id}/cpf · POST /sessions/{id}/cpf/qv  (needs a
                  step is the first step only: ANDES sizes the rest itself, 0.5 in lambda at most. A custom direction of small increases
                  is therefore a long path (ten times the increases is the same curve at a tenth of the lambda); when done_msg reads
                  "Reached max steps (N)" the run stopped short, and a larger max_iter takes it further.
-                 enforce_q_limits true switches a PV or slack generator to PQ at qmin/qmax along the path; solve pflow with
-                 enforce_q_limits first, or the answer is 409 when a generator is already past a limit. A generator held at a limit
+                 enforce_q_limits true switches a PV or slack generator to PQ at qmin/qmax along the path; the power
+                 flow it starts from then keeps the limits too (409 when "pflow" turns that off and a generator is past one). A generator held at a limit
                  stays held. stop_at full also traces the lower branch back to lambda = 0 (the steps after nose_idx).
                  stop_at also takes a number above 0, a target lambda the run lands on when the curve crosses it (complete true,
                  truncated true: no nose); a target past the nose is never crossed and the run ends at the nose (complete false,
@@ -344,14 +432,17 @@ Workspace:       GET /workspace/files · GET/PUT /workspace/layout?case_path=<re
                  a device position and a unit carry "bus" and a route "bus1"/"bus2", and are used only for an
                  element on those buses; a version 1 document is accepted and upgraded. Cap 2 MiB, on the request body and on
                  the layout as the server stores it: compact JSON with every field written out, so a field left
-                 to its default still counts; 413 over it. POST /sessions/{id}/save and
-                 .../case/clone/save-as copy the open case's layout to the new name)
+                 to its default still counts; 413 over it. POST /sessions/{id}/save copies
+                 the open case's layout to the new name)
                  POST /workspace/files?name=<file>[&overwrite=true]  (adds a case file; the body IS the file's bytes
                  as in curl --data-binary @ieee14.raw ..., not multipart, which answers 415; 32 MiB; xlsx raw dyr json m;
                  409 if the name exists and overwrite is not true; a <case>.layout.json name is refused, PUT /workspace/layout writes those)
 Examples:        GET /examples  → {"examples": [...]}: the catalog of example cases, each with "id", "title", "summary",
-                 "category" (dynamic | steady-state), "tags", "size", "analyses" (pf, tds, eig), "default", "provenance" (kind
-                 andes | bundled | external, file path, sha256, source URL), "extra_files", "citations" ({role, text, bibtex,
+                 "category" (dynamic | steady-state), "tags", "size", "analyses" (pf, tds, eig), "not_ready_for" (analyses that wait
+                 all the same, for a value their only engine does not take), "holds" (the data in the file:
+                 network, dynamics, every-machine, costs, limits, machine-impedance, every-impedance, ratings, areas), "ready_for" (the analyses that is enough
+                 for, by name), "default", "provenance" (kind
+                 andes | bundled | external, file path, sha256, source URL), "extra_files", "layout" (its diagram, written beside the case), "citations" ({role, text, bibtex,
                  doi, url}; role is system, data, software or model: the publication of the system, where the data comes
                  from, the program, or a dynamic model), "licence", "modifications", "caveats", "verification", "links" (for
                  an external entry, which has no file), and for this server "in_workspace", "differs" (the file in the
@@ -369,7 +460,7 @@ Models:          GET /sessions/{id}/models  → {"groups": {group: [model, ...]}
                  GET /sessions/{id}/models/{model}/doc  → {"model", "doc"}  (ANDES's own text for `andes doc <model>`,
                  verbatim: plain-text tables of parameters, variables and equations, 78 columns, under 30 kB; 404 for a
                  name not in the list, exact case). Both need a session (ANDES runs in the workers) but no case, and
-                 leave the session's System alone; 409 on a session of another engine
+                 leave the session's System alone
 Health:          GET /health  → {"status": "ok", "version", "andes_version", "sessions": {"active", "max"},
                  "cache": {"state": ready|unchecked|missing, "warm", "generating"}}  (poll it; no session, never waits for a worker;
                  "cache" is ANDES's generated code: until it is ready, the first case load may take 10 s or more)
@@ -380,6 +471,7 @@ Protocol for all WS endpoints: connect → server sends {"type":"ready"} → cli
 first command frame. Close codes: 4404 unknown session, 4500 worker error.
 
 WS /api/ws/{session_id}              TDS live stream. Send {"type":"start_tds","tf":5.0}, optionally with
+                                     "engine" (andes or sienna; veragrid runs in batch only) and "leave_out_unsupported",
                                      "vars" (groups bus_v gen_state gen_power line_flow load_pq), "dae_vars" (ANDES
                                      variable names, each one more column named as given), "names" ("engine" or
                                      "neutral", as on POST /tds: neutral renames every column <quantity>|<key> and
@@ -413,6 +505,10 @@ response and needs no Arrow decoding.
   parsed and the route answers 422.
 - GENROU machines: ANDES uses M (=2H); the add-element endpoint accepts H and converts.
 - Exciters/governors link to machines via the "syn" parameter (a SynGen idx).
+- The topology lists a device no other bucket has (Motor5, Area, Node, VSCShunt, ...) under "others", with its ANDES "group".
+- Line r, x, b and g are per unit on the line's own Sn, Vn1 and Vn2. Leave these out and they are the system base and the
+  rated voltages of the buses; send Sn: 900 with x: 0.15 for a transformer whose impedance is given on its rating.
+- "u": 0 on any device adds it, or takes it, out of service.
 - A reference to another device ("bus", "gen", "syn") may be sent as "5" or 5: the add and edit routes match it
   to the idx the case holds.
 - An add that leaves out a parameter ANDES has no default for ("gen" of a GENROU) is a 422 and adds nothing.
@@ -426,32 +522,34 @@ response and needs no Arrow decoding.
   Alter on the same device's "Pext0" is a 422 (an Alter on "pref0" is fine).
 - TDS controllers act on distributed generation devices only. A synchronous machine's governor is not a target.
   With a p_max left out a droop is limited to what the device can deliver ("p_limit" of the listing).
-- A TDS run that goes on from where the last one stopped (a larger tf) with the same "controllers" keeps their
-  state: an ffr that has fired does not fire again. A reload or a restored snapshot starts them afresh, so an ffr
-  that fired before the snapshot was taken can fire again in a run that goes on from it.
+- Every TDS run starts at 0 s from the case, and so do its "controllers": an ffr that fired in the last run can fire again.
 - Line/Transformer impedances are pu on (Sn, Vn1); the add-element endpoint derives
   Vn1/Vn2 from the connected buses automatically.
 - TDS batch endpoint is synchronous with a 300 s server-side cap; for long runs use the WS stream.
 - After any run, GET /operating-point reflects the final state (TDS end point, not the initial PF).
 - A run that converged can still carry warnings (a device whose initialisation failed, a limit ANDES did not adjust). After an odd
-  result, GET /sessions/{id}/messages?level=warning shows what ANDES said about it.
+  result, GET /sessions/{id}/messages?level=warning shows what the engines said about it.
 - Snapshots restore by replay (reload the case, re-add the recorded disturbances, setup, PF). The
   ANDES solver-state blob is opt-in on both ends: "include_dill": true on POST .../snapshot writes it
   and "use_dill_optimization": true on POST .../snapshot/restore tries it first.
 - model names are ANDES model names: Bus, Line, PQ, PV, Slack, Shunt, GENROU, GENCLS,
   IEEEX1, ESDC2A, EXST1, SEXS, TGOV1, IEEEG1, ESD1, Fault, Toggle, Alter, ...
-  GET /api/topology/schema lists every model the builder supports with typed params.
+  GET /api/topology/schema lists every model with typed params, and the MCP tool describe_element the same by group.
 
 ## MCP
 
 An MCP (Model Context Protocol) stdio server ships as an optional extra:
   pip install "tensa[mcp]"          (from a source checkout: pip install -e "./server[mcp]")
   tensa mcp --workspace ~/tensa-cases
-It wraps the golden workflow (create_session with an engine argument, load_case,
+It wraps the golden workflow (create_session, load_case,
 run_pflow, run_tds, add_fault/add_toggle/add_alter, get_topology, get_keys,
 get_operating_point, list_workspace_files, list_examples, add_example,
 list_engines, network_matrix, run_dispatch, convert_result, compare_results,
-add_element, edit_element, delete_element, undo_last_edit, redo_edit, ...) so MCP
-clients (Claude Code, etc.) can drive simulations as native tools. Each tool's
-description says which engines have it; an op an engine lacks answers with the
-engines that have it.
+start_blank_system, describe_element, add_element, edit_element, delete_element,
+undo_last_edit, redo_edit, ...) and the analyses (list_analyses, describe_analysis,
+analysis_needs, fill_values, run_analysis, wait_for_analysis, stop_analysis, export_case) so MCP
+clients (Claude Code, etc.) can drive simulations as native tools. A tool
+that calculates takes an "engine" and its description says which have it; an op an engine
+lacks answers with the engines that have it. An answer over 40,000 characters comes shortened, with "cut" (each
+place that was, and its full length) and a "result_id" that read_result reads the rest with.
+A session made with create_session stays open for an hour without a call.

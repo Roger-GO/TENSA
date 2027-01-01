@@ -10,11 +10,13 @@
  * It is its own cmdk root because cmdk filters the items of one root, and the
  * two pages have nothing in common but the look.
  */
+import type { KeyboardEvent } from 'react';
 import { Command as CmdkCommand } from 'cmdk';
 
 import { useListWorkspaceFiles } from '@/api/queries';
 import { cn } from '@/lib/cn';
-import { isPrimaryCase, useOpenCase } from '@/lib/openCase';
+import { isPrimaryCase, pairedDynamics, useOpenCase } from '@/lib/openCase';
+import { baseName } from '@/lib/paths';
 import { useCaseStore } from '@/store/case';
 import { useCommandPaletteStore } from '@/store/commandPalette';
 import { useExampleCasesStore } from '@/store/exampleCases';
@@ -28,6 +30,7 @@ export function OpenCasePage() {
   const openExampleCases = useExampleCasesStore((s) => s.openDialog);
 
   const files = (filesQuery.data?.files ?? []).filter(isPrimaryCase);
+  const names = (filesQuery.data?.files ?? []).map((file) => file.name);
 
   return (
     <CmdkCommand
@@ -41,7 +44,7 @@ export function OpenCasePage() {
           autoFocus
           data-testid="command-palette-input"
           placeholder="Open case: type a file name…"
-          onKeyDown={(event) => {
+          onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
             if (event.key === 'Backspace' && event.currentTarget.value === '') {
               event.preventDefault();
               setPage('commands');
@@ -88,8 +91,8 @@ export function OpenCasePage() {
             className="text-muted-foreground flex flex-col items-center gap-2 px-3 py-6 text-center text-sm"
           >
             <p>
-              No case files in the workspace. Drop a .raw, .xlsx, .json or .m file on the window,
-              put one in the workspace folder, or add an example case.
+              No case files in the workspace. Drop a .xlsx, .raw, .m, .json or .veragrid file on the
+              window, put one in the workspace folder, or add an example case.
             </p>
             <button
               type="button"
@@ -132,7 +135,7 @@ export function OpenCasePage() {
                   onSelect={() => {
                     // Close first: the load is a request, and its failure is a toast.
                     closePalette();
-                    openCase(file.name);
+                    openCase(file.name, pairedDynamics(file.name, names));
                   }}
                   data-testid={`open-case-item-${file.name}`}
                   className={cn(
@@ -141,7 +144,14 @@ export function OpenCasePage() {
                     'outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]',
                   )}
                 >
-                  <span className="flex-1 truncate font-mono">{file.name}</span>
+                  <span className="flex-1 truncate font-mono">
+                    {file.name}
+                    {pairedDynamics(file.name, names).map((dyr) => (
+                      <span key={dyr} className="text-muted-foreground text-[10px]">
+                        {` with ${baseName(dyr)}`}
+                      </span>
+                    ))}
+                  </span>
                   {file.name === current ? (
                     <span className="text-primary shrink-0 text-[10px]">open now</span>
                   ) : null}

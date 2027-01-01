@@ -19,8 +19,10 @@
  *   one case with a run on a modified copy is a normal workflow. They go when
  *   the session ends. The tab's mark of the case file it has open follows the
  *   change too (`reloadedCase.ts`).
- * - When `pflow` clears (case change, reload, run reset), the EIG / CPF / SE
- *   results clear with it: they were computed from that operating point.
+ * - When `pflow` clears (a case change, a bundle import), the EIG / CPF / SE
+ *   results clear with it: they are of the system that went. A change of the case
+ *   clears nothing: the results are marked as being of the case before it
+ *   (`staleResults.ts`), and each new result takes the mark of its routine off.
  *
  * The cascade is wired here (one place to read) rather than each slice
  * importing every other slice (cycles + tangled blast radius).
@@ -32,7 +34,8 @@
  * enabling the new case's Run buttons). Tests that exercise cascade
  * behavior should `import './'` to ensure the wiring is live.
  */
-import { useCaseStore } from './case';
+import { HAS_OWN_PLACE } from '@/lib/sharedAnswers';
+import { isSameSystem, useCaseStore } from './case';
 import { useSessionStore } from './session';
 import { usePflowStore } from './pflow';
 import { usePflowHistoryStore } from './pflowHistory';
@@ -50,6 +53,10 @@ import { useAnalyzeStore } from './analyze';
 import { useUiStore } from './ui';
 import { useReloadedCaseStore } from './reloadedCase';
 import { useExternalOverlaysStore } from './externalOverlays';
+import { useAnalysesStore } from './analyses';
+import { useLayoutStore } from './layout';
+import { useRerunStore } from './rerun';
+import { useStaleResultsStore } from './staleResults';
 
 // Re-export slices so consumers have one import surface.
 export { useSessionStore } from './session';
@@ -58,12 +65,12 @@ export { usePflowStore } from './pflow';
 export { usePflowOptionsStore } from './pflowOptions';
 export { useRunsStore } from './runs';
 export { useLayoutStore, DEFAULT_LAYOUT, LAYOUT_STORAGE_KEY } from './layout';
-export { BOTTOM_DRAWER_TABS, ANALYSIS_SUB_TABS } from './layout';
+export { BOTTOM_DRAWER_TABS, RESULTS_TABS, RIGHT_SIDEBAR_TABS } from './layout';
 export type { SessionState } from './session';
 export type { CaseState, CaseSelection } from './case';
 export type { PflowState } from './pflow';
 export type { RunsState, RunRecord, RunState, RunConnectionStatus } from './runs';
-export type { LayoutState, BottomDrawerTab, AnalysisSubTab } from './layout';
+export type { LayoutState, BottomDrawerTab, ResultsTab, RightSidebarTab } from './layout';
 export { useExternalOverlaysStore } from './externalOverlays';
 export type { ExternalOverlayTrace, ExternalOverlaysState } from './externalOverlays';
 
@@ -107,6 +114,9 @@ export function wireStoreCascade(): void {
       useJobsStore.getState().clearJobs();
       // The messages are the server session's log; a new session starts with none.
       useMessagesStore.getState().reset();
+      useAnalysesStore.getState().clear();
+      // What a run left was in the session that is gone.
+      useDisturbanceStore.getState().setHeld(false);
       if (!state.recoveryInProgress) {
         useCaseStore.getState().clearCase();
         usePflowStore.getState().clearPflow();
@@ -126,19 +136,22 @@ export function wireStoreCascade(): void {
   // and the active TDS run is released. Triggered on selection change
   // OR clear. Connectivity is bus-idx keyed and a new case has a new bus set,
   // so a stale snapshot would grey out the wrong nodes; PMU and TimeSeries
-  // placements are device-idx keyed for the same reason. An EIG result that
-  // initialised the dynamic state, or a TDS run still marked active, would
-  // otherwise keep the new case's Run PF disabled ("Reset the run first") and
-  // draw the old case's frames over the new diagram. Only the *active* run
-  // does that, so the runs themselves (names, colours, overlay pins) are kept,
-  // as Reset run keeps the rest of the history. The diagram overlay is bus-idx
-  // keyed, so it clears with the case. So are the scheduled disturbances: a
+  // placements are device-idx keyed for the same reason. A TDS run still
+  // marked active would otherwise draw the old case's frames over the new
+  // diagram. Only the *active* run does that, so the runs themselves (names,
+  // colours, overlay pins) are kept. The diagram overlay is bus-idx keyed, so
+  // it clears with the case. So are the scheduled disturbances: a
   // fault on bus 7 of the old case would otherwise be committed to the new one
   // (or refused, when it has no bus 7) the next time a TDS run starts.
   let prevSelection = useCaseStore.getState().selection;
   useCaseStore.subscribe((state) => {
     const next = state.selection;
-    if (prevSelection !== next) {
+    if (prevSelection !== next && isSameSystem(state, prevSelection)) {
+      // The first save of a system built here: it has a file now, and everything that was
+      // worked out for it stands.
+      useReloadedCaseStore.getState().follow(next);
+    } else if (prevSelection !== next) {
+      useAnalysesStore.getState().clear();
       usePflowStore.getState().clearPflow();
       usePflowOptionsStore.getState().resetForNewCase();
       clearAnalysisResults();
@@ -157,16 +170,60 @@ export function wireStoreCascade(): void {
       // The tab's mark of the case file it has open, which is what a reload
       // of the page reads to say which case it closed.
       useReloadedCaseStore.getState().follow(next);
+      // The results that were being made again are not of this case.
+      useRerunStore.getState().stop();
     }
     prevSelection = next;
   });
 
-  // pflow cleared → EIG / CPF / SE results clear. Reload, run reset, a case
-  // change, and a session clear all drop the operating point; the results
-  // computed from it must not outlive it (the Analyze views that used to
-  // clear them on this transition only do so while they are mounted).
+  const markFresh = useStaleResultsStore.getState().markFresh;
+
+  // pflow cleared → EIG / CPF / SE results clear: a bundle import, a case
+  // change and a session clear drop the system the results are of.
   usePflowStore.subscribe((state, prev) => {
     if (prev.lastRun !== null && state.lastRun === null) clearAnalysisResults();
+    // A result that is shown again is as old as it was.
+    const again = state.lastRun !== null && prev.byEngine[state.lastRun.engine] === state.lastRun;
+    if (state.lastRun !== prev.lastRun && state.lastRun !== null && !again) markFresh('pflow');
+  });
+
+  // A new result is of the case as it stands.
+  useRunsStore.subscribe((state, prev) => {
+    if (state.activeRunId !== prev.activeRunId && state.activeRunId !== null) markFresh('tds');
+  });
+  useAnalyzeStore.subscribe((state, prev) => {
+    const { eigResult } = state;
+    if (
+      eigResult !== prev.eigResult &&
+      eigResult !== null &&
+      prev.eigByEngine[eigResult.engine] !== eigResult
+    ) {
+      markFresh('eig');
+    }
+    if (state.cpfResult !== prev.cpfResult && state.cpfResult !== null) markFresh('cpf');
+    if (state.seResult !== prev.seResult && state.seResult !== null) markFresh('se');
+  });
+
+  // An analysis with no place of its own opens the Analyses tab on its first answer.
+  // The answers that come after it, and marking runs stale after an edit, also
+  // replace this object, but they are of the same run and open nothing.
+  let previousAnalysisRuns = useAnalysesStore.getState().runs;
+  useAnalysesStore.subscribe((state) => {
+    const answered = Object.entries(state.runs).some(
+      ([routine, run]) =>
+        run !== undefined &&
+        !HAS_OWN_PLACE.has(routine) &&
+        previousAnalysisRuns[routine as keyof typeof state.runs]?.id !== run.id,
+    );
+    if (answered) useLayoutStore.getState().showResultsTab('engines');
+    if (state.runs !== previousAnalysisRuns) {
+      // The same answers go where those of a run on one engine do.
+      void import('@/lib/shareAnswers').then(
+        ({ shareAnswers }) => shareAnswers(),
+        (err: unknown) => console.warn('Could not show the answers with the other results', err),
+      );
+    }
+    previousAnalysisRuns = state.runs;
   });
 }
 
@@ -191,6 +248,7 @@ export function __resetCascadeForTests(): void {
   cascadeWired = false;
   useSessionStore.setState({
     sessionId: null,
+    startFailed: null,
     recoveryInProgress: false,
     recoveryFailed: false,
     recoveryAttempts: [],
@@ -203,16 +261,18 @@ export function __resetCascadeForTests(): void {
     diagramLayout: null,
     selectedElement: null,
   });
-  usePflowStore.setState({ lastRun: null, lastSolved: null, isRunning: false, error: null });
+  usePflowStore.getState().clearPflow();
   usePflowHistoryStore.getState().clear();
   usePflowOptionsStore.getState().resetForNewCase();
   useAnalyzeStore.setState({
     eigResult: null,
+    eigByEngine: {},
     eigSweepResult: null,
     selectedModeId: null,
     cpfResult: null,
     seResult: null,
     seMeasurementsCount: null,
+    seMeasurementsDropped: null,
   });
   useRunsStore.setState({ runs: {}, activeRunId: null, overlayRunIds: new Set<string>() });
   useAnimationStore.setState({ busOverlayByRun: {} });
@@ -227,11 +287,14 @@ export function __resetCascadeForTests(): void {
     removedWith: {},
     dirty: false,
     committed: false,
+    held: false,
+    adopted: false,
   });
   useUiStore.getState().setTdsConfig({ daeVars: [], controllers: [] });
   useSweepStore.setState({ sweeps: {}, activeSweepId: null });
   useJobsStore.setState({ jobs: {} });
   useExternalOverlaysStore.setState({ traces: [], dialogOpen: false });
+  useStaleResultsStore.getState().reset();
 }
 
 // Side-effect: defensive auto-wire on first import. `wireStoreCascade` is

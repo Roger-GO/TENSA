@@ -4,7 +4,13 @@
  * resolve a dynamic machine through it.
  */
 import { describe, expect, it } from 'vitest';
-import { elementsGone, findTopologyEntry, generatorRowKey, loadBusIdx } from '@/lib/topology';
+import {
+  devicesReferredTo,
+  elementsGone,
+  findTopologyEntry,
+  generatorRowKey,
+  loadBusIdx,
+} from '@/lib/topology';
 import type { TopologyEntry, TopologySummary } from '@/api/types';
 
 const entry = (
@@ -143,5 +149,41 @@ describe('elementsGone', () => {
     expect(elementsGone(before, topology({ buses: [entry('3', 'Bus'), entry(9, 'Bus')] }))).toEqual(
       [],
     );
+  });
+});
+
+describe('devicesReferredTo', () => {
+  const topology: TopologySummary = {
+    state: 'pre-setup',
+    buses: [entry(1, 'Bus')],
+    lines: [],
+    transformers: [],
+    generators: [entry('S1', 'Slack'), entry('G1', 'GENROU')],
+    loads: [],
+    controllers: [
+      { ...entry('E1', 'IEEET1'), group: 'Exciter' },
+      { ...entry('T1', 'TGOV1'), group: 'TurbineGov' },
+    ],
+    others: [{ ...entry('N1', 'Node'), group: 'DCTopology' }],
+  };
+  const idxs = (target: string) => devicesReferredTo(topology, target).map((d) => d.idx);
+
+  it('finds the devices of a group, and those of one model', () => {
+    expect(idxs('Exciter')).toEqual(['E1']);
+    expect(idxs('Node')).toEqual(['N1']);
+    // A server that sends no group: the models the app knows by themselves.
+    expect(idxs('SynGen')).toEqual(['G1']);
+    expect(idxs('StaticGen')).toEqual(['S1']);
+  });
+
+  it('has a device no other list holds found by its selection', () => {
+    expect(
+      findTopologyEntry(topology, {
+        kind: 'controller',
+        subKind: 'other',
+        modelClass: 'Node',
+        idx: 'N1',
+      })?.idx,
+    ).toBe('N1');
   });
 });

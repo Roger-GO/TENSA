@@ -25,9 +25,7 @@ from tensa.api.schemas import (
     SessionDescriptor,
     SessionList,
 )
-from tensa.core.errors import EngineUnavailableError
 from tensa.core.session import SessionExpiredError, SessionManager
-from tensa.engines.ops import DEFAULT_ENGINE
 
 router = APIRouter()
 
@@ -55,12 +53,10 @@ def workspace_id(workspace: Path) -> str:
 
 def _descriptor(request: Request, session_id: str) -> SessionDescriptor:
     workspace = getattr(request.app.state, "workspace", None)
-    mgr = _manager(request)
     return SessionDescriptor(
         session_id=session_id,
         state="live",
         workspace_id=workspace_id(workspace) if isinstance(workspace, Path) else "",
-        engine=mgr.engine_of(session_id),
     )
 
 
@@ -68,17 +64,13 @@ def _descriptor(request: Request, session_id: str) -> SessionDescriptor:
     "/sessions",
     openapi_extra={"x-tensa-gui-location": "auto"},
     operation_id="createSession",
-    summary="Create a new session backed by a fresh worker subprocess for its engine.",
+    summary="Create a new session, which holds one case for every engine.",
     response_model=SessionDescriptor,
     status_code=status.HTTP_201_CREATED,
     responses={
-        409: {
-            "model": ProblemDetails,
-            "description": "The named engine is not part of this build; the detail says why.",
-        },
         422: {
             "model": ProblemDetails,
-            "description": "Body failed validation (an unknown engine, or a field other than engine).",
+            "description": "The body has a field a session is not given, such as session_id.",
         },
         429: {
             "model": ProblemDetails,
@@ -89,30 +81,22 @@ def _descriptor(request: Request, session_id: str) -> SessionDescriptor:
 async def create_session(
     request: Request
 ) -> SessionDescriptor:
-    # A body is optional; ``CreateSessionRequest`` has ``extra="forbid"``, so a
-    # client-supplied ``session_id`` (or any field but ``engine``) raises 422.
-    engine = DEFAULT_ENGINE
+    """Create a session: a place for one case, on which any engine then runs."""
     raw = await request.body()
     if raw:
         try:
-            engine = CreateSessionRequest.model_validate_json(raw).engine
+            CreateSessionRequest.model_validate_json(raw)
         except ValidationError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=(
-                    "POST /sessions accepts only an optional 'engine' field. "
-                    "session_id is server-generated. "
-                    f"validation errors: {exc.errors()}"
+                    "POST /sessions needs no body, and takes no field but 'engine', which it does "
+                    f"not use. session_id is server-generated. validation errors: {exc.errors()}"
                 ),
             ) from exc
     mgr = _manager(request)
     try:
-        session_id = await mgr.create_session(engine)
-    except EngineUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
+        session_id = await mgr.create_session()
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

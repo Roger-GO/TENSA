@@ -32,8 +32,9 @@ function renderNode(data: Partial<DraftNodeData> = {}, selected = false) {
   const whole: DraftNodeData = {
     draft: true,
     idx: 'draft-1',
-    name: 'PV generator 6',
+    name: 'Generator 6',
     kind: 'PV',
+    modelGroup: 'StaticGen',
     caption: 'PV 6',
     ready: false,
     summary: 'Missing bus and Sn',
@@ -72,7 +73,7 @@ describe('<DraftNode />', () => {
     // What it lacks is in its title, for a pointer that rests on it.
     expect(node).toHaveAttribute(
       'title',
-      'Draft PV generator 6: Missing bus and Sn. Not in the system yet.',
+      'Draft Generator 6: Missing bus and Sn. Not in the system yet.',
     );
   });
 
@@ -99,10 +100,14 @@ describe('<DraftNode />', () => {
   });
 
   it('draws the symbol of its kind, and a plain block for a kind it has none for', () => {
-    const { container, unmount } = renderNode({ kind: 'Shunt', caption: 'Shunt SH1' });
+    const { container, unmount } = renderNode({
+      kind: 'Shunt',
+      modelGroup: 'StaticShunt',
+      caption: 'Shunt SH1',
+    });
     expect(container.querySelectorAll('svg')).toHaveLength(1);
     unmount();
-    const other = renderNode({ kind: 'NoSuchKind', caption: 'NoSuchKind' });
+    const other = renderNode({ kind: 'NoSuchKind', modelGroup: null, caption: 'NoSuchKind' });
     expect(other.container.querySelector('svg rect')).not.toBeNull();
   });
 });

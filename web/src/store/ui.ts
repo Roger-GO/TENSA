@@ -4,7 +4,7 @@
  * slice with the ``TdsConfigPanel`` form values (tf, h override, vars,
  * max_rate_hz). v3 Unit 15 retired the ``activeRightDockTopPanel``
  * field — the layout slice (``useLayoutStore``) now owns dock state
- * via ``activeBottomDrawerTab`` + ``activeAnalysisSubTab``.
+ * via ``activeBottomDrawerTab`` and ``activeResultsTab``.
  *
  * Lifecycle:
  * - Display prefs (``hideLabels``) reset on tab close.

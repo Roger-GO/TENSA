@@ -232,7 +232,7 @@ export function PmuPlacementDialog({ open, onOpenChange }: PmuPlacementDialogPro
                       data-testid={`pmu-bus-checkbox-${idxStr}`}
                     />
                     <span className="font-mono">{idxStr}</span>
-                    <span className="text-muted-foreground">— {bus.name}</span>
+                    <span className="text-muted-foreground">{bus.name}</span>
                     {alreadyPlaced && (
                       <span className="text-muted-foreground ml-auto text-[10px] italic">
                         already has PMU

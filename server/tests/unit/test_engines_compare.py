@@ -7,6 +7,7 @@ calling the code under test twice.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from tensa.engines.compare import (
     DEFAULT_TOLERANCES,
     CompareError,
     ComparisonInput,
+    SeriesDifference,
     clean_series,
     compare_documents,
     compare_rows,
@@ -33,6 +35,14 @@ from tensa.engines.results_doc import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_elements_are_in_the_order_of_their_numbers() -> None:
+    values = dict.fromkeys(["bus:10", "bus:9", "gen:2-1", "bus:100", "bus:9~2", "9", "branch:2-10-1", "branch:2-9-1"], 1.0)
+    rows, _ = compare_rows("voltage", "pu", values, values, tolerance=0.0)
+    assert [row.key for row in rows] == [
+        "9", "branch:2-9-1", "branch:2-10-1", "bus:9", "bus:9~2", "bus:10", "bus:100", "gen:2-1",
+    ]
 
 
 def test_clean_series_drops_nonfinite_and_keeps_steps() -> None:
@@ -416,9 +426,21 @@ def test_match_eigenvalues_recovers_a_shuffled_spectrum_of_a_large_case_quickly(
     assert elapsed < 2.0
 
 
+def test_a_swing_mode_that_two_engines_place_a_little_apart_is_one_that_differs() -> None:
+    # A machine with a governor and a wind plant beside it, in ANDES and in Sienna, whose TGOV1
+    # gives a torque where that of ANDES gives a power.
+    andes = [-1.665203 + 11.583799j, -1.665203 - 11.583799j, -0.423842 + 0.249647j, -0.070111]
+    sienna = [-1.727417 + 11.581431j, -1.727417 - 11.581431j, -0.423751 + 0.249714j, -0.073436]
+    pairs, only_andes, only_sienna = match_eigenvalues(andes, sienna)
+    assert (only_andes, only_sienna) == ([], [])
+    swing = max(pairs, key=lambda pair: pair.frequency_hz_ref)
+    assert (swing.index_ref, swing.index_new, swing.within_tolerance) == (0, 0, False)
+
+
+@pytest.mark.unit
 def test_match_eigenvalues_distance_cap_leaves_both_sides_unmatched() -> None:
     pairs, unmatched_ref, unmatched_new = match_eigenvalues(
-        [4.0j], [4.2j], max_distance=0.05
+        [4.0j], [4.5j], max_distance=0.05
     )
 
     assert pairs == []
@@ -714,3 +736,216 @@ def test_default_tolerances_cover_the_catalogue() -> None:
     ):
         assert quantity in DEFAULT_TOLERANCES
     assert "state" not in DEFAULT_TOLERANCES
+
+
+def _angles(of: dict[str, list[float]], t: list[float], quantity: str = "angle") -> list[Series]:
+    return [Series(quantity=quantity, of=key, unit="rad", t=t, y=y) for key, y in of.items()]
+
+
+def _angle_rows(
+    ref: list[Series], new: list[Series], islands: dict[str, int] | None = None
+) -> dict[str, SeriesDifference]:
+    result = compare_documents(
+        ComparisonInput(engine=EngineBlock(name="andes", versions={}), series=ref),
+        ComparisonInput(engine=EngineBlock(name="veragrid", versions={}), series=new),
+        tolerances={},
+        islands=islands,
+    )
+    return {row.key: row for row in result.series}
+
+
+def test_angles_that_drift_together_agree() -> None:
+    t = [i * 0.1 for i in range(101)]
+    buses = {f"bus:{n}": [0.1 * n + 0.02 * n * math.sin(x) for x in t] for n in range(1, 6)}
+    drifted = {key: [v + 0.7 * x for v, x in zip(y, t, strict=True)] for key, y in buses.items()}
+    rotor = {"gen:1-1": [0.5 + 0.3 * math.sin(x) for x in t]}
+    turned = {"gen:1-1": [v + 0.7 * x for v, x in zip(rotor["gen:1-1"], t, strict=True)]}
+    rows = _angle_rows(
+        [*_angles(buses, t), *_angles(rotor, t, "rotor_angle")],
+        [*_angles(drifted, t), *_angles(turned, t, "rotor_angle")],
+    )
+    assert len(rows) == 6
+    assert all(row.max_diff < 1e-9 and row.within_tolerance for row in rows.values())
+    # The swing is of the angle in its system too, without the drift.
+    assert rows["gen:1-1"].swing_ref < 0.75
+
+
+def test_a_machine_that_swings_apart_from_its_system_is_told() -> None:
+    t = [i * 0.1 for i in range(51)]
+    buses = {f"bus:{n}": [0.1 * n] * len(t) for n in range(1, 6)}
+    other = {key: [v + 2.0 * x for v, x in zip(y, t, strict=True)] for key, y in buses.items()}
+    other["bus:5"] = [v + 0.04 * x for v, x in zip(other["bus:5"], t, strict=True)]
+    rows = _angle_rows(_angles(buses, t), _angles(other, t))
+    assert rows["bus:5"].max_diff == pytest.approx(0.2)
+    assert max(rows[f"bus:{n}"].max_diff for n in range(1, 5)) < 1e-9
+
+
+def test_a_coarse_run_agrees_with_a_fine_one_whose_buses_pass_one_another() -> None:
+    """Bus 3 passes bus 2 at 0.45 s, between two samples of the coarse run, and is the middle one from there."""
+    lines = {"bus:1": (-1.0, 0.0), "bus:2": (0.0, 0.0), "bus:3": (-0.45, 1.0), "bus:4": (1.0, 0.0), "bus:5": (1.1, 0.0)}
+    fine, coarse = [i * 0.01 for i in range(101)], [0.0, 0.3, 0.6, 1.0]
+
+    def run(t: list[float]) -> dict[str, list[float]]:
+        return {key: [start + rate * x for x in t] for key, (start, rate) in lines.items()}
+
+    rows = _angle_rows(_angles(run(fine), fine), _angles(run(coarse), coarse))
+    assert max(row.max_diff for row in rows.values()) < 1e-12
+
+
+def test_a_bus_that_leaves_the_others_has_no_part_in_the_frame() -> None:
+    t = [i * 0.1 for i in range(51)]
+    buses = {f"bus:{n}": [0.1 * n] * len(t) for n in range(1, 8)}
+    other = {**buses, "bus:4": [0.4 + 0.5 * x for x in t]}
+    rows = _angle_rows(_angles(buses, t), _angles(other, t))
+    assert rows["bus:4"].max_diff == pytest.approx(2.5)
+    assert max(row.max_diff for key, row in rows.items() if key != "bus:4") < 1e-9
+
+
+def test_each_island_has_its_own_frame() -> None:
+    t = [i * 0.1 for i in range(51)]
+    names = [f"bus:{n}" for n in range(1, 8)]
+    islands = {name: int(n >= 4) for n, name in enumerate(names)}
+    one = {name: [0.1 * n] * len(t) for n, name in enumerate(names)}
+    two = {
+        name: [0.1 * n + (0.5 if islands[name] else -0.3) * x for x in t]
+        for n, name in enumerate(names)
+    }
+    assert all(row.max_diff < 1e-9 for row in _angle_rows(_angles(one, t), _angles(two, t), islands).values())
+    assert any(row.max_diff > 1.0 for row in _angle_rows(_angles(one, t), _angles(two, t)).values())
+
+
+def test_a_lone_angle_is_compared_as_it_is_and_two_from_the_first() -> None:
+    t = [0.0, 1.0, 2.0]
+    alone = _angle_rows(_angles({"bus:1": [0.0, 0.0, 0.0]}, t), _angles({"bus:1": [0.0, 0.1, 0.2]}, t))
+    assert alone["bus:1"].max_diff == pytest.approx(0.2)
+    two = _angle_rows(
+        _angles({"bus:1": [0.0] * 3, "bus:2": [0.1] * 3}, t),
+        _angles({"bus:1": [0.0, 1.0, 2.0], "bus:2": [0.1, 1.2, 2.3]}, t),
+    )
+    assert two["bus:1"].max_diff == 0.0
+    assert two["bus:2"].max_diff == pytest.approx(0.2)
+
+
+def test_a_gap_and_a_turn_of_the_circle_leave_the_frame_alone() -> None:
+    t = [i * 0.1 for i in range(80)]
+    buses: dict[str, list[Any]] = {f"bus:{n}": [0.1 * n + x for x in t] for n in range(1, 6)}
+    wrapped = {key: [wrap_angle(v) for v in y] for key, y in buses.items()}
+    wrapped["bus:2"][10] = None
+    rows = _angle_rows(_angles(buses, t), _angles(wrapped, t))
+    assert max(row.max_diff for row in rows.values()) < 1e-9
+
+
+# --- the step a switching event falls in --------------------------------------
+
+
+def _fault(step: float, after: float, at: float = 1.0, end: float = 2.0) -> tuple[list[float], list[float]]:
+    """A voltage that falls from 1 to 0 at ``at``, with a sample then and the next ``after`` later."""
+    t = [step * i for i in range(round(at / step) + 1)]
+    while t[-1] < end:
+        t.append(t[-1] + (after if abs(t[-1] - at) < 1e-9 else step))
+    return t, [1.0 if v <= at + 1e-9 else 0.0 for v in t]
+
+
+def test_the_step_of_a_switching_event_is_left_out() -> None:
+    """Both engines switch at 1 s; one records it 0.1 ms later and the other a step of 10 ms."""
+    fine, coarse = _fault(0.01, 1e-4), _fault(0.01, 0.01)
+    drawn = compare_series("voltage", "bus:7", "pu", *fine, *coarse, tolerance=1e-4)
+    assert drawn.max_diff == pytest.approx(0.99)  # what the line between two samples makes of it
+    told = compare_series("voltage", "bus:7", "pu", *fine, *coarse, tolerance=1e-4, events=[1.0])
+    assert told.max_diff == told.rms_diff == 0.0
+    assert told.within_tolerance and told.swing_ref == 1.0
+
+
+def test_an_engine_that_switches_late_is_still_found_out() -> None:
+    on_time, late = _fault(0.01, 1e-4), _fault(0.01, 1e-4, at=1.03)
+    told = compare_series("voltage", "bus:7", "pu", *on_time, *late, tolerance=1e-4, events=[1.0])
+    assert told.max_diff == pytest.approx(1.0) and not told.within_tolerance
+
+
+def test_a_series_with_the_instant_twice_is_compared_right_up_to_it() -> None:
+    t = [0.0, 0.5, 1.0, 1.0, 1.5, 2.0]
+    told = compare_series(
+        "voltage", "bus:7", "pu", t, [1, 1, 1, 0, 0, 0], t, [1, 1, 1, 0.2, 0, 0],
+        tolerance=0.1, events=[1.0],
+    )
+    assert (told.max_diff, told.max_diff_t) == (pytest.approx(0.2), 1.0)
+
+
+def test_a_unit_is_compared_until_it_trips() -> None:
+    """One engine holds the speed of a machine off the network and another lets it run up."""
+    t = [0.0, 0.5, 0.9, 1.1, 1.5, 2.0]
+    acting = [{"kind": "gen_trip", "target": "gen:8-1", "t": 1.0}]
+
+    def doc(after: list[float]) -> ComparisonInput:
+        both = [
+            Series(quantity="rotor_speed", of=key, unit="pu", t=t, y=[1.0, 1.0, 1.0, *after])
+            for key in ("gen:8-1", "gen:8-10")
+        ]
+        return ComparisonInput.from_document(ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name="andes", versions={"andes": "2.0.0"}),
+            study={"routine": "tds", "disturbances": acting},
+            status="completed",
+            series=both,
+            tables=ResultsTables(),
+        ))
+
+    result = compare_documents(doc([1.0, 1.0, 1.0]), doc([1.02, 1.1, 1.2]), tolerances={})
+    found = {row.key: row.max_diff for row in result.series}
+    assert found["gen:8-1"] == pytest.approx(0.0, abs=1e-12)
+    assert found["gen:8-10"] == pytest.approx(0.2)
+    assert result.tripped == {"gen:8-1": 1.0}
+
+
+def test_the_events_are_those_of_the_study() -> None:
+    fine, coarse = _fault(0.01, 1e-4), _fault(0.01, 0.01)
+
+    def document(engine: str, of: tuple[list[float], list[float]]) -> ResultsDocument:
+        acting = [
+            {"kind": "bus_fault", "bus": "bus:7", "t_on": 1.0, "t_clear": 1.5},
+            {"kind": "branch_trip", "target": "branch:5-7-1", "t": 1.5},
+        ]
+        return ResultsDocument(
+            tensa_results=1, engine=EngineBlock(name=engine, versions={}), status="completed", tables=ResultsTables(),
+            study={"routine": "tds", "disturbances": acting},
+            series=[Series(quantity="voltage", of="bus:7", unit="pu", t=of[0], y=of[1])],
+        )
+
+    result = compare_documents(
+        ComparisonInput.from_document(document("andes", fine)),
+        ComparisonInput.from_document(document("veragrid", coarse)), tolerances={},
+    )
+    assert result.events == [1.0, 1.5]
+    assert result.series[0].max_diff == 0.0
+    plain = ComparisonInput.from_document(document("andes", fine).model_copy(update={"study": None}))
+    assert compare_documents(plain, plain, tolerances={}).events == []
+
+
+def _run(engine: str, t_end: float, asked: float | None, value: float = 1.0) -> ComparisonInput:
+    times = [i / 10 for i in range(round(t_end * 10) + 1)]
+    return ComparisonInput.from_document(
+        ResultsDocument(
+            tensa_results=1,
+            engine=EngineBlock(name=engine),
+            study=None if asked is None else {"options": {"t_end": asked}},
+            status="completed",
+            series=[Series(quantity="voltage", of="bus:1", unit="pu", t=times, y=[value] * len(times))],
+        )
+    )
+
+
+def test_a_comparison_says_up_to_when_it_holds() -> None:
+    whole = compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 10.0, 10.0), tolerances={})
+    assert whole.covered is None
+    early = compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 3.2, 10.0), tolerances={}).covered
+    assert early is not None
+    assert (early.unit, early.until, early.asked) == ("s", 3.2, 10.0)
+    assert (early.reference_until, early.comparison_until) == (10.0, 3.2)
+    # Both ended early at one instant: they agree on all they have, which is not what was asked.
+    both = compare_documents(_run("andes", 3.0, 10.0), _run("veragrid", 3.0, 10.0), tolerances={}).covered
+    assert both is not None and (both.until, both.asked) == (3.0, 10.0)
+    # A document that does not say what was asked: the longer of the two tells.
+    unknown = compare_documents(_run("andes", 5.0, None), _run("veragrid", 3.0, None), tolerances={}).covered
+    assert unknown is not None and (unknown.until, unknown.asked) == (3.0, 5.0)
+    # The last sample of a run at another step is not an early end.
+    assert compare_documents(_run("andes", 10.0, 10.0), _run("veragrid", 9.9, 10.0), tolerances={}).covered is None

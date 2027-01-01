@@ -7,22 +7,29 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { ChangeCaseConfirmDialog } from './ChangeCaseConfirmDialog';
 import { DynamicContentBadge } from './DynamicContentBadge';
+import { DynamicFileSelect } from './DynamicFileSelect';
 import { AddElementButton } from '@/components/elements/AddElementButton';
 import { useCaseStore } from '@/store/case';
 import { useSessionStore } from '@/store/session';
 import { usePflowStore } from '@/store/pflow';
 import { useLayoutStore } from '@/store/layout';
 import { useExampleCasesStore } from '@/store/exampleCases';
-import { useDeleteSession } from '@/api/queries';
+import { useDeleteSession, useListWorkspaceFiles } from '@/api/queries';
 import { cn } from '@/lib/cn';
-import { useOpenCase } from '@/lib/openCase';
+import { pairedDynamics, useOpenCase } from '@/lib/openCase';
 import { baseName } from '@/lib/paths';
-import { requestResetRun } from '@/lib/resetRunRequest';
 import { useAddComponent } from '@/lib/useAddComponent';
 import type { CaseSelection } from '@/store/case';
 import type { TopologySummary } from '@/api/types';
+import { LazyMount } from '@/components/ui/Lazy';
+import { lazyNamed } from '@/lib/lazyNamed';
+
+const ChangeCaseConfirmDialog = lazyNamed(
+  () => import('@/components/case/ChangeCaseConfirmDialog'),
+  'ChangeCaseConfirmDialog',
+  'overlay',
+);
 
 /**
  * CaseNav. Left-rail container for case management. Two states:
@@ -31,10 +38,10 @@ import type { TopologySummary } from '@/api/types';
  *   `WorkspaceFilePicker`. The picker creates a session lazily and
  *   wires the case-load mutation.
  * - **Case loaded** (`case.selection !== null`): renders a summary card
- *   with the case name, how many buses it has, addfiles, topology state
- *   badge, a "Change case" button and an "Add element" button. Change case opens
- *   `ChangeCaseConfirmDialog` (R18: this is the appropriate use of a
- *   modal — destructive confirmation). Add element opens the Add element
+ *   with the case name, how many buses it has, its frequency and its base,
+ *   its dynamic data, a "Change case" button and an "Add element" button.
+ *   Change case opens `ChangeCaseConfirmDialog` (R18: this is the
+ *   appropriate use of a modal — destructive confirmation). Add element opens the Add element
  *   panel; while nothing can be added, it is greyed out and the card says
  *   why under it. After Save system as wrote a copy, the card says which
  *   file is still being edited and has a button that opens the copy; and
@@ -54,18 +61,6 @@ interface SummaryCardProps {
 }
 
 function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: SummaryCardProps) {
-  const stateLabel = topology?.state ?? 'pre-setup';
-  // Phase-1 polish: bump the non-committed badge contrast — the previous
-  // bg-muted / muted-foreground combo washed out against the rail. Use
-  // warning-toned tints for pre-setup so the state actually catches the
-  // eye, and keep the success tint for committed. The dot adds a
-  // pre-attentive cue so the badge reads as a status, not a tag.
-  const isCommitted = stateLabel === 'committed';
-  const stateBadgeClass = isCommitted
-    ? 'bg-success/15 text-foreground border-success/40'
-    : 'bg-warning/20 text-foreground border-warning/50';
-  const stateDotClass = isCommitted ? 'bg-success' : 'bg-warning';
-
   // Outline button reads as a real secondary action, not a footnote.
   const changeCaseButton = (
     <Button
@@ -81,14 +76,22 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
     </Button>
   );
 
-  // Why nothing can be added now (a run has locked the system, say), or null.
-  const { blockedReason: addBlockedReason, lockedByRun } = useAddComponent();
+  // Why nothing can be added now (a run is under way, say), or null.
+  const { blockedReason: addBlockedReason } = useAddComponent();
 
   const isBlank = selection.blank === true;
   const openName = isBlank || !selection.primaryPath ? null : baseName(selection.primaryPath);
+  // The frequency and the base its per-unit values are on, as far as the case says them.
+  const systemBase = [
+    topology?.freq_hz != null ? `${topology.freq_hz} Hz` : '',
+    topology?.base_mva != null ? `system base ${topology.base_mva} MVA` : '',
+  ]
+    .filter((part) => part !== '')
+    .join(', ');
   // The copy Save system as wrote, while this is still the case it was made of.
   const savedCopy = useCaseStore((s) => s.savedCopy);
   const { openCase, isPending: opening } = useOpenCase();
+  const filesQuery = useListWorkspaceFiles();
   // A case opened from a row far down the Project tab leaves this card, which
   // is the one place that names the loaded case, scrolled out of view.
   const header = useRef<HTMLDivElement>(null);
@@ -105,7 +108,7 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
           className="text-foreground truncate font-mono text-sm font-medium"
           data-testid="case-nav-loaded-name"
         >
-          {isBlank ? '— blank —' : (openName ?? '')}
+          {isBlank ? 'Blank system' : (openName ?? '')}
         </p>
         {/* How big it is, as the example cases say before it is opened: the buses are the
             count a first look at a case wants (the generators are counted twice once a case has
@@ -113,6 +116,11 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
         {topology !== null && !isBlank ? (
           <p className="text-muted-foreground text-xs" data-testid="case-nav-loaded-size">
             {topology.buses.length} {topology.buses.length === 1 ? 'bus' : 'buses'}
+          </p>
+        ) : null}
+        {systemBase !== '' ? (
+          <p className="text-muted-foreground text-xs" data-testid="case-nav-base">
+            {systemBase}
           </p>
         ) : null}
         {savedCopy !== null ? (
@@ -136,7 +144,15 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
               variant="outline"
               size="sm"
               disabled={opening}
-              onClick={() => openCase(savedCopy)}
+              onClick={() =>
+                openCase(
+                  savedCopy,
+                  pairedDynamics(
+                    savedCopy,
+                    (filesQuery.data?.files ?? []).map((f) => f.name),
+                  ),
+                )
+              }
               data-testid="case-nav-open-saved-copy"
               className="h-6 max-w-full px-2 text-[11px]"
             >
@@ -144,9 +160,9 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
             </Button>
           </div>
         ) : null}
-        {selection.addfiles.length > 0 ? (
+        {selection.addfiles.length > 1 ? (
           <div className="flex flex-col gap-0.5">
-            <p className="text-muted-foreground text-xs">Addfiles</p>
+            <p className="text-muted-foreground text-xs">Dynamic data</p>
             <ul className="text-foreground flex flex-col gap-0.5 font-mono text-xs">
               {selection.addfiles.map((p) => (
                 <li key={p} className="truncate">
@@ -155,21 +171,13 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
               ))}
             </ul>
           </div>
-        ) : null}
+        ) : (
+          <DynamicFileSelect selection={selection} disabled={pflowRunning} />
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-0.5',
-            'font-mono text-xs',
-            stateBadgeClass,
-          )}
-        >
-          <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', stateDotClass)} />
-          {stateLabel}
-        </span>
-        {/* R18: does the case carry dynamic-model data (TDS/EIG enabler)? */}
+      {/* R18: does the case carry dynamic-model data (TDS/EIG enabler)? */}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         <DynamicContentBadge />
       </div>
 
@@ -198,28 +206,13 @@ function SummaryCard({ selection, topology, pflowRunning, onChangeCase }: Summar
         <AddElementButton blockedReason={addBlockedReason} describedBy="add-element-blocked" />
       </div>
       {addBlockedReason !== null ? (
-        <div className="flex flex-col items-start gap-1.5">
-          <p
-            id="add-element-blocked"
-            data-testid="add-element-blocked"
-            className="text-muted-foreground text-[11px] leading-snug"
-          >
-            {addBlockedReason}
-          </p>
-          {/* The way out of a run's lock, where the lock is said. */}
-          {lockedByRun ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void requestResetRun()}
-              data-testid="case-nav-reset-run"
-              className="h-6 px-2 text-[11px]"
-            >
-              Reset run
-            </Button>
-          ) : null}
-        </div>
+        <p
+          id="add-element-blocked"
+          data-testid="add-element-blocked"
+          className="text-muted-foreground text-[11px] leading-snug"
+        >
+          {addBlockedReason}
+        </p>
       ) : null}
     </div>
   );
@@ -307,8 +300,8 @@ export function CaseNav({ className }: CaseNavProps) {
             <>
               <p>
                 No case loaded. Pick a file from <span className="font-medium">Saved cases</span>{' '}
-                below, drop a case file anywhere in this window, start a blank system with a
-                component from the{' '}
+                below, drop a case file anywhere in this window, start a system of your own with{' '}
+                <span className="font-medium">New system</span> or a component from the{' '}
                 <button
                   type="button"
                   onClick={() => showLeftSidebarTab('components')}
@@ -350,14 +343,16 @@ export function CaseNav({ className }: CaseNavProps) {
         />
       )}
 
-      <ChangeCaseConfirmDialog
-        open={confirmOpen}
-        onCancel={() => {
-          if (!isConfirming) setConfirmOpen(false);
-        }}
-        onConfirm={onConfirmChangeCase}
-        isConfirming={isConfirming}
-      />
+      <LazyMount when={confirmOpen} onLoadFailed={() => setConfirmOpen(false)}>
+        <ChangeCaseConfirmDialog
+          open={confirmOpen}
+          onCancel={() => {
+            if (!isConfirming) setConfirmOpen(false);
+          }}
+          onConfirm={onConfirmChangeCase}
+          isConfirming={isConfirming}
+        />
+      </LazyMount>
     </div>
   );
 }

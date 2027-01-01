@@ -12,22 +12,28 @@ case, is ``tests/integration/test_eig_sweep_api.py``.
 from __future__ import annotations
 
 import math
-import weakref
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from andes.core.param import ExtParam, NumParam
 
-from tensa.core.edit_log import EditOp
 from tensa.core.errors import (
     EigComputationError,
-    EigPrerequisiteError,
     ElementNotFoundError,
 )
-from tensa.core.pflow_options import PflowSettings
 from tensa.core.wrapper import Wrapper
 from tensa.core.wrapper.eig import _SWEEP_MAX_POINTS
+from tensa.engines.case_doc import validate_case_document
+from tensa.engines.language.held import HeldCase, open_case
+from tests._sienna import document_of
+
+
+class _Routine(SimpleNamespace):
+    """ANDES's eigenvalue routine as far as the sweep calls it."""
+
+    def calc_As(self, dense: bool = True) -> None:
+        """Not asked for: ``run`` answers what the test gives it."""
 
 
 class _Model:
@@ -63,7 +69,12 @@ class _Built:
     def __init__(self, log: list[_Built], *, mu: Any = None, converge: bool = True) -> None:
         self.GENROU = _Model([10.0, 12.0])
         self.models = {"GENROU": self.GENROU}
-        self.Bus = SimpleNamespace(config=SimpleNamespace(flat_start=0))
+        self.Bus = SimpleNamespace(
+            config=SimpleNamespace(flat_start=0), idx2uid=[0, 0, 1].__getitem__,
+            v0=SimpleNamespace(v=[1.0, 1.0]), a0=SimpleNamespace(v=[0.0, 0.0]),
+            v=SimpleNamespace(v=[1.0, 1.0]), u=SimpleNamespace(v=[1.0, 1.0]),
+        )
+        self.Fault = SimpleNamespace(rf=SimpleNamespace(v=[]), xf=SimpleNamespace(v=[]))
         self.PFlow = SimpleNamespace(
             config=SimpleNamespace(
                 tol=1e-6, max_iter=25, method="NR", n_factorize=4, linesearch=1
@@ -71,7 +82,7 @@ class _Built:
             converged=False,
             run=self._pflow,
         )
-        self.EIG = SimpleNamespace(run=self._eig, mu=None)
+        self.EIG = _Routine(run=self._eig, mu=None)
         self.mu = mu
         self.converge = converge
         self.m_at_setup: float | None = None
@@ -104,19 +115,37 @@ class _Built:
         return True
 
 
+def _case() -> HeldCase:
+    """Two buses with a machine on each, which go by ``1`` and ``2``."""
+    machines = [
+        {"key": f"gen:{bus}-1/machine", "kind": "GENROU", "params": {"M": m}}
+        for bus, m in ((1, 10.0), (2, 12.0))
+    ]
+    document = document_of("ref pv", [(1, 2)], [(1, {}), (2, {})], devices=machines)
+    handles = {f"gen:{bus}-1/machine": ("GENROU", str(bus)) for bus in (1, 2)}
+    return open_case(validate_case_document(document), handles)
+
+
+def _of_machines(held: HeldCase) -> list[float]:
+    return [float(device.params["M"]) for device in held.document.devices]
+
+
 def _sweeping(
     session: _Session, *, built: list[_Built] | None = None, **kwargs: Any
 ) -> tuple[Wrapper, list[_Built], list[Any]]:
     """A wrapper on ``session`` whose ``_build_system`` hands out ``_Built``
-    Systems, recording each and the edit log it was asked for."""
+    Systems, recording each and the case it was asked for."""
     wrapper = Wrapper(workspace=None, session_id="eig-sweep", owner_pid=0)
+    wrapper._base = wrapper._held = _case()  # noqa: SLF001
     wrapper._ss = session  # type: ignore[assignment]  # noqa: SLF001
     made: list[_Built] = [] if built is None else built
     asked: list[Any] = []
 
-    def build(ops: Any) -> _Built:
-        asked.append(list(ops))
-        return _Built(made, **kwargs)
+    def build(held: HeldCase) -> _Built:
+        asked.append(held)
+        system = _Built(made, **kwargs)
+        system.GENROU.M.v = _of_machines(held)
+        return system
 
     wrapper._build_system = build  # type: ignore[method-assign,assignment]  # noqa: SLF001
     return wrapper, made, asked
@@ -202,22 +231,6 @@ def test_integers_are_taken_as_numbers() -> None:
     assert [p.value for p in result.points] == [3.0, 4.0]
 
 
-# ---- the gate ----------------------------------------------------------------
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(("setup", "converged"), [(True, False), (False, False), (False, True)])
-def test_without_a_converged_power_flow_the_sweep_is_refused(
-    setup: bool, converged: bool
-) -> None:
-    session = _Session(setup=setup, converged=converged)
-    wrapper, made, _ = _sweeping(session)
-    with pytest.raises(EigPrerequisiteError, match="Run PFlow first"):
-        wrapper.run_eig_sweep("GENROU", "1", "M", [1.0, 2.0])
-    assert made == []
-    assert session.is_setup is setup  # the gate sets nothing up
-
-
 # ---- the points --------------------------------------------------------------
 
 
@@ -225,17 +238,19 @@ def test_without_a_converged_power_flow_the_sweep_is_refused(
 def test_each_value_is_written_before_setup_on_a_system_of_its_own() -> None:
     session = _Session()
     wrapper, made, asked = _sweeping(session)
-    edit = EditOp(model="GENROU", idx="1", params={"M": 11.0})
-    wrapper._edit_log = [edit]  # noqa: SLF001
+    wrapper.edit_element("GENROU", "1", {"M": 11.0})
+    wrapper._ss = session  # type: ignore[assignment]  # noqa: SLF001 - and its System made again
+    before = wrapper.held
 
     result = wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
 
-    # One System per value, each built from the session's edits.
+    # One System per value, each built of the case as it stands with that value in it.
     assert len(made) == 2
-    assert asked == [[edit], [edit]]
+    assert [_of_machines(held) for held in asked] == [[11.0, 4.0], [11.0, 6.0]]
+    assert wrapper.held is before
     # The value was in place at setup, on the device named and on no other.
     assert [b.m_at_setup for b in made] == [4.0, 6.0]
-    assert [b.GENROU.M.v[0] for b in made] == [10.0, 10.0]
+    assert [b.GENROU.M.v[0] for b in made] == [11.0, 11.0]
     # The eigenvalues are those of the System with that value.
     assert [p.value for p in result.points] == [4.0, 6.0]
     assert [p.eigenvalues[0].imag for p in result.points] == [4.0, 6.0]
@@ -270,11 +285,11 @@ def test_a_point_that_fails_names_its_value_and_leaves_the_session_as_it_was() -
     calls = {"n": 0}
     real_build = wrapper._build_system  # noqa: SLF001
 
-    def build(ops: Any) -> Any:
+    def build(held: Any) -> Any:
         calls["n"] += 1
         if calls["n"] == 2:
             raise RuntimeError("singular Jacobian at /home/someone/case.raw")
-        return real_build(ops)
+        return real_build(held)
 
     wrapper._build_system = build  # type: ignore[method-assign]  # noqa: SLF001
     with pytest.raises(EigComputationError) as caught:
@@ -301,8 +316,8 @@ def test_points_with_different_numbers_of_eigenvalues_are_refused() -> None:
 
     real_build = wrapper._build_system  # noqa: SLF001
 
-    def build(ops: Any) -> Any:
-        system = real_build(ops)
+    def build(held: Any) -> Any:
+        system = real_build(held)
         system.mu = next(sizes)
         return system
 
@@ -334,21 +349,20 @@ def test_a_zero_eigenvalue_is_exactly_zero_with_a_damping_ratio_of_one() -> None
 
 
 @pytest.mark.unit
-def test_each_point_is_solved_with_the_settings_of_the_sessions_last_power_flow() -> None:
+def test_each_point_is_solved_with_the_settings_the_request_gives() -> None:
     session = _Session()
     wrapper, made, _ = _sweeping(session)
-    settings = PflowSettings(
-        tolerance=1e-9,
-        max_iterations=40,
-        flat_start=True,
-        enforce_q_limits=False,
-        method="NR",
-        n_factorize=4,
-        linesearch=True,
-    )
-    wrapper._pflow_settings = (weakref.ref(session), settings)  # type: ignore[arg-type]  # noqa: SLF001
+    settings: dict[str, Any] = {
+        "tolerance": 1e-9,
+        "max_iterations": 40,
+        "flat_start": True,
+        "enforce_q_limits": False,
+        "method": "NR",
+        "n_factorize": 4,
+        "linesearch": True,
+    }
 
-    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
+    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0], pflow=settings)
 
     assert [b.pflow_with for b in made] == [(1e-9, 40, 1), (1e-9, 40, 1)]
     # Each System's own settings are put back after its run.
@@ -356,44 +370,22 @@ def test_each_point_is_solved_with_the_settings_of_the_sessions_last_power_flow(
 
 
 @pytest.mark.unit
-def test_each_point_is_solved_with_the_method_of_the_sessions_last_power_flow() -> None:
+def test_each_point_is_solved_with_the_method_the_request_gives() -> None:
     session = _Session()
     wrapper, made, _ = _sweeping(session)
-    settings = PflowSettings(
-        tolerance=1e-9,
-        max_iterations=40,
-        flat_start=True,
-        enforce_q_limits=False,
-        method="dishonest",
-        n_factorize=7,
-        linesearch=False,
-    )
-    wrapper._pflow_settings = (weakref.ref(session), settings)  # type: ignore[arg-type]  # noqa: SLF001
+    settings: dict[str, Any] = {
+        "tolerance": 1e-9,
+        "max_iterations": 40,
+        "flat_start": True,
+        "enforce_q_limits": False,
+        "method": "dishonest",
+        "n_factorize": 7,
+        "linesearch": False,
+    }
 
-    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0])
+    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0, 6.0], pflow=settings)
 
     assert [b.solver_with for b in made] == [("dishonest", 7, 0), ("dishonest", 7, 0)]
     # Each System's own solver settings are put back after its run.
     config = made[0].PFlow.config
     assert (config.method, config.n_factorize, config.linesearch) == ("NR", 4, 1)
-
-
-@pytest.mark.unit
-def test_settings_of_a_power_flow_on_another_system_are_not_used() -> None:
-    session = _Session()
-    other = _Session()
-    wrapper, made, _ = _sweeping(session)
-    settings = PflowSettings(
-        tolerance=1e-9,
-        max_iterations=40,
-        flat_start=True,
-        enforce_q_limits=False,
-        method="NR",
-        n_factorize=4,
-        linesearch=True,
-    )
-    wrapper._pflow_settings = (weakref.ref(other), settings)  # type: ignore[arg-type]  # noqa: SLF001
-
-    wrapper.run_eig_sweep("GENROU", "2", "M", [4.0])
-
-    assert made[0].pflow_with == (1e-6, 25, 0)

@@ -1,62 +1,59 @@
-"""The seam the ``ext.sienna`` block crosses: route, runtime and schema.
+"""What the seam makes of a request on its way to the engine that runs it.
 
-No Julia. The batch route refuses ``ext_sienna`` for an ANDES session with a
-422 that names the field before anything reaches a worker, and the Sienna
-runtime's streaming arm refuses it with the named error. The schema half of
-the seam (the request model takes the block and forbids a bogus one) is held
-by ``test_engines_sienna_ext.py`` beside the other ext tests.
+One body serves every engine: a field an engine has nothing for is refused by name before the
+engine starts, and a method two engines call otherwise has the name of the one that runs. The
+schema half of ``ext_sienna`` is held by ``test_engines_sienna_ext.py``.
 """
 
 from __future__ import annotations
 
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from typing import Any
 
-import tensa.api.routes.tds as tds_module
-from tensa.api.routes.tds import router as tds_router
-from tensa.core.errors import AndesAppError
+import pytest
+
+from tensa.core.errors import AndesAppError, PflowRequestError, TdsRequestError
+from tensa.engines.arguments import arguments_for
 from tensa.engines.sienna.runtime import _handle_run_tds
 
+pytestmark = pytest.mark.unit
 
-class _Session:
-    def __init__(self, engine: str) -> None:
-        self.engine = engine
-
-
-class _Manager:
-    """The one lookup the route makes on the session manager before it invokes."""
-
-    def __init__(self, engine: str) -> None:
-        self._sessions = {"abc": _Session(engine)}
+_EXT = {"dynamic_branches": [{"target": "branch:7-8-1"}], "inverters": []}
 
 
-def test_route_refuses_ext_sienna_for_an_andes_session(
-    monkeypatch: pytest.MonkeyPatch,
+def test_newton_has_the_name_of_the_engine_that_runs() -> None:
+    for asked in ("NR", "newton", "ac"):
+        for engine, name in {
+            "andes": "NR", "sienna": "newton", "pandapower": "newton", "veragrid": "newton",
+        }.items():  # fmt: skip
+            assert arguments_for(engine, "run_pflow", {"method": asked})["method"] == name
+    # Another name is the engine's to take or to refuse.
+    assert arguments_for("andes", "run_pflow", {"method": "NK"}) == {"method": "NK"}
+
+
+@pytest.mark.parametrize(
+    ("engine", "op", "args", "named"),
+    [
+        ("pandapower", "run_pflow", {"flat_start": True}, "pandapower does not take flat_start"),
+        ("veragrid", "run_pflow", {"n_factorize": 4}, "VeraGrid does not take n_factorize"),
+        ("andes", "run_tds", {"tf": 1.0, "ext_sienna": _EXT}, "ANDES does not take it"),
+        ("veragrid", "run_tds", {"tf": 1.0, "ext_sienna": _EXT}, "does not take ext_sienna"),
+        ("veragrid", "run_tds", {"tf": 1.0, "dae_vars": ["v Bus 1"]}, "does not take dae_vars"),
+        ("veragrid", "run_tds", {"tf": 1.0, "integrator": "bdf"}, "does not take integrator"),
+    ],
+)
+def test_what_an_engine_would_pass_over_is_refused(
+    engine: str, op: str, args: dict[str, Any], named: str
 ) -> None:
-    # The route's own check, before any worker call: a 422 naming the field.
-    # ``_manager`` asserts isinstance SessionManager, so the stub is handed
-    # in through the helper itself.
-    monkeypatch.setattr(
-        tds_module, "_manager", lambda request: _Manager("andes")
-    )
-    app = FastAPI()
-    app.include_router(tds_router, prefix="/api")
-    client = TestClient(app, raise_server_exceptions=False)
-    response = client.post(
-        "/api/sessions/abc/tds",
-        json={
-            "tf": 1.0,
-            "ext_sienna": {
-                "dynamic_branches": [{"target": "branch:7-8-1"}],
-                "inverters": [],
-            },
-        },
-    )
-    assert response.status_code == 422
-    assert response.json()["detail"] == (
-        "ext_sienna is a Sienna option; an ANDES session does not take it"
-    )
+    with pytest.raises((PflowRequestError, TdsRequestError), match=named):
+        arguments_for(engine, op, args)
+
+
+def test_a_run_of_veragrid_has_its_words() -> None:
+    assert arguments_for("veragrid", "run_tds", {"tf": 2.0, "h": 0.01, "integrator": "trapezoidal"}) == {
+        "t_end": 2.0, "step": 0.01, "load_model": None,
+    }  # fmt: skip
+    args = {"tf": 2.0, "ext_sienna": _EXT}
+    assert arguments_for("sienna", "run_tds", args) == args
 
 
 def test_streamed_run_refuses_ext_sienna() -> None:
