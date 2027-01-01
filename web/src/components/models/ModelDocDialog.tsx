@@ -78,8 +78,8 @@ export function ModelDocDialog() {
   );
 }
 
-/** The sentence for a session whose engine has no model documentation. */
-const OTHER_ENGINE = 'Only ANDES documents its models, and this session runs another engine.';
+/** The sentence for a server on which ANDES cannot answer. */
+const OTHER_ENGINE = 'The documentation of a model comes from ANDES, which cannot answer here.';
 
 /** A 409 that is not the session being busy: the engine documents no models. */
 function isOtherEngine(error: Error | null): boolean {

@@ -776,7 +776,7 @@ async def _run_engines(
     "/sessions/{session_id}/analyses",
     openapi_extra={"x-tensa-gui-location": "run-controls"},
     operation_id="runAnalyses",
-    summary="Run one analysis on several side-session engines and compare their answers.",
+    summary="Run one analysis on several engines and compare their answers.",
     response_model=AnalysisRunResponse,
     responses={
         404: {"model": ProblemDetails, "description": "Session not found or already closed."},

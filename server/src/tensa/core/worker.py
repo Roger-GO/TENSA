@@ -504,7 +504,7 @@ def _install_strict_fs_audit_hook(
     Python's default, which prints warnings, so the debug lines are for a developer who
     configures one.
 
-    ``engine`` names the engine the session runs. A Sienna worker's Julia
+    ``engine`` names the engine of this worker. A Sienna worker's Julia
     opens ``lock.pid`` and ``pyjuliapkg/meta.json`` in the Sienna project
     folder when it starts, which is outside the workspace and routine for
     that engine, so the project folder is a routine tree then and only then.
@@ -2433,7 +2433,7 @@ def worker_main(
     owner marker so a later server can tell the dir was abandoned (see
     ``core/session_dirs.py``).
 
-    ``engine`` names the engine the session runs (``tensa.engines``); the worker
+    ``engine`` names the engine of this worker (``tensa.engines``); it
     loads its runtime and warms up only it. The default is ``andes``, and an ANDES
     worker behaves exactly as before.
 

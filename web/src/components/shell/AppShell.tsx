@@ -19,6 +19,7 @@ import { useHotkeys } from '@/lib/useHotkeys';
 import { GlobalShortcuts } from '@/lib/useGlobalShortcuts';
 import { useResultsArrival } from '@/lib/useResultsArrival';
 import { useTheme } from '@/lib/useTheme';
+import { SHORTCUTS } from '@/lib/shortcuts';
 
 // The palette (with ``cmdk``) and the cheatsheet are fetched the first time
 // they open, not with the shell.
@@ -202,15 +203,17 @@ export function AppShell({
   );
 
   // ? opens the keyboard cheatsheet (Unit 10). Inherits the project
-  // default `enableOnFormTags: false`.
+  // default `enableOnFormTags: false`. It is a character and not a place on the keyboard, so the
+  // binding goes by what the key gives (`useKey`), with Shift held for it or not, as the layout
+  // has it.
   const toggleCheatsheet = useShortcutCheatsheetStore((s) => s.toggleCheatsheet);
   useHotkeys(
-    '?',
+    `${SHORTCUTS.cheatsheet}, shift+${SHORTCUTS.cheatsheet}`,
     (event) => {
       event.preventDefault();
       toggleCheatsheet();
     },
-    undefined,
+    { useKey: true },
     [toggleCheatsheet],
   );
 

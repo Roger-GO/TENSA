@@ -60,6 +60,19 @@ afterEach(() => {
 });
 
 describe('AppShell — structural contract', () => {
+  it.each([
+    ['with Shift held for it', true],
+    ['on a layout that gives it alone', false],
+  ])('opens the list of shortcuts on ?, %s', (_, shiftKey) => {
+    useShortcutCheatsheetStore.setState({ open: false });
+    render(<AppShell />);
+    fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey });
+    expect(useShortcutCheatsheetStore.getState().open).toBe(true);
+    useShortcutCheatsheetStore.setState({ open: false });
+    fireEvent.keyDown(document.body, { key: '/', code: 'Slash' });
+    expect(useShortcutCheatsheetStore.getState().open).toBe(false);
+  });
+
   it('mounts the top bar landmark with the expected testid', () => {
     render(<AppShell />);
     const banner = screen.getByRole('banner', { name: /top bar/i });

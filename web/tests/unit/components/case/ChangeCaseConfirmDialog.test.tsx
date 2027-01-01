@@ -15,9 +15,7 @@ describe('<ChangeCaseConfirmDialog />', () => {
     render(<ChangeCaseConfirmDialog open={true} onCancel={() => {}} onConfirm={() => {}} />);
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent(/Change case\?/i);
-    expect(dialog).toHaveTextContent(
-      /Discard current session\? Loaded case \+ PF results will be cleared\./i,
-    );
+    expect(dialog).toHaveTextContent(/The open case and its results are closed/);
     expect(screen.getByRole('button', { name: /^Cancel$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Discard & change case/i })).toBeInTheDocument();
   });
@@ -26,9 +24,11 @@ describe('<ChangeCaseConfirmDialog />', () => {
     render(<ChangeCaseConfirmDialog open={true} onCancel={() => {}} onConfirm={() => {}} />);
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent(
-      'So will the runs in History and the power flows kept for comparison, which a reload of the page would have kept.',
+      'and with them the runs in History and the power flows kept for comparison.',
     );
-    expect(dialog).toHaveTextContent('To keep them, open the other case from Saved cases instead.');
+    expect(dialog).toHaveTextContent(
+      'To keep those, open the other case from Saved cases instead.',
+    );
   });
 
   it('does not render when closed', () => {

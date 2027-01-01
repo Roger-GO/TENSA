@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -65,6 +65,91 @@ describe('Dialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('gives the focus back to the control that was in use when a command opened it', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Save</button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Name</DialogTitle>
+              <input autoFocus aria-label="Name" />
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus());
+  });
+
+  it('gives the focus back to the button of the menu an item of which opened it', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const [menu, setMenu] = useState(true);
+      return (
+        <>
+          <button id="file">File</button>
+          {menu ? (
+            <div role="menu" aria-labelledby="file">
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setOpen(true);
+                  setMenu(false);
+                }}
+              >
+                Save
+              </button>
+            </div>
+          ) : null}
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Name</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save' }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'File' })).toHaveFocus());
+  });
+
+  it('leaves the focus where what the dialog did has put it', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Save</button>
+          <input aria-label="Next" />
+          <Dialog
+            open={open}
+            onOpenChange={(next) => {
+              setOpen(next);
+              if (!next) setTimeout(() => screen.getByRole('textbox', { name: 'Next' }).focus());
+            }}
+          >
+            <DialogContent>
+              <DialogTitle>Name</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Next' })).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByRole('textbox', { name: 'Next' })).toHaveFocus();
   });
 
   it('integration: tooltip inside dialog renders above the dialog', async () => {

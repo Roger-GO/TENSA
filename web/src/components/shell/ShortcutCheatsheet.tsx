@@ -23,6 +23,7 @@
 import { useCallback } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
+import { DialogSurface } from '@/components/ui/dialog';
 import { cn } from '@/lib/cn';
 import {
   COMMAND_GROUP_ORDER,
@@ -197,7 +198,7 @@ export function ShortcutCheatsheet() {
             'data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0',
           )}
         />
-        <DialogPrimitive.Content
+        <DialogSurface
           data-testid="shortcut-cheatsheet"
           aria-label="Keyboard shortcuts"
           className={cn(
@@ -302,7 +303,7 @@ export function ShortcutCheatsheet() {
               </p>
             </section>
           </div>
-        </DialogPrimitive.Content>
+        </DialogSurface>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );

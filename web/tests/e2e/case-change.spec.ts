@@ -1,113 +1,64 @@
 /**
- * v0.2 polish Unit 1 — case-change e2e.
- *
- * Encodes the Phase 1 smoke Issue 2 reproducer:
- *
- *   load IEEE 14 → click Change case → confirm → pick kundur → click
- *   Load → assert substrate's topology now reflects kundur (different bus
- *   count from IEEE 14).
- *
- * The bug it guards against: pre-fix, the picker held its own
- * ``useCreateSession`` instance (separate from the one ``CaseNav`` fired
- * after DELETE). Both would race ``POST /sessions`` after the
- * change-case DELETE; the substrate would mint two sessions; only one
- * ``setSessionId`` won. The picker frequently rendered against the
- * loser, so the next ``POST /case`` 404'd silently. The fix
- * consolidates session creation to a single App-level driver.
- *
- * Like the other e2e specs, this runs against a real substrate. A fresh
- * workspace is seeded with ``ieee14_full.xlsx`` and ``kundur_full.xlsx``.
- *
- * Skipped with ``test.fixme`` until it is ported. It was written against the
- * first UI (an auth-token modal and a file-picker form). The UI has no
- * authentication now and loads cases from the "Saved cases" list, so the
- * selectors below no longer match. ``load-pf-flow.spec.ts`` shows the current
- * way to open a case, and ``playwright.config.ts`` how to start the substrate.
+ * Going from one case to another: the server holds the new one afterwards, and
+ * nothing of the old one stays on the page. It runs against a real server whose
+ * workspace has the example cases.
  */
 import { test, expect } from './fixtures';
+import type { Page } from './fixtures';
+import { openCase } from './sldDrawing';
 
-test.fixme('change-case: load IEEE 14 → change to kundur → substrate sees kundur', async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('tensa:first-run-coach-v1', 'dismissed');
+  });
   await page.goto('/');
-
-  // ---- Step 1: load IEEE 14 ---------------------------------------------
-  await page.getByRole('option', { name: 'ieee14.raw' }).click();
-  await page.getByRole('button', { name: /^Load$/ }).click();
-
-  // The summary card replaces the picker once the load succeeds. Bus 1
-  // appears on the SLD canvas.
-  await expect(page.getByText(/Loaded case/i)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('ieee14.raw')).toBeVisible();
-  await expect(page.getByTestId('bus-node-1')).toBeVisible({ timeout: 30_000 });
-
-  // Snapshot the bus count from IEEE 14 (14 buses) so we can assert the
-  // change is observable post-swap.
-  const ieee14Buses = await page.getByTestId(/^bus-node-/).count();
-  expect(ieee14Buses).toBe(14);
-
-  // ---- Step 2: change case → confirm → pick kundur ----------------------
-  await page.getByRole('button', { name: /Change case/i }).click();
-  // The destructive confirmation modal appears.
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('button', { name: /Discard & change case/i }).click();
-
-  // The picker reappears once the slice clears. The Load button starts in
-  // its "Connecting…" state while the App-level driver mints the new
-  // session, then transitions back to "Load" once the new session id
-  // lands. Wait for the button to settle on the "Load" label rather than
-  // racing the picker render.
-  await expect(page.getByRole('button', { name: /^Load$/ })).toBeVisible({ timeout: 10_000 });
-
-  await page.getByRole('option', { name: 'kundur.xlsx' }).click();
-  await page.getByRole('button', { name: /^Load$/ }).click();
-
-  // ---- Step 3: assert substrate now sees kundur (10 buses, not 14) -----
-  await expect(page.getByText('kundur.xlsx')).toBeVisible({ timeout: 30_000 });
-  // kundur's NETSS textbook case has 10 buses; IEEE 14 has 14. Asserting
-  // the canonical bus-1 plus a different total proves the substrate
-  // really did swap (a stale topology would still report 14).
-  await expect(page.getByTestId('bus-node-1')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(/^bus-node-/)).toHaveCount(10);
 });
 
-test.fixme('change-case: re-picking the same file is a no-op (no spurious POST)', async ({
+/** The buses the diagram shows. */
+const buses = (page: Page) => page.getByTestId(/^bus-node-\d+$/);
+
+test('a case is changed for another with Change case, and the page and the server hold the new one', async ({
   page,
 }) => {
-  await page.goto('/');
+  await openCase(page, 'ieee14_full.xlsx');
+  await expect(buses(page)).toHaveCount(14, { timeout: 30_000 });
 
-  // Load IEEE 14 once.
-  await page.getByRole('option', { name: 'ieee14.raw' }).click();
-  await page.getByRole('button', { name: /^Load$/ }).click();
-  await expect(page.getByText(/Loaded case/i)).toBeVisible({ timeout: 30_000 });
+  // Change case says what is lost, and a way back leaves the case as it is.
+  await page.getByRole('button', { name: 'Change case' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Change case?');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(buses(page)).toHaveCount(14);
 
-  // Capture the network activity for ``POST /case``. The change-case
-  // confirm button appears on the summary card; clicking it reopens the
-  // picker. Re-picking ieee14.raw and clicking Load should NOT fire the
-  // mutation (the same-file no-op guard short-circuits).
-  await page.getByRole('button', { name: /Change case/i }).click();
-  await page.getByRole('button', { name: /Discard & change case/i }).click();
-  await expect(page.getByRole('button', { name: /^Load$/ })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Change case' }).click();
+  await page.getByRole('button', { name: 'Discard & change case' }).click();
+  await expect(buses(page)).toHaveCount(0);
 
-  // Pick the same file as before.
-  await page.getByRole('option', { name: 'ieee14.raw' }).click();
-
-  // Wait for the case slice to be empty (the post-DELETE state) so the
-  // no-op guard's ``currentSelection !== null`` check is moot. Actually
-  // — after DELETE+clearCase, ``currentSelection`` IS null, so the guard
-  // does NOT short-circuit. This second test is therefore a "happy
-  // path" reload, not a no-op. Keeping the test scaffold here so a
-  // future iteration that adds an inline same-file picker (where the
-  // user clicks Change case + immediately re-picks the same file
-  // without traversing the empty state) can extend the assertions
-  // accordingly.
-  const responsePromise = page.waitForResponse(
-    (resp) => resp.url().includes('/case') && resp.request().method() === 'POST',
-    { timeout: 5_000 },
+  const loaded = page.waitForResponse(
+    (response) => new URL(response.url()).pathname.endsWith('/case') && response.ok(),
   );
-  await page.getByRole('button', { name: /^Load$/ }).click();
-  // The mutation DOES fire here (because the slice was cleared by the
-  // change-case confirm); we just verify it succeeds end-to-end.
-  const resp = await responsePromise;
-  expect(resp.ok()).toBe(true);
+  await openCase(page, 'kundur_full.xlsx');
+  const held = await page.request.get((await loaded).url().replace(/\/case$/, '/topology'));
+  expect(((await held.json()) as { buses: unknown[] }).buses).toHaveLength(10);
+  await expect(buses(page)).toHaveCount(10, { timeout: 30_000 });
+  await expect(page.getByTestId('case-nav-loaded-name')).toHaveText('kundur_full.xlsx');
+});
+
+test('the case that is open is not opened again by a click on its own row', async ({ page }) => {
+  await openCase(page, 'ieee14_full.xlsx');
+  await expect(buses(page)).toHaveCount(14, { timeout: 30_000 });
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/case')) {
+      asked.push(request.url());
+    }
+  });
+  await page.getByTestId('saved-cases-row-ieee14_full.xlsx').click();
+  // The page has answered the click by the time another control has answered one.
+  await page.getByTestId('topbar-menu-workspace-trigger').click();
+  await expect(page.getByTestId('topbar-menu-workspace-save-system')).toBeVisible();
+  expect(asked).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(buses(page)).toHaveCount(14);
 });

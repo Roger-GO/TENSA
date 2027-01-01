@@ -227,7 +227,7 @@ describe('<CaseNav />', () => {
     await userEvent.click(screen.getByRole('button', { name: /change case/i }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent(/Discard current session\?/i);
+    expect(dialog).toHaveTextContent(/The open case and its results are closed/);
 
     await userEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
 

@@ -51,9 +51,8 @@ export function ChangeCaseConfirmDialog({
       <DialogContent>
         <DialogTitle>Change case?</DialogTitle>
         <DialogDescription className="mt-2">
-          Discard current session? Loaded case + PF results will be cleared. So will the runs in
-          History and the power flows kept for comparison, which a reload of the page would have
-          kept. To keep them, open the other case from Saved cases instead.
+          The open case and its results are closed, and with them the runs in History and the power
+          flows kept for comparison. To keep those, open the other case from Saved cases instead.
         </DialogDescription>
 
         <DialogFooter>

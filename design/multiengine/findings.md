@@ -148,6 +148,8 @@ Size: S is a day or less, M a few days, L a week or more.
 | E140 | Two engines can give short-circuit currents 20 % apart, since one follows IEC 60909 and one puts the fault on the power flow. The page says it in the notes under the table. | Short circuit, protection | Said in one line above the comparison. Still to do: offer the same method in both where an engine has it. |
 | E141 | A required choice that has one sensible answer is left empty: the faulted bus of a protection run, the buses to keep, the first element out. | Protection, equivalent, cascade | Done for the choices of an analysis: the element selected on the diagram is offered. |
 | E142 | A limit that is lower than what the power flow needs gave different answers in different engines and no word of why. | Time domain, eigenvalues | Done: the answer names the model, its start and its limit, and what the engine did. Next: show it on the value in the Properties panel, with a button that puts the limit where the model starts. | M |
+| E143 | The key ? did nothing, although the Help menu names it, and a closed dialog left the keyboard at the top of the page. | Keyboard | Done: both, and every key the page names was pressed in a browser. | S |
+| E144 | The theme key goes from the system's theme to light first, which looks like nothing where the system is light. | Theme | Go to the theme that looks different first. | S |
 
 ## Faster
 

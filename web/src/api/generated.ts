@@ -842,7 +842,7 @@ export interface paths {
         get: operations["listAnalyses"];
         put?: never;
         /**
-         * Run one analysis on several side-session engines and compare their answers.
+         * Run one analysis on several engines and compare their answers.
          * @description Read the open case once, then run every engine on it at once.
          */
         post: operations["runAnalyses"];

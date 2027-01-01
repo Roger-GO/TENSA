@@ -247,7 +247,7 @@ describe('<ModelDocDialog /> browse mode', () => {
     openDialog(null);
     render(<ModelDocDialog />);
     expect(screen.getByTestId('model-doc-list-error')).toHaveTextContent(
-      'Only ANDES documents its models, and this session runs another engine.',
+      'The documentation of a model comes from ANDES, which cannot answer here.',
     );
   });
 });
@@ -301,7 +301,7 @@ describe('<ModelDocDialog /> direct mode', () => {
     openDialog('GENROU');
     render(<ModelDocDialog />);
     expect(screen.getByTestId('model-doc-other-engine')).toHaveTextContent(
-      'Only ANDES documents its models, and this session runs another engine.',
+      'The documentation of a model comes from ANDES, which cannot answer here.',
     );
     expect(screen.queryByTestId('model-doc-error')).toBeNull();
   });

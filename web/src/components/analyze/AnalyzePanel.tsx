@@ -253,7 +253,7 @@ function AnalyzePflowSubMode() {
           <div>mismatch: {lastRun.mismatch.toExponential(3)}</div>
         </div>
       ) : (
-        <p className="italic">No PF result yet on this session.</p>
+        <p className="italic">No power flow has been run yet.</p>
       )}
     </div>
   );
