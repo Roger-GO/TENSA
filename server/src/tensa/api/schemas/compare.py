@@ -286,55 +286,85 @@ class PflowComparisonOut(BaseModel):
 class ObjectiveDifferenceOut(BaseModel):
     """The OPF objective compared with a relative tolerance."""
 
-    reference: float
-    value: float
-    diff: float
-    relative_diff: float | None
-    within_tolerance: bool
-    tolerance: float
+    reference: float = Field(..., description="The objective of the reference, in $/h.")
+    value: float = Field(..., description="The objective of the comparison, in $/h.")
+    diff: float = Field(..., description="Comparison minus reference, in $/h.")
+    relative_diff: float | None = Field(
+        ...,
+        description="The difference as a fraction of the reference; null where the reference is zero.",
+    )
+    within_tolerance: bool = Field(
+        ..., description="Whether the relative difference is within the tolerance."
+    )
+    tolerance: float = Field(..., description="The relative tolerance the difference is held to.")
 
 
 class OpfComparisonOut(BaseModel):
     """The optimal power flow comparison."""
 
-    rows: list[TableRowDifferenceOut]
-    unmatched: UnmatchedKeysOut
-    not_comparable: list[NotComparableOut] = Field(default_factory=list)
-    objective: ObjectiveDifferenceOut | None = None
-    notes: list[str] = Field(default_factory=list)
+    rows: list[TableRowDifferenceOut] = Field(..., description="One row per compared value.")
+    unmatched: UnmatchedKeysOut = Field(..., description="Keys present on one side only.")
+    not_comparable: list[NotComparableOut] = Field(
+        default_factory=list, description="Values that only one of the two results has."
+    )
+    objective: ObjectiveDifferenceOut | None = Field(
+        default=None,
+        description="The cost of each side and their difference; null where one has none.",
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What a reader should know before reading the differences.",
+    )
 
 
 class ShortCircuitComparisonOut(BaseModel):
     """The short-circuit comparison."""
 
-    rows: list[TableRowDifferenceOut]
-    unmatched: UnmatchedKeysOut
-    notes: list[str] = Field(default_factory=list)
+    rows: list[TableRowDifferenceOut] = Field(..., description="One row per compared value.")
+    unmatched: UnmatchedKeysOut = Field(..., description="Keys present on one side only.")
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What a reader should know before reading the differences.",
+    )
 
 
 class MatrixEntryDifferenceOut(BaseModel):
     """One matrix entry difference."""
 
-    row_key: str
-    col_key: str
-    part: str
-    reference: float
-    value: float
-    diff: float
-    within_tolerance: bool
-    tolerance: float
+    row_key: str = Field(..., description="Key of the row.")
+    col_key: str = Field(..., description="Key of the column.")
+    part: str = Field(
+        ...,
+        description="Which part of the entry it is: the value of a real matrix, or the real or the imaginary part.",
+    )
+    reference: float = Field(..., description="The entry of the reference.")
+    value: float = Field(..., description="The entry of the comparison.")
+    diff: float = Field(..., description="Comparison minus reference.")
+    within_tolerance: bool = Field(
+        ..., description="Whether the difference is within the tolerance."
+    )
+    tolerance: float = Field(..., description="The tolerance the difference is held to.")
 
 
 class MatrixComparisonOut(BaseModel):
     """The bounded matrix comparison."""
 
-    kind: str
-    differences: list[MatrixEntryDifferenceOut]
-    outside_tolerance: int
-    compared_entries: int
-    unmatched_rows: UnmatchedKeysOut
-    unmatched_cols: UnmatchedKeysOut
-    notes: list[str] = Field(default_factory=list)
+    kind: str = Field(..., description="The matrix that was compared.")
+    differences: list[MatrixEntryDifferenceOut] = Field(
+        ..., description="The entries that differ most, up to a limit; the largest first, in each part."
+    )
+    outside_tolerance: int = Field(
+        ..., description="How many entries are outside the tolerance, those not listed included."
+    )
+    compared_entries: int = Field(..., description="How many entries were compared.")
+    unmatched_rows: UnmatchedKeysOut = Field(..., description="Row keys present on one side only.")
+    unmatched_cols: UnmatchedKeysOut = Field(
+        ..., description="Column keys present on one side only."
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What a reader should know before reading the differences.",
+    )
 
 
 class CoveredOut(BaseModel):

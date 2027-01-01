@@ -25,9 +25,13 @@ curl_t() {
     "$@"
 }
 
+# The first name of Python that starts: on Windows ``python3`` can be a shortcut to a shop.
+PY=python3
+python3 -c "" >/dev/null 2>&1 || PY=python
+
 # Tiny JSON helpers via inline python — avoids requiring jq.
 jget() {
-  python3 -c "import sys,json; v=json.load(sys.stdin)$1; print(v)"
+  "$PY" -c "import sys,json; v=json.load(sys.stdin)$1; print(v)" | tr -d '\r'
 }
 
 http_status() {

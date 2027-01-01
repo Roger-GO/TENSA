@@ -349,9 +349,11 @@ class OpfTable(BaseModel):
     status: str = Field(..., description="The solver's termination status.")
     objective_usd_h: float | None = Field(default=None, description="Objective, in $/h.")
     network_model: str = Field(..., description="The network model that was solved, dc or ac.")
-    generators: list[OpfGeneratorRow] = Field(default_factory=list)
-    buses: list[OpfBusRow] = Field(default_factory=list)
-    branches: list[OpfBranchRow] = Field(default_factory=list)
+    generators: list[OpfGeneratorRow] = Field(
+        default_factory=list, description="One row per generator."
+    )
+    buses: list[OpfBusRow] = Field(default_factory=list, description="One row per bus.")
+    branches: list[OpfBranchRow] = Field(default_factory=list, description="One row per branch.")
 
 
 class ShortCircuitBusRow(BaseModel):
@@ -376,7 +378,9 @@ class ShortCircuitTable(BaseModel):
     fault_type: str = Field(..., description="The fault type; three_phase for these analyses.")
     method: str = Field(..., description="The calculation method the engine used.")
     prefault: str = Field(..., description="The prefault voltage assumption.")
-    buses: list[ShortCircuitBusRow] = Field(default_factory=list)
+    buses: list[ShortCircuitBusRow] = Field(
+        default_factory=list, description="One row per bus that was faulted."
+    )
 
 
 class MatrixTable(BaseModel):

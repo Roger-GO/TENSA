@@ -7263,17 +7263,34 @@ export interface components {
          * @description The bounded matrix comparison.
          */
         MatrixComparisonOut: {
-            /** Kind */
+            /**
+             * Kind
+             * @description The matrix that was compared.
+             */
             kind: string;
-            /** Differences */
+            /**
+             * Differences
+             * @description The entries that differ most, up to a limit; the largest first, in each part.
+             */
             differences: components["schemas"]["MatrixEntryDifferenceOut"][];
-            /** Outside Tolerance */
+            /**
+             * Outside Tolerance
+             * @description How many entries are outside the tolerance, those not listed included.
+             */
             outside_tolerance: number;
-            /** Compared Entries */
+            /**
+             * Compared Entries
+             * @description How many entries were compared.
+             */
             compared_entries: number;
+            /** @description Row keys present on one side only. */
             unmatched_rows: components["schemas"]["UnmatchedKeysOut"];
+            /** @description Column keys present on one side only. */
             unmatched_cols: components["schemas"]["UnmatchedKeysOut"];
-            /** Notes */
+            /**
+             * Notes
+             * @description What a reader should know before reading the differences.
+             */
             notes?: string[];
         };
         /**
@@ -7281,21 +7298,45 @@ export interface components {
          * @description One matrix entry difference.
          */
         MatrixEntryDifferenceOut: {
-            /** Row Key */
+            /**
+             * Row Key
+             * @description Key of the row.
+             */
             row_key: string;
-            /** Col Key */
+            /**
+             * Col Key
+             * @description Key of the column.
+             */
             col_key: string;
-            /** Part */
+            /**
+             * Part
+             * @description Which part of the entry it is: the value of a real matrix, or the real or the imaginary part.
+             */
             part: string;
-            /** Reference */
+            /**
+             * Reference
+             * @description The entry of the reference.
+             */
             reference: number;
-            /** Value */
+            /**
+             * Value
+             * @description The entry of the comparison.
+             */
             value: number;
-            /** Diff */
+            /**
+             * Diff
+             * @description Comparison minus reference.
+             */
             diff: number;
-            /** Within Tolerance */
+            /**
+             * Within Tolerance
+             * @description Whether the difference is within the tolerance.
+             */
             within_tolerance: boolean;
-            /** Tolerance */
+            /**
+             * Tolerance
+             * @description The tolerance the difference is held to.
+             */
             tolerance: number;
         };
         /**
@@ -7553,17 +7594,35 @@ export interface components {
          * @description The OPF objective compared with a relative tolerance.
          */
         ObjectiveDifferenceOut: {
-            /** Reference */
+            /**
+             * Reference
+             * @description The objective of the reference, in $/h.
+             */
             reference: number;
-            /** Value */
+            /**
+             * Value
+             * @description The objective of the comparison, in $/h.
+             */
             value: number;
-            /** Diff */
+            /**
+             * Diff
+             * @description Comparison minus reference, in $/h.
+             */
             diff: number;
-            /** Relative Diff */
+            /**
+             * Relative Diff
+             * @description The difference as a fraction of the reference; null where the reference is zero.
+             */
             relative_diff: number | null;
-            /** Within Tolerance */
+            /**
+             * Within Tolerance
+             * @description Whether the relative difference is within the tolerance.
+             */
             within_tolerance: boolean;
-            /** Tolerance */
+            /**
+             * Tolerance
+             * @description The relative tolerance the difference is held to.
+             */
             tolerance: number;
         };
         /**
@@ -7623,13 +7682,24 @@ export interface components {
          * @description The optimal power flow comparison.
          */
         OpfComparisonOut: {
-            /** Rows */
+            /**
+             * Rows
+             * @description One row per compared value.
+             */
             rows: components["schemas"]["TableRowDifferenceOut"][];
+            /** @description Keys present on one side only. */
             unmatched: components["schemas"]["UnmatchedKeysOut"];
-            /** Not Comparable */
+            /**
+             * Not Comparable
+             * @description Values that only one of the two results has.
+             */
             not_comparable?: components["schemas"]["NotComparableOut"][];
+            /** @description The cost of each side and their difference; null where one has none. */
             objective?: components["schemas"]["ObjectiveDifferenceOut"] | null;
-            /** Notes */
+            /**
+             * Notes
+             * @description What a reader should know before reading the differences.
+             */
             notes?: string[];
         };
         /**
@@ -7678,11 +7748,20 @@ export interface components {
              * @description The network model that was solved, dc or ac.
              */
             network_model: string;
-            /** Generators */
+            /**
+             * Generators
+             * @description One row per generator.
+             */
             generators?: components["schemas"]["OpfGeneratorRow"][];
-            /** Buses */
+            /**
+             * Buses
+             * @description One row per bus.
+             */
             buses?: components["schemas"]["OpfBusRow"][];
-            /** Branches */
+            /**
+             * Branches
+             * @description One row per branch.
+             */
             branches?: components["schemas"]["OpfBranchRow"][];
         };
         /**
@@ -9291,10 +9370,17 @@ export interface components {
          * @description The short-circuit comparison.
          */
         ShortCircuitComparisonOut: {
-            /** Rows */
+            /**
+             * Rows
+             * @description One row per compared value.
+             */
             rows: components["schemas"]["TableRowDifferenceOut"][];
+            /** @description Keys present on one side only. */
             unmatched: components["schemas"]["UnmatchedKeysOut"];
-            /** Notes */
+            /**
+             * Notes
+             * @description What a reader should know before reading the differences.
+             */
             notes?: string[];
         };
         /**
@@ -9317,7 +9403,10 @@ export interface components {
              * @description The prefault voltage assumption.
              */
             prefault: string;
-            /** Buses */
+            /**
+             * Buses
+             * @description One row per bus that was faulted.
+             */
             buses?: components["schemas"]["ShortCircuitBusRow"][];
         };
         /**
