@@ -20,8 +20,9 @@ OPEN_PU = 1.0e9
 #: What a fault by each of the two methods leaves out, for whoever reads both answers.
 IEC_60909_FAULT = (
     "These are the currents of IEC 60909: a voltage factor behind corrected impedances, whatever "
-    "the power flow. An engine that puts the fault on the voltages of the power flow gives other "
-    "currents, most often lower ones."
+    "the power flow. Its positive sequence has no loads, no shunts and no charging of the lines. "
+    "An engine that puts the fault on the voltages of the power flow gives other currents, most "
+    "often lower ones, and where cables and long lines carry much charging, far lower ones."
 )
 #: What a fault study says where :func:`fed_buses` leaves out a bus it was asked for.
 UNFED = "A bus that no machine in service feeds has no fault current to give."
