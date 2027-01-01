@@ -85,9 +85,8 @@ describe('KeyPicker', () => {
     const user = open(false);
     expect(offer()).toBeNull();
     act(() => useCaseStore.setState({ selectedElement: { kind: 'load', idx: 'Shop' } }));
-    await user.click(
-      screen.getByRole('button', { name: 'Use Shop (load:Shop), the selected one' }),
-    );
+    // Its name is the idx the key already says, so the key alone is shown.
+    await user.click(screen.getByRole('button', { name: 'Use load:Shop, the selected one' }));
     expect(picked).toEqual(['load:Shop']);
     expect(offer()).toBeNull();
   });
