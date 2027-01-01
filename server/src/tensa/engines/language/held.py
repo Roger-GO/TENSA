@@ -333,6 +333,10 @@ def from_dict(data: Mapping[str, Any]) -> HeldCase:
 
 def params_with_idx(held: HeldCase, key: str) -> tuple[str, dict[str, Any]]:
     """The kind of an element and its params as a client gives them: references by idx."""
+    if held.handles[key][0] == SPLIT:
+        load = held.records[key.removesuffix(_SPLIT_END)]
+        assert isinstance(load, LoadRecord)
+        return SPLIT, {"pq": held.handles[load.key][1], **shares_of(load, held.network), "u": 1}
     record = held.records[key]
     kind = held.handles[key][0]
     if isinstance(record, DeviceRecord):
@@ -442,10 +446,7 @@ def _edit(held: HeldCase, op: EditOp) -> HeldCase:
         raise KeyError(f"no {op.model} with idx={op.idx!r}")
     given = clean(op.model, op.params)
     if op.model == SPLIT:
-        load = held.records[key.removesuffix(_SPLIT_END)]
-        assert isinstance(load, LoadRecord)
-        shares: dict[str, Any] = {"pq": held.handles[load.key][1], **shares_of(load, held.network)}
-        return _split(held, shares | given)
+        return _split(held, params_with_idx(held, key)[1] | given)
     kind, params = params_with_idx(held, key)
     params |= {name: value for name, value in given.items() if name not in UNIT_PARAMS}
     before = held.records[key]

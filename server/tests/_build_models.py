@@ -45,6 +45,7 @@ STANDS_FOR = {
 VALUES: dict[tuple[str, str], Any] = {
     ("Bus", "Vn"): 110,
     ("Line", "bus2"): 3,
+    ("Line", "x"): 0.1,
     ("Jumper", "bus2"): 4,
     ("GENROU", "H"): 4.0,
     ("GENCLS", "M"): 8.0,

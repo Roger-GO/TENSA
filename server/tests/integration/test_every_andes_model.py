@@ -34,6 +34,8 @@ STOPS_AT_ONCE = {"WTARV1"}
 EDITS: dict[str, dict[str, Any]] = {
     "Bus": {"Vn": 220},
     "TimeSeries": {"tkey": "time"},
+    # The shares of a load add up to the whole of it.
+    "ZIP": {"kpp": 50, "kpi": 30, "kpz": 20},
     "ShuntSw": {"bs": "[0.1, 0.2]", "gs": "[0, 0]", "ns": "[1, 2]"},
 }
 
@@ -87,8 +89,9 @@ def test_a_model_is_added_solved_saved_edited_deleted_and_undone(
         if name in added.params and isinstance(value, int | float):
             assert added.params[name] == pytest.approx(value), name
 
-    # Saved as a workbook and opened again: the same device with the same values.
-    saved = wrapper.save_case("xlsx", str(tmp_path / "built.xlsx"))
+    # Saved as TENSA's workbook and opened again: the same device with the same values, and
+    # none that it was not given (a file in the format of ANDES has the usual ones too).
+    saved = wrapper.save_case("tensa", str(tmp_path / "built.xlsx"))
     again = Wrapper(workspace=tmp_path, session_id="again")
     again.load_case(saved)
     reopened = _entry(again, model)

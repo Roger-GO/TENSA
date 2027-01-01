@@ -288,7 +288,8 @@ def shares_of(record: LoadRecord, net: Network) -> Params:
     for letter, parts in zip("pq", _parts(record, net.v.get(record.bus) or 1.0), strict=True):
         whole = sum(parts)
         for own, part in zip("zip", parts, strict=True):
-            answer[f"k{letter}{own}"] = 100.0 * part / whole if whole else 0.0
+            # As it was given: 0.2 of a load is 20 %, and not 19.999999999999996.
+            answer[f"k{letter}{own}"] = round(100.0 * part / whole, 10) if whole else 0.0
     return answer
 
 
