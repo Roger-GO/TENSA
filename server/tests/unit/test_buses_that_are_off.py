@@ -21,7 +21,7 @@ _OFF = "bus:110"
 
 
 def _answer(engine: str, op: str, args: dict[str, Any], folder: Path) -> dict[str, Any]:
-    state = states(whole_system(1), folder)[engine]
+    state = states(whole_system(1), folder, engine)[engine]
     answer = RUNTIMES[engine]().dispatch(state, op, args, None, None, None)
     return answer if isinstance(answer, dict) else vars(answer)
 
@@ -35,7 +35,7 @@ def test_a_bus_that_is_off_has_no_voltage(engine: str, tmp_path: Path) -> None:
     folder = tmp_path / engine
     folder.mkdir()
     if engine == "andes":
-        result = vars(states(whole_system(1), folder)[engine].run_pflow())
+        result = vars(states(whole_system(1), folder, engine)[engine].run_pflow())
     else:
         result = _answer(engine, "run_pflow", {}, folder)
     told = {str(name).removeprefix("bus:") for name in result["bus_voltages"]}
@@ -124,7 +124,7 @@ def test_an_isolated_bus_is_off_and_a_case_with_none_is_untouched() -> None:
 @pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
 def test_a_line_to_a_bus_that_is_off_is_no_outage_to_study(engine: str, tmp_path: Path) -> None:
     ends = {line.key for line in whole_system(1).lines if 110 in (line.from_bus, line.to_bus)}
-    told = answers({engine: states(whole_system(1), tmp_path)[engine]}, "contingency", options_for(whole_system(1), "contingency"))[engine]
+    told = answers({engine: states(whole_system(1), tmp_path, engine)[engine]}, "contingency", options_for(whole_system(1), "contingency"))[engine]
     assert isinstance(told, dict), told
     named = {row["key"] for row in told["tables"]["outages"]}
     assert named and not named & ends
@@ -132,7 +132,7 @@ def test_a_line_to_a_bus_that_is_off_is_no_outage_to_study(engine: str, tmp_path
 
 @pytest.mark.parametrize("engine", ["pandapower", "veragrid"])
 def test_the_file_keeps_what_the_case_says_of_the_line_or_says_so(engine: str, tmp_path: Path) -> None:
-    held = states(whole_system(1), tmp_path)[engine]
+    held = states(whole_system(1), tmp_path, engine)[engine]
     end = next(
         line.key for line in whole_system(1).lines
         if 110 in (line.from_bus, line.to_bus) and line.in_service

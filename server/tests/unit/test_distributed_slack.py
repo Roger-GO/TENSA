@@ -12,6 +12,7 @@ from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.distributed_slack import islands, share_the_slack, slack_weights
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import make_exchange
 
 
@@ -73,6 +74,7 @@ def test_the_units_of_the_island_share_what_the_schedule_leaves() -> None:
 
 @pytest.mark.parametrize("case", ["ieee14/ieee14.raw", "ieee39/ieee39.raw"])
 def test_two_engines_share_the_slack_alike(tmp_path: Path, case: str) -> None:
+    need("pandapower", "veragrid")
     exchange = make_exchange(tmp_path, case)
     document = validate_case_document(exchange["document"])
     weights, _what = slack_weights(document)

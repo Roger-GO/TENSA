@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
-from tensa.engines.sienna.environment import sienna_unavailable_reason
+from tests._engines import need, needs
 
 pytestmark = pytest.mark.integration
 
@@ -90,6 +90,7 @@ def _open(client: TestClient, session: str, path: str) -> None:
 
 
 def _run(client: TestClient, session: str, engine: str, routine: str, **more: Any) -> Any:
+    need(engine)
     answer = client.post(
         f"/api/sessions/{session}/analyses", json={"routine": routine, "engines": [engine], **more}
     )
@@ -136,7 +137,7 @@ def test_the_units_without_an_output_meet_the_balance(
 
 
 @pytest.mark.sienna
-@pytest.mark.skipif(sienna_unavailable_reason() is not None, reason=str(sienna_unavailable_reason()))
+@needs("sienna")
 @pytest.mark.parametrize("name", _CASES)
 def test_they_do_in_sienna(client: TestClient, session: str, name: str) -> None:
     _holds_in(client, session, "sienna", name)

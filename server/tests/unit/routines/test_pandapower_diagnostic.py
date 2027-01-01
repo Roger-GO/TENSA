@@ -12,7 +12,10 @@ from tensa.core.errors import ElementValidationError, NoCaseLoadedError
 from tensa.engines.pandapower.routines.diagnostic import CHECKS
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("pandapower")
 
 
 def _state(document: dict[str, Any]) -> Any:

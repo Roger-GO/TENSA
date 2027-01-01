@@ -20,6 +20,7 @@ from tensa.engines.language.held import open_case
 from tensa.engines.language.saved import save_workbook
 from tensa.engines.left_without import RULE
 from tensa.engines.routines import run_routine
+from tests._engines import need, needs
 from tests._left_without import BOLTED, GIVES, LACKED_BY_ALL, NEAR, UNIT
 from tests._load_laws import FAULT, Run, furthest, loaded_state, modes, run
 
@@ -44,8 +45,8 @@ Runs = Callable[[str, str, str], Run]
 @pytest.fixture(autouse=True)
 def _engine(request: pytest.FixtureRequest) -> None:
     pytest.importorskip("andes")
-    if "engine" not in request.fixturenames or request.getfixturevalue("engine") == "veragrid":
-        pytest.importorskip("VeraGridEngine")
+    if "engine" in request.fixturenames:
+        need(request.getfixturevalue("engine"))
 
 
 @pytest.fixture(scope="module")
@@ -163,6 +164,7 @@ def _models(document: CaseDocument) -> set[str]:
     return {device.kind for device in document.devices} & {"WT4G1", "WESGOV", "CIM5AL"}
 
 
+@needs("veragrid")
 @pytest.mark.parametrize("case", list(LACKED_BY_ALL))
 def test_a_comparison_runs_once_the_switch_is_on(
     client: TestClient, opened: Callable[[str], str], case: str
@@ -210,6 +212,7 @@ def test_a_run_by_its_own_route_says_what_it_goes_without(
     assert "WT4G1" in said and said.endswith(SAID.format(UNIT))
 
 
+@needs("veragrid")
 def test_the_ring_down_goes_without_the_same_models(
     client: TestClient, opened: Callable[[str], str], tmp_path: Path
 ) -> None:

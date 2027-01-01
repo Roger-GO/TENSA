@@ -12,8 +12,11 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._alike import answers, states
+from tests._engines import need
 from tests._exchange import make_exchange
 from tests._whole import whole_system
+
+need("veragrid")
 
 
 def _two_bus_exchange(folder: Path) -> dict[str, Any]:

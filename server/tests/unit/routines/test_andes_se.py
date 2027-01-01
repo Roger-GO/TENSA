@@ -15,6 +15,7 @@ from tensa.core.wrapper import Wrapper
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import andes_case
 from tests.unit.routines._estimate import awkward, hold, two_buses
 
@@ -206,6 +207,7 @@ def test_measurements_that_leave_a_bus_open_are_refused(small: Wrapper) -> None:
 
 
 def test_andes_and_pandapower_find_the_same_state(ieee14: Wrapper) -> None:
+    need("pandapower")
     from tensa.engines.pandapower.runtime import pandapower_runtime
 
     runtime = pandapower_runtime()

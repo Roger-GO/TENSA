@@ -11,6 +11,7 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower import powermodels
+from tests._engines import need
 from tests._powermodels_cases import (
     braess,
     bus,
@@ -22,6 +23,8 @@ from tests._powermodels_cases import (
     two_units,
     unit,
 )
+
+need("pandapower")
 
 _LIMITS = {"v_min_pu": 0.9, "v_max_pu": 1.1}
 

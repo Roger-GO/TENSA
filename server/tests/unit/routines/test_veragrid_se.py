@@ -13,8 +13,11 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._awkward import AWKWARD, opened
+from tests._engines import need
 from tests._exchange import document_exchange, exchange_of, make_exchange
 from tests.unit.routines._estimate import Network, awkward, hold, two_buses
+
+need("veragrid")
 
 _SOLVERS = ("newton", "gauss_newton", "levenberg_marquardt")
 

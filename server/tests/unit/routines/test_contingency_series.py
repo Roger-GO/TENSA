@@ -14,6 +14,7 @@ from tensa.engines.outage_series import extremes
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import make_exchange
 
 ENGINES = ("pandapower", "veragrid")
@@ -21,6 +22,7 @@ RUNTIMES = {"pandapower": pandapower_runtime, "veragrid": veragrid_runtime}
 
 
 def _state(engine: str, exchange: dict[str, Any]) -> Any:
+    need(engine)
     runtime = RUNTIMES[engine]()
     state = runtime.make_state(None, "test", None)
     runtime.dispatch(state, "load_exchange", copy.deepcopy(exchange), None, None, None)

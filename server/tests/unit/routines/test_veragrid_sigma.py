@@ -15,7 +15,10 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("veragrid")
 
 SOURCE_PU = 1.05
 R, X = 0.02, 0.1

@@ -25,12 +25,14 @@ from tensa.engines.open_file import read_case_file
 from tensa.engines.to_earth import TO_EARTH
 from tests._alike import RUNTIMES
 from tests._dynamic_kinds import network
+from tests._engines import need
 from tests._whole import whole_system
 
 pytestmark = pytest.mark.integration
 
 
 def _pandapower(document: CaseDocument, path: Path) -> list[str]:
+    need("pandapower")
     import pandapower as pp
 
     from tensa.engines.pandapower.write import network_for_file
@@ -41,6 +43,7 @@ def _pandapower(document: CaseDocument, path: Path) -> list[str]:
 
 
 def _veragrid(document: CaseDocument, path: Path) -> list[str]:
+    need("veragrid")
     runtime = RUNTIMES["veragrid"]()
     state = runtime.make_state(None, None, None)
     given = {"document": document.model_dump(mode="json", by_alias=True)}

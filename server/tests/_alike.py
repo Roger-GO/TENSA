@@ -12,6 +12,7 @@ from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import AREA_OPTIONS, ROUTINES, compare_answers, run_routine
 from tensa.engines.routines import routine as find
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 
 RUNTIMES = {"pandapower": pandapower_runtime, "veragrid": veragrid_runtime}
 #: The analyses that more than one of these engines does.
@@ -69,15 +70,20 @@ def _fed(document: CaseDocument) -> list[str]:
     return [key[number] for number in order]
 
 
-def states(document: CaseDocument, folder: Path) -> dict[str, Any]:
-    """The case opened in each engine, as it is handed to a side session."""
+def states(document: CaseDocument, folder: Path, *engines: str) -> dict[str, Any]:
+    """The case opened in ANDES and in ``engines`` (left out, in each of ``RUNTIMES``), as it is
+    handed to a side session. Without one of them the test skips."""
     from tensa.core.wrapper import Wrapper
 
+    engines = engines or tuple(RUNTIMES)
+    need(*(name for name in engines if name in RUNTIMES))
     wrapper = Wrapper(workspace=folder)
     wrapper.load_document(document)
     found: dict[str, Any] = {"andes": wrapper}
-    for name, make in RUNTIMES.items():
-        runtime = make()
+    for name in engines:
+        if name not in RUNTIMES:
+            continue
+        runtime = RUNTIMES[name]()
         found[name] = runtime.make_state(None, None, None)
         given = {"document": document.model_dump(mode="json", by_alias=True)}
         runtime.dispatch(found[name], "load_exchange", given, None, None, None)

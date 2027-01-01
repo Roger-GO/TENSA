@@ -17,6 +17,7 @@ from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tensa.engines.voltage_limits import opf_voltage_limits
+from tests._engines import need
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "src" / "tensa" / "examples" / "cases"
 
@@ -149,6 +150,7 @@ def _opf_document(limits: bool = True, maximum: float = 0.95) -> dict[str, Any]:
 
 
 def _run(engine: str, folder: Path, document: dict[str, Any], args: dict[str, Any]) -> Any:
+    need(engine)
     runtime = {"pandapower": pandapower_runtime, "veragrid": veragrid_runtime}[engine]()
     state = runtime.make_state(None, "test", None)
     del folder
@@ -228,6 +230,7 @@ def _short_circuit_document(with_factor: bool) -> dict[str, Any]:
 
 
 def _short_circuit(document: dict[str, Any], args: dict[str, Any]) -> Any:
+    need("pandapower")
     runtime = pandapower_runtime()
     state = runtime.make_state(None, "test", None)
     runtime.dispatch(state, "load_exchange", {"document": document}, None, None, None)

@@ -11,7 +11,10 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.registry import load_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import document_exchange, loaded_state, make_exchange
+
+need("veragrid")
 
 
 def _unit(

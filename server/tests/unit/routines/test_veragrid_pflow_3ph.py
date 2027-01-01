@@ -11,8 +11,11 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import compare_answers, run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import document_exchange, loaded_state, make_exchange
 from tests._unbalanced import SEQUENCE, fault_document, phase_voltages
+
+need("veragrid")
 
 _SHARES = [{"key": "load:31-1", "a": 0.5, "b": 0.3, "c": 0.2}]
 

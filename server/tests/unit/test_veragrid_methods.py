@@ -13,7 +13,10 @@ from tensa.engines.analyses import ENGINE_OPTIONS
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._awkward import opened
+from tests._engines import need
 from tests._exchange import exchange_of, make_exchange
+
+need("veragrid")
 
 
 def _dispatch(state: Any, op: str, args: dict[str, Any] | None = None) -> Any:

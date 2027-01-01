@@ -58,4 +58,4 @@ async def test_an_idle_worker_imports_pandas_before_it_gets_a_command(
         await asyncio.sleep(0.1)
 
     # And it still serves: the warm-up ended and the command loop is running.
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}

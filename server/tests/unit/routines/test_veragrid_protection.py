@@ -15,7 +15,10 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tensa.engines.veragrid.static import run_pflow
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("veragrid")
 
 
 def _state(folder: Path, data: dict[str, Any]) -> Any:

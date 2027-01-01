@@ -20,6 +20,7 @@ from tensa.api.routes import analyses as analyses_routes
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.session import SessionManager, WorkerError
 from tensa.engines.analyses import ANALYSES
+from tests._engines import needs
 
 pytestmark = pytest.mark.integration
 
@@ -142,6 +143,7 @@ def test_readiness_without_a_case_and_with_and_without_dynamics(
         assert listing["short_circuit"]["ready"] is True
 
 
+@needs("pandapower", "veragrid")
 @pytest.mark.parametrize("case", ["ieee14_full.xlsx", "wscc9.xlsx", "ieee39_full.xlsx"])
 def test_a_workbook_has_every_element_in_every_engine(client: TestClient, case: str) -> None:
     """A workbook has no circuit numbers, and its branches run either way between two buses."""
@@ -156,6 +158,7 @@ def test_a_workbook_has_every_element_in_every_engine(client: TestClient, case: 
             )
 
 
+@needs("pandapower", "veragrid")
 def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
     client: TestClient,
 ) -> None:
@@ -226,6 +229,7 @@ def test_pflow_agrees_edits_reload_and_home_session_stays_usable(
         assert all(row["ran"] for row in again["outcomes"])
 
 
+@needs("veragrid")
 def test_eigenvalues_and_short_time_domain_on_two_engines(client: TestClient) -> None:
     with _session(client, "kundur.raw", "kundur_gencls.dyr") as session_id:
         eig = _run(client, session_id, "eig", ["andes", "veragrid"])
@@ -344,6 +348,7 @@ def test_a_load_step_draws_the_power_it_names(client: TestClient, load_model: st
         assert moved[0] - moved[-1] > 1e-3
 
 
+@needs("pandapower")
 def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
     with _session(client) as session_id:
         manager = client.app.state.session_manager
@@ -375,7 +380,7 @@ def test_one_failure_does_not_hide_another_engine(client: TestClient) -> None:
         assert answer["comparisons"] == []
 
 
-def test_every_study_has_its_module_and_one_runs(client: TestClient) -> None:
+def test_every_study_has_its_module() -> None:
     """What the table promises of an engine is in the tree."""
     absent = [
         (item.routine, engine)
@@ -385,6 +390,10 @@ def test_every_study_has_its_module_and_one_runs(client: TestClient) -> None:
         if importlib.util.find_spec(f"tensa.engines.{engine}.routines.{item.routine}") is None
     ]
     assert absent == []
+
+
+@needs("pandapower")
+def test_a_study_gives_its_own_tables(client: TestClient) -> None:
     with _session(client) as session_id:
         outcome = _run(client, session_id, "topology", ["pandapower"])["outcomes"][0]
         assert outcome["ran"] is True, outcome
@@ -394,6 +403,7 @@ def test_every_study_has_its_module_and_one_runs(client: TestClient) -> None:
         assert len(study["tables"]["buses"]) == 14
 
 
+@needs("pandapower", "veragrid")
 def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -447,6 +457,7 @@ def test_two_runs_at_once_each_solve_the_case_they_were_asked_for(
         assert not list((Path(manager._workspace) / ".sessions" / session_id).rglob("*.raw"))
 
 
+@needs("pandapower")
 def test_runs_sent_together_take_turns_at_the_case(client: TestClient) -> None:
     """Three runs sent in one go, as an agent sends its calls: all but the first were
     refused, since the session was busy writing the case for that one."""
@@ -457,6 +468,7 @@ def test_runs_sent_together_take_turns_at_the_case(client: TestClient) -> None:
             _all_ran(run.result(timeout=300)["outcomes"])
 
 
+@needs("pandapower")
 def test_engines_are_started_ahead_of_a_run(client: TestClient) -> None:
     with _session(client) as session_id:
         manager = client.app.state.session_manager
@@ -480,6 +492,7 @@ def _rows(client: TestClient, session_id: str, **body: Any) -> Any:
     return client.post(f"/api/sessions/{session_id}/analyses/rows", json=body)
 
 
+@needs("pandapower")
 def test_a_study_runs_on_what_the_list_and_the_case_offer(client: TestClient) -> None:
     """The usual values and the rows of the case are all a first run needs: nothing is known
     by heart. The areas are those of the case."""
@@ -522,6 +535,7 @@ def test_rows_that_cannot_be_made_are_refused_by_name(client: TestClient) -> Non
     assert _rows(client, "none", routine="protection", option="relays").status_code == 404
 
 
+@needs("pandapower", "veragrid")
 def test_a_run_tells_what_it_has_before_its_last_engine_answers(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
+from tests._engines import need
 
 pytestmark = pytest.mark.integration
 
@@ -124,6 +125,7 @@ def _network(client: TestClient, session: str) -> None:
 
 @pytest.mark.parametrize("engine", ["andes", "pandapower"])
 def test_the_name_of_a_file_takes_no_result_with_it(client: TestClient, built: str, engine: str) -> None:
+    need(engine)
     _network(client, built)
     solved = _ok(client.post(f"{built}/pflow", json={"engine": engine}))
     assert solved["converged"]

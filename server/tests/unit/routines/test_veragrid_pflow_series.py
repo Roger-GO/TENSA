@@ -13,7 +13,10 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import compare_answers, run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("veragrid")
 
 
 def _bus(number: int, kind: str = "pq", **extra: Any) -> dict[str, Any]:

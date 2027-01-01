@@ -9,6 +9,7 @@ import pytest
 
 from tensa.core.wrapper import Wrapper
 from tests._alike import RUNTIMES, answers, options_for, states
+from tests._engines import need
 from tests._order import differences, with_switched_shunts
 from tests._whole import whole_system
 
@@ -16,7 +17,7 @@ LIMITS = {"enforce_q_limits": True}
 
 
 def _case(folder: Path) -> Wrapper:
-    wrapper: Wrapper = states(with_switched_shunts(whole_system(3)), folder)["andes"]
+    wrapper: Wrapper = states(with_switched_shunts(whole_system(3)), folder, "andes")["andes"]
     return wrapper
 
 
@@ -51,6 +52,7 @@ def test_the_case_every_engine_is_handed_is_the_case_alone(before: str, tmp_path
 
 
 def _pandapower(wrapper: Wrapper) -> Any:
+    need("pandapower")
     runtime = RUNTIMES["pandapower"]()
     state = runtime.make_state(None, None, None)
     runtime.dispatch(state, "load_exchange", wrapper.exchange(), None, None, None)

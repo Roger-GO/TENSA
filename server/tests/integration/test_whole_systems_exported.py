@@ -21,6 +21,7 @@ from tensa.engines.language.held import open_case
 from tensa.engines.language.psse import write_records
 from tensa.engines.open_file import read_case_file
 from tests._alike import RUNTIMES, answers, apart, options_for, shares, states
+from tests._engines import need, needs
 from tests._whole import whole_system
 from tests.integration.test_exports_reopen import _FORMATS, _holds, _without_constant_current
 
@@ -41,6 +42,7 @@ def _andes(form: str) -> Callable[[CaseDocument, Path], None]:
 
 
 def _veragrid(document: CaseDocument, path: Path) -> None:
+    need("veragrid")
     runtime = RUNTIMES["veragrid"]()
     state = runtime.make_state(None, None, None)
     given = {"document": document.model_dump(mode="json", by_alias=True)}
@@ -83,6 +85,7 @@ def _again(form: str, document: CaseDocument, folder: Path) -> tuple[Path, list[
     return folder / name, [dynamics]
 
 
+@needs("pandapower")
 @pytest.mark.parametrize("form", WRITERS)
 @pytest.mark.parametrize("seed", _SEEDS)
 def test_the_power_flow_holds(form: str, seed: int, tmp_path: Path) -> None:
@@ -119,6 +122,7 @@ def test_the_modes_hold(form: str, seed: int, tmp_path: Path) -> None:
     assert np.max(nearest / np.maximum(1.0, np.abs(ours))) < 1e-4
 
 
+@needs("pandapower")
 @pytest.mark.parametrize("form", _HOLD_COSTS)
 @pytest.mark.parametrize("seed", _SEEDS)
 def test_the_cheapest_dispatch_holds(form: str, seed: int, tmp_path: Path) -> None:

@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
-from tensa.engines.sienna.environment import sienna_unavailable_reason
+from tests._engines import need, needs
 
 pytestmark = pytest.mark.integration
 
@@ -121,6 +121,7 @@ def _bus_3(
     client: TestClient, session: str, engines: Sequence[str] = _ENGINES
 ) -> dict[str, tuple[float, dict[str, float]]]:
     """By engine: the voltage of bus 3 and the reactive power of each of its units, in MVAr."""
+    need(*engines)
     answer = client.post(
         f"/api/sessions/{session}/analyses", json={"routine": "pflow", "engines": list(engines)}
     )
@@ -199,7 +200,7 @@ def test_a_unit_without_a_set_point_stands_back_for_another(
 
 
 @pytest.mark.sienna
-@pytest.mark.skipif(sienna_unavailable_reason() is not None, reason=str(sienna_unavailable_reason()))
+@needs("sienna")
 def test_sienna_has_each_unit_do_the_same(client: TestClient, tmp_path: Path) -> None:
     others, documents = {}, {}
     for name in (*(case[0] for case in _CASES), *_WITHOUT_SET_POINT):

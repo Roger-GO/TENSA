@@ -15,7 +15,10 @@ from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tensa.engines.veragrid.static import run_pflow
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("veragrid")
 
 # Not 100, so that a power in pu and one in MW are never mistaken for each other.
 _BASE = 250.0

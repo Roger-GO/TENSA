@@ -23,7 +23,10 @@ from tests._emt_cases import (
     unit,
     varied,
 )
+from tests._engines import need
 from tests._exchange import andes_power_flow, make_exchange
+
+need("veragrid")
 
 _OMEGA = 2.0 * math.pi * 60.0
 _PERIOD = 1.0 / 60.0

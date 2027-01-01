@@ -22,7 +22,7 @@ pytestmark = pytest.mark.integration
 
 def _open(engine: str, document: Any, folder: Path, name: str) -> Any:
     if engine != "sienna":
-        return states(document, folder)[engine]
+        return states(document, folder, engine)[engine]
     from tensa.engines.language.running import as_it_runs
     from tensa.engines.sienna.state import SiennaState
 

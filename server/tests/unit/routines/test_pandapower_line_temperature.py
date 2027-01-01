@@ -12,7 +12,10 @@ from scipy.optimize import brentq  # type: ignore[import-untyped]
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("pandapower")
 
 _LINE = "branch:1-2-1"
 #: The conductor of the worked example of IEEE Std 738-2012, a 795 kcmil 26/7 ACSR.

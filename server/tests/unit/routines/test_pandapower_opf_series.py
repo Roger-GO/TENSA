@@ -13,7 +13,10 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("pandapower")
 
 CASES = Path(__file__).parents[3] / "src" / "tensa" / "examples" / "cases"
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import tensa
+from tests._engines import need
 from tests.published._bench import Bench
 
 EXAMPLES = Path(tensa.__file__).parent / "examples" / "cases"
@@ -22,6 +23,7 @@ def andes_case(name: str) -> Path:
 def outcomes(bench: Bench, analysis: str, engines: list[str] | None = None, **request: Any) -> dict[str, Any]:
     """One outcome for each engine: whether it ran, its tables, its notes or its problem."""
     engines = bench.engines(analysis) if engines is None else engines
+    need(*engines)
     answer = bench.request("POST", "analyses", {"routine": analysis, "engines": engines, **request})
     return {row["engine"]: row for row in answer["outcomes"]}
 

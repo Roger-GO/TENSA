@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import networkx as nx
 import pytest
 
 from tensa.core.errors import ElementValidationError
@@ -13,6 +12,9 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
 from tests._exchange import make_exchange
+
+pytest.importorskip("VeraGridEngine")
+nx = pytest.importorskip("networkx")  # a dependency of the engine
 
 
 def _state(folder: Path, data: dict[str, Any]) -> Any:

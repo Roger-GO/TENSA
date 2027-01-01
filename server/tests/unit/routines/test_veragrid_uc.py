@@ -12,7 +12,10 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import compare_answers, run_routine
+from tests._engines import need
 from tests._exchange import document_exchange, loaded_state, make_exchange
+
+need("veragrid")
 
 
 def _unit(key: str, limits: tuple[float, float], cost: list[float], **more: Any) -> dict[str, Any]:

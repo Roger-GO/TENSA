@@ -8,7 +8,10 @@ import pytest
 
 from tensa.engines.routines import run_routine
 from tests._alike import RUNTIMES
+from tests._engines import need
 from tests._whole import whole_system
+
+need("veragrid")
 
 
 def _unit(bus: int, most: float, cost: list[float], area: float) -> dict[str, Any]:

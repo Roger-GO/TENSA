@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
+from tests._engines import need
 
 pytestmark = pytest.mark.integration
 
@@ -97,6 +98,7 @@ def _by_hand() -> dict[int, complex]:
 def test_every_engine_gives_the_voltages_worked_out_by_hand(
     client: TestClient, session: str, engine: str
 ) -> None:
+    need(engine)
     answer = _ok(client.post(f"{session}/analyses", json={"routine": "pflow", "engines": [engine]}))
     (outcome,) = answer["outcomes"]
     assert outcome["ran"], outcome

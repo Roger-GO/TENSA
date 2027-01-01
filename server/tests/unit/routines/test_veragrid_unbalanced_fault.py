@@ -10,8 +10,11 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import compare_answers, run_routine
+from tests._engines import need
 from tests._exchange import document_exchange, loaded_state, make_exchange
 from tests._unbalanced import SEQUENCE, fault_document, fault_ka, sequence_matrices
+
+need("veragrid")
 
 FAULTS = ("line_to_ground", "line_to_line", "double_line_to_ground")
 

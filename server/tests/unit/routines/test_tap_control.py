@@ -10,6 +10,7 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import compare_answers
+from tests._engines import need
 from tests._exchange import make_exchange
 from tests.unit.routines import _tap_cases as cases
 from tests.unit.routines._tap_cases import control
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.filterwarnings("ignore")
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_tap_at_no_load_by_hand(engine: str, tmp_path: Path) -> None:
+    need(engine)
     case = cases.one_transformer(tmp_path)
     # Nothing flows, so V2 = 1 / ratio: 1, 1 / 0.98, 1 / 0.96, and the band starts at 1.03.
     answer = cases.run(
@@ -39,6 +41,7 @@ def test_a_tap_at_no_load_by_hand(engine: str, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_tap_at_its_last_position_is_said(engine: str, tmp_path: Path) -> None:
+    need(engine)
     # The from side is the far one here, so a higher position raises V2 = ratio.
     case = cases.one_transformer(tmp_path, device=cases.transformer(2, 1, tap=1.01))
     answer = cases.run(
@@ -60,6 +63,7 @@ _MESHED = [
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_two_taps_hold_their_voltages_and_the_equations(engine: str, tmp_path: Path) -> None:
+    need(engine)
     case = cases.meshed(tmp_path)
     answer = cases.run(engine, case, _MESHED)
 
@@ -79,11 +83,13 @@ def _agree(one: dict[str, Any], other: dict[str, Any]) -> None:
 
 
 def test_the_engines_agree(tmp_path: Path) -> None:
+    need(*ENGINES)
     case = cases.meshed(tmp_path)
     _agree(*(cases.run(engine, case, _MESHED) for engine in ENGINES))
 
 
 def test_the_engines_agree_on_ieee14(tmp_path: Path) -> None:
+    need(*ENGINES)
     case = make_exchange(tmp_path, "ieee14/ieee14.raw", "ieee14/ieee14.dyr")
     ends = [row["key"] for row in case["document"]["transformers"]]
     assert {"branch:4-7-1", "branch:4-9-1"} <= set(ends)
@@ -101,6 +107,7 @@ def test_the_engines_agree_on_ieee14(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_the_session_keeps_its_case(engine: str, tmp_path: Path) -> None:
+    need(engine)
     held = cases.state(engine, cases.meshed(tmp_path))
     from tensa.engines.routines import run_routine
 
@@ -110,6 +117,7 @@ def test_the_session_keeps_its_case(engine: str, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_case_without_a_solution_is_not_converged(engine: str, tmp_path: Path) -> None:
+    need(engine)
     case = cases.one_transformer(tmp_path, loads=[cases.load(2, 900.0, 0.0)])
     answer = cases.run(engine, case, [control("branch:1-2-1", "bus:2")])
     assert not answer["converged"]
@@ -134,12 +142,14 @@ def test_a_case_without_a_solution_is_not_converged(engine: str, tmp_path: Path)
     ],
 )
 def test_refusals(changes: dict[str, Any], message: str, tmp_path: Path) -> None:
+    need("pandapower")
     case = cases.one_transformer(tmp_path)
     with pytest.raises(ElementValidationError, match=message):
         cases.run("pandapower", case, [control("branch:1-2-1", "bus:2") | changes])
 
 
 def test_a_transformer_that_is_out_or_named_twice_is_refused(tmp_path: Path) -> None:
+    need("pandapower")
     row = control("branch:1-2-1", "bus:2")
     with pytest.raises(ElementValidationError, match="two controls"):
         cases.run("pandapower", cases.one_transformer(tmp_path), [row, row])
@@ -149,6 +159,7 @@ def test_a_transformer_that_is_out_or_named_twice_is_refused(tmp_path: Path) -> 
 
 
 def test_no_reference_unit_is_refused_by_pandapower(tmp_path: Path) -> None:
+    need("pandapower")
     case = cases.one_transformer(tmp_path, generators=[cases.unit(1, in_service=False)])
     with pytest.raises(ElementValidationError, match="reference bus"):
         cases.run("pandapower", case, [control("branch:1-2-1", "bus:2")])

@@ -11,6 +11,7 @@ from tensa.core.wrapper import Wrapper
 from tensa.engines.andes.loads import MOST_ROUNDS
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
+from tests._engines import needs
 from tests._whole import whole_system
 
 
@@ -34,6 +35,7 @@ def _wrapper(document: CaseDocument, folder: Path) -> Wrapper:
     return wrapper
 
 
+@needs("pandapower")
 @pytest.mark.parametrize("seed", range(6))
 def test_andes_finds_the_voltages_of_an_engine_that_solves_the_dependence(
     seed: int, tmp_path: Path

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from tests._engines import need
 from tests.published._bench import CASES, Bench
 from tests.published._network import Branch, Machine, Network, fault_currents
 
@@ -186,6 +187,7 @@ def test_faults_on_the_voltages_of_the_power_flow(bench: Bench, system: str) -> 
 
 
 def test_a_user_of_both_engines_is_told_why_the_currents_differ(bench: Bench) -> None:
+    need("pandapower", "veragrid")
     bench.open(_FILES["mesh6"][0], "mesh6.raw", "mesh6.dyr")
     relay = {"key": "branch:3-5-1", "end": "from", "curve": "standard", "pickup_ka": 0.3, "time_multiplier": 0.1}
     for analysis, options in (

@@ -17,7 +17,10 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("veragrid")
 
 
 def _state(folder: Path, data: dict[str, Any]) -> Any:

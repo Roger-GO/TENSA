@@ -12,7 +12,10 @@ import pytest
 
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import andes_power_flow, document_exchange, loaded_state, make_exchange
+
+need("veragrid")
 
 CASES = Path(__file__).parents[2] / "src" / "tensa" / "examples" / "cases"
 
@@ -113,7 +116,7 @@ def test_lodf_predicts_an_outage(ieee14: dict[str, Any]) -> None:
 
 
 def test_ybus_is_the_one_pandapower_builds(ieee14: dict[str, Any]) -> None:
-    pytest.importorskip("pandapower")
+    need("pandapower")
     from tensa.engines.pandapower.runtime import pandapower_runtime
 
     runtime = pandapower_runtime()

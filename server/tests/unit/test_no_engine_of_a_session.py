@@ -179,7 +179,11 @@ class _NoEngineMayStart:
         raise AssertionError("the engine was started for a case it refuses")
 
 
-def test_values_an_engine_does_not_take_are_refused_before_it_starts() -> None:
+def test_values_an_engine_does_not_take_are_refused_before_it_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No engine is started, so it does not matter which are set up on this machine.
+    monkeypatch.setattr("tensa.api.analysis_runs.routine_unavailable", lambda *_: None)
     document = _with_a_plant(PFFLAG=1, VFLAG=0, QFLAG=1)
     said = _said_by_the_needs(document, "eig", "veragrid")
     assert len(said) == 1 and "REECB1" in said[0]

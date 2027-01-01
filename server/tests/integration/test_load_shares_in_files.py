@@ -24,6 +24,7 @@ from tensa.engines.language.psse import write_records
 from tensa.engines.language.saved import save_workbook
 from tensa.engines.open_file import read_case_file
 from tensa.engines.registry import load_runtime
+from tests._engines import needs
 from tests._load_laws import SHARES, modes, system
 
 pytestmark = pytest.mark.integration
@@ -111,7 +112,8 @@ _FILES: dict[str, tuple[str, Callable[[CaseDocument, Path], list[str]], bool]] =
 _NETWORK_ONLY = ("matpower", "pandapower", "veragrid")
 _NEEDS = {"veragrid": "VeraGridEngine", "pandapower": "pandapower"}
 FORMATS = [
-    pytest.param(name, marks=pytest.mark.sienna) if name == "sienna" else name for name in _FILES
+    pytest.param(name, marks=[pytest.mark.sienna, needs("sienna")]) if name == "sienna" else name
+    for name in _FILES
 ]
 
 

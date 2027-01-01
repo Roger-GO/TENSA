@@ -12,6 +12,9 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
+
+need("veragrid")
 
 
 @pytest.fixture(scope="module")

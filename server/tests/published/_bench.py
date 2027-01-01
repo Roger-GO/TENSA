@@ -20,9 +20,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
+from tests._engines import need
 
 CASES = Path(__file__).parent / "cases"
 Kind = Literal["published", "closed-form", "independent"]
@@ -87,18 +89,26 @@ class Bench:
         self.system = system
 
     def engines(self, analysis: str) -> list[str]:
-        """The engines that have the analysis and can start here. The case has to be ready for it."""
+        """The engines that have the analysis and can start here. The case has to be ready for it.
+
+        With none of them installed there is nothing to hold to a value, and the test skips."""
         rows = self.request("GET", "analyses")["analyses"]
         entry = next(row for row in rows if row["routine"] == analysis)
         assert entry["ready"], f"{self.system} is not ready for {analysis}: {entry['missing']}"
-        return [row["engine"] for row in entry["engines"] if row["available"]]
+        found = [row["engine"] for row in entry["engines"] if row["available"]]
+        if not found:
+            reasons = "; ".join(str(row["reason"]) for row in entry["engines"])
+            pytest.skip(f"no engine that has {analysis} can start here: {reasons}")
+        return found
 
     def run(
         self, analysis: str, engines: Sequence[str] | None = None, **request: Any
     ) -> dict[str, dict[str, Any]]:
         """Run on the engines together (left out, on every one that has the analysis and can
-        start): each one's tables. One that did not answer fails."""
+        start): each one's tables. One that did not answer fails, and one that is named and not
+        installed skips the test."""
         engines = self.engines(analysis) if engines is None else engines
+        need(*engines)
         answer = self.request("POST", "analyses", {"routine": analysis, "engines": list(engines), **request})
         problems = {
             row["engine"]: (row["problem"], row["notes"]) for row in answer["outcomes"] if not row["ran"]

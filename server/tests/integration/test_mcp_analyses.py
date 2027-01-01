@@ -14,6 +14,7 @@ pytest.importorskip("mcp")
 
 from tensa import mcp_server
 from tensa.api.app import make_app
+from tests._engines import needs
 from tests._exchange import andes_case
 
 pytestmark = pytest.mark.integration
@@ -60,9 +61,7 @@ def test_the_listing_says_what_the_case_allows(session_id: str) -> None:
     listed = {row["routine"]: row for row in mcp_server.list_analyses(session_id)}
     assert listed["pflow"]["options_to_give"] == []
     assert listed["pflow_series"]["options_to_give"] == ["load_profile"]
-    assert listed["pflow"]["ready"] and set(listed["pflow"]["engines"]) >= {
-        "andes", "pandapower", "veragrid",
-    }
+    assert listed["pflow"]["ready"] and "andes" in listed["pflow"]["engines"]
     assert not listed["tds"]["ready"] and ".dyr" in listed["tds"]["missing"][0]
     ready = {row["routine"] for row in mcp_server.list_analyses(session_id, ready_only=True)}
     assert "pflow" in ready and "tds" not in ready
@@ -75,6 +74,13 @@ def test_the_listing_says_what_the_case_allows(session_id: str) -> None:
         mcp_server.describe_analysis(session_id, "nothing")
 
 
+@needs("pandapower", "veragrid")
+def test_the_listing_names_every_engine_that_is_here(session_id: str) -> None:
+    listed = {row["routine"]: row for row in mcp_server.list_analyses(session_id)}
+    assert set(listed["pflow"]["engines"]) >= {"andes", "pandapower", "veragrid"}
+
+
+@needs("pandapower", "veragrid")
 def test_a_run_is_compared_shortened_and_read_in_full(session_id: str) -> None:
     answer = mcp_server.run_analysis(
         session_id, "pflow", ["pandapower", "veragrid"], options={"tolerance": 1e-10}, max_rows=5,

@@ -22,6 +22,7 @@ from tensa.engines.language.held import open_case
 from tensa.engines.language.saved import save_workbook
 from tensa.engines.open_file import read_case_file
 from tensa.engines.pandapower.network import build_network
+from tests._engines import need, needs
 from tests._varied import branch_ends, left_over, solved, varied_document
 
 pytestmark = pytest.mark.integration
@@ -56,6 +57,7 @@ def _json(document: CaseDocument, path: Path) -> None:
 
 
 def _pandapower(document: CaseDocument, path: Path) -> None:
+    need("pandapower")
     import pandapower as pp
 
     from tensa.engines.pandapower.write import network_for_file
@@ -122,6 +124,7 @@ def _without_constant_current(document: CaseDocument) -> CaseDocument:
     return document.model_copy(update={"loads": loads})
 
 
+@needs("pandapower")
 @pytest.mark.parametrize("form", _FORMATS)
 @pytest.mark.parametrize("seed", _SEEDS)
 def test_a_varied_case_comes_back(form: str, seed: int, tmp_path: Path) -> None:
@@ -139,6 +142,7 @@ def test_a_varied_case_comes_back(form: str, seed: int, tmp_path: Path) -> None:
         assert {load.key for load in read.loads} == {load.key for load in document.loads}
 
 
+@needs("pandapower")
 @pytest.mark.parametrize("form", _FORMATS)
 @pytest.mark.parametrize("name", _REAL)
 def test_a_published_case_comes_back(form: str, name: str, tmp_path: Path) -> None:

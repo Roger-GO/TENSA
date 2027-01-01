@@ -56,7 +56,7 @@ async def test_a_worker_ignores_sigint_and_keeps_serving(manager: SessionManager
     sid = await manager.create_session()
     # A first round trip proves the worker has finished importing and is serving
     # (SIGINT is ignored from the moment worker_main starts).
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}
 
     proc = manager._sessions[sid].process
     assert proc.pid is not None
@@ -64,7 +64,7 @@ async def test_a_worker_ignores_sigint_and_keeps_serving(manager: SessionManager
     await asyncio.sleep(0.5)
 
     assert proc.is_alive(), f"worker died on SIGINT (exit code {proc.exitcode})"
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}
 
 
 async def test_the_scratch_dir_records_the_server_as_its_owner(
@@ -107,7 +107,7 @@ async def test_a_worker_that_crashes_natively_prints_its_stack(
     monkeypatch.delenv("PYTHONFAULTHANDLER", raising=False)  # the worker must enable it itself
     sid = await manager.create_session()
     # A round trip proves the worker is serving, so ``worker_main`` has run its setup.
-    assert await manager.invoke(sid, "list_disturbances", {}) == []
+    assert await manager.invoke(sid, "list_disturbances", {}) == {"specs": [], "neutral": []}
 
     proc = manager._sessions[sid].process
     assert proc.pid is not None

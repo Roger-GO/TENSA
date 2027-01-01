@@ -12,7 +12,10 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.routines.ring_down import find_modes
+from tests._engines import need
 from tests._exchange import loaded_state, make_exchange
+
+need("veragrid")
 
 
 def _signal(

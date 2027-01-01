@@ -12,7 +12,10 @@ import pytest
 
 from tensa.core.errors import ElementValidationError, NoCaseLoadedError
 from tensa.engines.case_doc import validate_case_document
+from tests._engines import need
 from tests._exchange import andes_power_flow, make_exchange
+
+need("pandapower")
 
 
 def _dispatch(runtime: Any, op: str, args: dict[str, Any] | None = None) -> Any:

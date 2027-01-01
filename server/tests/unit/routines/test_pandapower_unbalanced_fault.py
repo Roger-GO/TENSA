@@ -12,8 +12,11 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
 from tests._unbalanced import SEQUENCE, fault_document, fault_ka, sequence_matrices
+
+need("pandapower")
 
 FAULTS = ("line_to_ground", "line_to_line", "double_line_to_ground")
 

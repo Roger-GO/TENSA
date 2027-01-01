@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-import networkx as nx
 import pytest
 
 from tensa.core.errors import ElementValidationError, NoCaseLoadedError
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
 from tests._exchange import make_exchange
+
+pytest.importorskip("pandapower")
+nx = pytest.importorskip("networkx")  # a dependency of the engine
 
 
 def _bus(number: int, kind: str = "pq", in_service: bool = True) -> dict[str, Any]:

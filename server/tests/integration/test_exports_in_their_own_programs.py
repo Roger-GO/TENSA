@@ -20,6 +20,7 @@ import pytest
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
+from tests._engines import need
 from tests.integration.test_whole_systems_exported import _again, _case
 
 pytestmark = pytest.mark.integration
@@ -126,6 +127,7 @@ def _apart(ours: Voltages, theirs: Voltages) -> float:
 @pytest.mark.parametrize("seed", _SEEDS)
 @pytest.mark.parametrize(("form", "program"), _PROGRAMS)
 def test_a_program_finds_the_voltages_of_the_case(form: str, program: str, seed: int, tmp_path: Path) -> None:
+    need(program)
     document = _case(form, seed)
     if program == "veragrid":
         document = _from_zero(document)
@@ -141,6 +143,7 @@ def test_a_text_file_says_when_a_program_reads_another_system(
     form: str, program: str, plain: bool, seed: int, tmp_path: Path
 ) -> None:
     """Said where the voltages differ, and not said where they are the same."""
+    need(program.lower())
     document = _from_zero(_case(form, seed))
     if plain:
         document = _as_programs_take_it(document)

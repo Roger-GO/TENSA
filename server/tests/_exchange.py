@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from tests._engines import need
+
 
 def andes_case(name: str) -> Path:
     """A file of ANDES's own cases (``ieee14/ieee14.raw``)."""
@@ -111,9 +113,10 @@ def document_exchange(folder: Path, document: dict[str, Any]) -> dict[str, Any]:
 
 
 def loaded_state(engine: str, exchange: dict[str, Any]) -> Any:
-    """A state of an analysis engine that holds ``exchange``."""
+    """A state of an analysis engine that holds ``exchange``. Without the engine the test skips."""
     from tensa.engines.registry import load_runtime
 
+    need(engine)
     runtime = load_runtime(engine)
     state = runtime.make_state(None, "test", None)
     runtime.dispatch(state, "load_exchange", exchange, None, None, None)

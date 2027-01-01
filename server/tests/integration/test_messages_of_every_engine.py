@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
+from tests._engines import need
 
 pytestmark = pytest.mark.integration
 
@@ -66,6 +67,7 @@ def test_an_engine_that_fails_in_an_analysis_says_so(session: tuple[TestClient, 
 def test_a_power_flow_that_does_not_converge_says_so(
     session: tuple[TestClient, str], engine: str
 ) -> None:
+    need(engine)
     client, sid = session
     before = _said(client, sid, 0)["last_seq"]
 

@@ -11,8 +11,11 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
 from tests.unit.routines._estimate import Network, awkward, hold, two_buses
+
+need("pandapower")
 
 
 def _state(document: dict[str, Any]) -> Any:

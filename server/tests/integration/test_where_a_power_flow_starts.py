@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tensa.api.app import make_app
-from tensa.engines.sienna.environment import sienna_unavailable_reason
+from tests._engines import need, needs
 
 pytestmark = pytest.mark.integration
 
@@ -77,6 +77,7 @@ def session(client: TestClient) -> Iterator[str]:
 
 
 def _holds(client: TestClient, session: str, engine: str, name: str) -> None:
+    need(engine)
     loaded = client.post(f"/api/sessions/{session}/case", json={"primary_path": f"{name}.json"})
     assert loaded.status_code == 200, loaded.text
     answer = client.post(
@@ -105,7 +106,7 @@ def test_the_state_by_hand_is_found(client: TestClient, session: str, engine: st
 
 
 @pytest.mark.sienna
-@pytest.mark.skipif(sienna_unavailable_reason() is not None, reason="Sienna is not set up here")
+@needs("sienna")
 @pytest.mark.parametrize("name", _STORED)
 def test_the_state_by_hand_is_found_in_sienna(client: TestClient, session: str, name: str) -> None:
     _holds(client, session, "sienna", name)

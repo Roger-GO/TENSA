@@ -17,7 +17,7 @@ from tensa.api.app import make_app
 from tensa.core.examples import _andes_cases_dir
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.export_formats import EXPORT_FORMATS
-from tensa.engines.registry import engine_unavailable_reason
+from tests._engines import needs
 
 pytestmark = pytest.mark.integration
 
@@ -145,6 +145,7 @@ def test_andes_opens_the_file_with_the_edit_and_the_dynamics(
     _agree(_andes_voltages(system), expected)
 
 
+@needs("pandapower")
 def test_pandapower_opens_its_file(
     client: TestClient, session: str, workspace: Path, expected: dict[int, float]
 ) -> None:
@@ -161,6 +162,7 @@ def test_pandapower_opens_its_file(
     _agree(found, expected)
 
 
+@needs("veragrid")
 def test_veragrid_opens_its_file(
     client: TestClient, session: str, workspace: Path, expected: dict[int, float]
 ) -> None:
@@ -280,7 +282,7 @@ def test_what_is_refused(client: TestClient, session: str, workspace: Path) -> N
 
 
 @pytest.mark.sienna
-@pytest.mark.skipif(engine_unavailable_reason("sienna") is not None, reason="Sienna is not installed")
+@needs("sienna")
 def test_a_system_of_powersystems_opens_again(
     client: TestClient, session: str, expected: dict[int, float]
 ) -> None:
@@ -340,9 +342,7 @@ def test_a_pair_is_put_in_place_whole_or_not_at_all(
     assert not targets[1].exists()
 
 
-def test_the_formats_name_their_readers_and_what_is_missing(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_formats_name_their_readers(client: TestClient) -> None:
     rows = client.get("/api/export-formats").json()["formats"]
     assert [row["format"] for row in rows] == [item.format for item in EXPORT_FORMATS]
     first = rows[0]
@@ -350,6 +350,12 @@ def test_the_formats_name_their_readers_and_what_is_missing(
     assert next(row["label"] for row in rows if row["format"] == "xlsx") == "ANDES workbook"
     readers = {engine for row in rows for engine in row["read_by"]}
     assert readers == {"andes", "sienna", "pandapower", "veragrid"}
+
+
+@needs("veragrid")
+def test_a_format_says_what_is_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     found = importlib.util.find_spec
     monkeypatch.setattr(
         importlib.util,

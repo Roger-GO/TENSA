@@ -14,7 +14,10 @@ from tensa.engines.case_doc import validate_case_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("pandapower")
 
 
 def _small_document() -> dict[str, Any]:

@@ -17,6 +17,7 @@ import pytest
 
 from tensa.api.app import make_app
 from tensa.core.session import SessionManager
+from tests._engines import needs
 
 pytestmark = pytest.mark.anyio
 
@@ -84,6 +85,7 @@ def _costs(params: dict[str, Any]) -> dict[str, float]:
     return {name: value for name, value in params.items() if name.startswith(("cost", "ramp", "min_"))}
 
 
+@needs("pandapower", "veragrid")
 async def test_a_built_system_is_dispatched_by_its_costs(client: httpx.AsyncClient) -> None:
     """The line holds the cheap unit to 60 MW, so the dear one gives 40: 600 + 80 + 1200 + 7 $/h."""
     session = await _two_units(client)

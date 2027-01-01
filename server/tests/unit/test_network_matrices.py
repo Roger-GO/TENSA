@@ -20,6 +20,7 @@ from tensa.engines.compare import ComparisonInput, compare_documents
 from tensa.engines.matrix_answer import KINDS, check_size, kinds_of
 from tensa.engines.results_doc import EngineBlock, matrix_document
 from tests._awkward import AWKWARD, opened
+from tests._engines import need
 from tests._exchange import exchange_of
 
 ENGINES = ("pandapower", "veragrid")
@@ -33,9 +34,10 @@ def _runtime(engine: str) -> Any:
     return {"pandapower": pandapower_runtime, "veragrid": veragrid_runtime}[engine]()
 
 
-def _states(exchange: dict[str, Any]) -> dict[str, Any]:
+def _states(exchange: dict[str, Any], *engines: str) -> dict[str, Any]:
+    need(*engines)
     states = {}
-    for engine in ENGINES:
+    for engine in engines:
         states[engine] = _runtime(engine).make_state(None, "test", None)
         _runtime(engine).dispatch(states[engine], "load_exchange", exchange, None, None, None)
     return states
@@ -172,7 +174,7 @@ def _exchange(document: CaseDocument, folder: Path) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def ring(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    return _states(_exchange(_document(), tmp_path_factory.mktemp("ring")))
+    return _exchange(_document(), tmp_path_factory.mktemp("ring"))
 
 
 @pytest.mark.parametrize(
@@ -185,7 +187,7 @@ def test_a_small_network_by_definition(ring: dict[str, Any], engine: str, kind: 
     if kind == "lodf":
         # Nothing takes over from the line that bus 4 hangs on.
         assert np.isnan(np.delete(expected[:, 4], 4)).all() and expected[4, 4] == -1.0
-    answer = _ask(ring, engine, kind=kind)
+    answer = _ask(_states(ring, engine), engine, kind=kind)
     np.testing.assert_allclose(_dense(answer, document), expected, atol=1e-9)
     assert answer["ref_buses"] == (["bus:1"] if kind == "ptdf" else None)
 
@@ -198,7 +200,7 @@ def test_a_network_in_parts(engine: str, tmp_path: Path) -> None:
         line["in_service"] = False
     data["transformers"][0]["in_service"] = False
     apart = validate_case_document(data)
-    answer = _ask(_states(_exchange(apart, tmp_path)), engine, kind="ptdf")
+    answer = _ask(_states(_exchange(apart, tmp_path), engine), engine, kind="ptdf")
     expected = np.zeros((7, 5))
     expected[0, 1] = -1.0
     np.testing.assert_allclose(_dense(answer, apart), expected, atol=1e-12)
@@ -213,7 +215,7 @@ def test_the_factors_of_a_network_with_two_references(engine: str, tmp_path: Pat
     unit = data["generators"][0]
     data["generators"].append({**unit, "key": "gen:4-1", "bus": 4, "mbase_mva": 1.0})
     document = validate_case_document(data)
-    states = _states(_exchange(document, tmp_path))
+    states = _states(_exchange(document, tmp_path), engine)
     answer = _ask(states, engine, kind="ptdf")
     np.testing.assert_allclose(_dense(answer, document), _expected(_document())["ptdf"], atol=1e-9)
     assert answer["ref_buses"] == ["bus:1"]
@@ -225,9 +227,10 @@ def test_the_factors_of_a_network_with_two_references(engine: str, tmp_path: Pat
 
 
 def test_the_factors_after_an_outage(ring: dict[str, Any]) -> None:
+    states = _states(ring, "pandapower")
     document = _document()
     for lost in ("branch:1-2-1", "branch:3-1-1"):
-        answer = _ask(ring, "pandapower", kind="otdf", outage=lost)
+        answer = _ask(states, "pandapower", kind="otdf", outage=lost)
         expected = _expected(document, lost)["ptdf"]
         assert np.abs(expected - _expected(document)["ptdf"]).max() > 0.1
         np.testing.assert_allclose(_dense(answer, document), expected, atol=1e-9)
@@ -237,7 +240,7 @@ def test_the_factors_after_an_outage(ring: dict[str, Any]) -> None:
 def test_the_engines_agree(name: str, tmp_path: Path) -> None:
     case = AWKWARD.get(name, ("npcc/npcc.raw", None))
     exchange = exchange_of(opened(tmp_path, *case), tmp_path)
-    states = _states(exchange)
+    states = _states(exchange, *ENGINES)
     size = len(exchange["document"]["buses"])
     for kind in SHARED:
         sides = [
@@ -273,8 +276,9 @@ def test_the_engines_agree(name: str, tmp_path: Path) -> None:
 def test_what_cannot_be_made_is_refused(
     ring: dict[str, Any], engine: str, args: dict[str, Any], words: str
 ) -> None:
+    states = _states(ring, engine)
     with pytest.raises(ElementValidationError, match=words):
-        _ask(ring, engine, **args)
+        _ask(states, engine, **args)
 
 
 def test_a_matrix_too_large_for_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:

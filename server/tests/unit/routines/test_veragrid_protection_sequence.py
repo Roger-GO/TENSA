@@ -12,7 +12,10 @@ from tensa.core.errors import ElementValidationError
 from tensa.engines.case_doc import validate_case_document
 from tensa.engines.routines import run_routine
 from tensa.engines.veragrid.runtime import veragrid_runtime
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("veragrid")
 
 #: The current of 1 pu at 110 kV on 100 MVA, in kA.
 _BASE = 100.0 / (math.sqrt(3.0) * 110.0)

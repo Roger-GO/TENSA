@@ -11,9 +11,12 @@ from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.registry import load_runtime
 from tests._alike import options_for
+from tests._engines import need
 from tests._exchange import loaded_state
 from tests._networks import admittance
 from tests._whole import whole_system
+
+need("veragrid")
 
 
 def _solve(document: CaseDocument, op: str, args: dict[str, Any]) -> dict[str, Any]:

@@ -9,7 +9,10 @@ import pytest
 
 from tensa.core.errors import ElementValidationError
 from tensa.engines.analyses import ENGINE_OPTIONS
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("pandapower")
 
 _ALGORITHMS = {
     "newton": "nr",

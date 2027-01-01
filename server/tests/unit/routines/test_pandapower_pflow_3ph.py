@@ -13,7 +13,10 @@ import pytest
 from tensa.core.errors import ElementValidationError
 from tensa.engines.pandapower.runtime import pandapower_runtime
 from tensa.engines.routines import run_routine
+from tests._engines import need
 from tests._exchange import make_exchange
+
+need("pandapower")
 
 
 def _document() -> dict[str, Any]:

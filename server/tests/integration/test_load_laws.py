@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests._engines import need
 from tests._load_laws import (
     FAULT,
     PLAIN,
@@ -49,9 +50,7 @@ Runs = Callable[[str, "str | None", str], Run]
 def _engine(request: pytest.FixtureRequest) -> None:
     pytest.importorskip("andes")
     if "engine" in request.fixturenames:
-        engine = request.getfixturevalue("engine")
-        if engine == "veragrid":
-            pytest.importorskip("VeraGridEngine")
+        need(request.getfixturevalue("engine"))
 
 
 @pytest.fixture(scope="module")

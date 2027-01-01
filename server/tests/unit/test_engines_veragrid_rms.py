@@ -23,12 +23,14 @@ from tensa.engines.veragrid.grid import build_grid
 from tensa.engines.veragrid.keymap import KeyMap
 from tensa.engines.veragrid.rms import run_eig, run_tds
 from tensa.engines.veragrid.static import run_pflow
+from tests._engines import need, needs
 from tests._exchange import andes_system, loaded_state, make_exchange
 from tests._whole import whole_system
 
 
 def _grid_and_keys(exchange: dict[str, Any]) -> tuple[Any, KeyMap, CaseDocument]:
     """The grid of the exchange, its keys and its document."""
+    need("veragrid")
     grid, keys, _notes = build_grid(exchange)
     return grid, keys, CaseDocument.model_validate(exchange["document"])
 
@@ -229,6 +231,7 @@ def _tds(
     notes: list[str] | None = None,
 ) -> dict[str, np.ndarray]:
     """A run through the session's state, as the worker makes it, one array per series."""
+    need("veragrid")
     from tensa.engines.veragrid.state import VeraGridState
 
     state = VeraGridState()
@@ -662,6 +665,7 @@ def test_a_second_trip_of_one_unit_is_left_out(
     assert np.array_equal(run["voltage|bus:2"], tripped["voltage|bus:2"])
 
 
+@needs("veragrid")
 def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
     """Its machines and exciters have no saturation, which ANDES writes with numbers that
     are one in a .dyr file: read as such, VeraGrid took none of the units."""
@@ -685,6 +689,7 @@ def test_kundur_with_every_control_has_andes_modes(tmp_path: Path) -> None:
     assert factors.sum(axis=1) == pytest.approx(np.ones(states), abs=1e-6)
 
 
+@needs("veragrid")
 @pytest.mark.parametrize("name", ["5bus/pjm5bus.xlsx", "smib/SMIB.xlsx"])
 def test_machines_rated_apart_from_their_generators_have_andes_modes(
     tmp_path: Path, name: str
@@ -706,6 +711,7 @@ def test_machines_rated_apart_from_their_generators_have_andes_modes(
         assert abs(nearest - mode) < 1.0e-3, (mode, nearest)
 
 
+@needs("veragrid")
 def test_a_unit_veragrid_cannot_take_is_refused_with_its_reason(tmp_path: Path) -> None:
     exchange = make_exchange(tmp_path, "kundur/kundur_full.xlsx")
     # A saturation that falls as the voltage rises, in the exciter on bus 3 alone.
@@ -808,6 +814,7 @@ def test_a_valve_that_reaches_its_limit_stops_there(ieee14_exchange: dict[str, A
     assert swing > 1e-3 and worst <= 0.005 * swing, (worst, swing)
 
 
+@needs("veragrid")
 def test_the_limits_of_a_state_are_read_off_its_slope() -> None:
     from VeraGridEngine.Devices.Dynamic.var_factory import VarFactory
     from VeraGridEngine.Templates.Rms.synchronous_machines.genrou_exc_gov_rms_template import (
