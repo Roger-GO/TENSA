@@ -112,7 +112,7 @@ Conduct: [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
 If you use TENSA in your work, please cite it. GitHub's "Cite this repository" button reads [CITATION.cff](./CITATION.cff). Short form:
 
-> Gracia Otalvaro, R. (2026). TENSA: an interactive web workbench for power system simulation. https://doi.org/10.5281/zenodo.24451319
+> Gracia Otalvaro, R. (2027). TENSA: an interactive web workbench for power system simulation. https://doi.org/10.5281/zenodo.24451319
 
 Please cite the engine that did the computation as well. [Citing TENSA](https://roger-go.github.io/TENSA/citing/) has the reference for each.
 

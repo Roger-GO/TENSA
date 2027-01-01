@@ -15,7 +15,7 @@ As BibTeX, with `version` set to the one you ran (`tensa --version` prints it) a
   author  = {Gracia Otalvaro, Rogelio},
   title   = {{TENSA}: an interactive web workbench for power system simulation},
   version = {X.Y.Z},
-  year    = {2026},
+  year    = {2027},
   doi     = {10.5281/zenodo.24451319},
   url     = {https://github.com/Roger-GO/TENSA},
   license = {GPL-3.0-or-later}
