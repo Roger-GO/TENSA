@@ -7,8 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
-from tensa.engines.case_doc import CaseDocument
+from tensa.engines.case_doc import (
+    BusRecord,
+    CaseDocument,
+    GeneratorRecord,
+    LineRecord,
+    LoadRecord,
+    ShuntRecord,
+    TransformerRecord,
+)
 from tensa.engines.sienna import case_builder
 from tensa.engines.sienna.case_builder import write_sienna_file
 from tests._dynamic_kinds import network
@@ -72,11 +81,32 @@ def test_a_rating_other_than_that_of_the_unit_is_named(tmp_path: Path) -> None:
     assert not any("Tn of IEEEG1" in note for note in notes)
 
 
-def test_every_field_the_module_keeps_without_a_word_is_named_here() -> None:
-    """The fields ``_keep!`` puts away with no sentence have one in the notes of the export."""
-    named = {"owner", "area_slack", "more", "x_subtransient_pu", "r_source_pu", "x_source_pu", "rated_power_factor"}
-    # An angle is held by the bus of a reference and by no other unit.
-    named |= {"angle_set_deg"}
+def test_every_field_the_module_has_no_place_for_is_known_here() -> None:
+    """``_keep_others!`` puts every other field of a record beside its component. One that holds
+    data of the network has a sentence in the notes of the export (``_only_in_ext``), so a field
+    a record gains is looked at before it is in this list."""
     text = (Path(case_builder.__file__).parent / "julia" / "TensaSiennaCase.jl").read_text(encoding="utf-8")
-    silent = re.findall(r"^\s*_keep!\(b, rest, \w+, \(([^)]*)\)\)$", text, re.MULTILINE)
-    assert {field for fields in silent for field in re.findall(r'"(\w+)"', fields)} == named
+    placed = {
+        name: set(re.findall(r'"(\w+)"', fields))
+        for name, fields in re.findall(r"^const _(\w+)_FIELDS = (.*?\]\))$", text, re.MULTILINE | re.DOTALL)
+    }
+    placed["TRANSFORMER"] |= placed["BRANCH"]
+    records: dict[str, type[BaseModel]] = {
+        "BUS": BusRecord, "BRANCH": LineRecord, "TRANSFORMER": TransformerRecord,
+        "GENERATOR": GeneratorRecord, "LOAD": LoadRecord, "SHUNT": ShuntRecord,
+    }
+    assert set(placed) == set(records)
+    beside = {
+        name: {field.alias or own for own, field in record.model_fields.items()} - placed[name]
+        for name, record in records.items()
+    }
+    assert beside == {
+        "BUS": {"area_slack", "more", "owner"},
+        "BRANCH": {"more"},
+        "TRANSFORMER": {"more"},
+        "GENERATOR": {
+            "angle_set_deg", "more", "r_source_pu", "rated_power_factor", "x_source_pu", "x_subtransient_pu",
+        },
+        "LOAD": {"more"},
+        "SHUNT": {"more"},
+    }
