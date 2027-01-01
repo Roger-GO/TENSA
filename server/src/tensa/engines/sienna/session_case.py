@@ -34,12 +34,12 @@ from tensa.core.wrapper.results import (
 from tensa.engines.case_doc import CaseDocument
 from tensa.engines.keys import KeyBook, KeyEntry
 from tensa.engines.language.held import Handle, HeldCase, book_of, open_case
-from tensa.engines.language.plain import idle_devices, plain_document
+from tensa.engines.language.plain import SWITCHED_SHUNT_FIXED, idle_devices, plain_document
 from tensa.engines.language.running import as_it_runs
 from tensa.engines.sienna.bridge import JuliaBridge
 from tensa.engines.sienna.case_builder import build_session
 from tensa.engines.sienna.disturbances import from_study, islands, network_rows
-from tensa.engines.sienna.dyr_models import lacking_devices
+from tensa.engines.sienna.dyr_models import lacking_by_key
 
 if TYPE_CHECKING:
     from tensa.core.eig_result import EigResult
@@ -156,7 +156,7 @@ class SiennaCase:
         """Build the System of ``held``, and keep it. A build that fails leaves the one before."""
         document = plain_document(as_it_runs(held.document))
         name = document.name
-        lacking = lacking_devices(document)
+        lacking = lacking_by_key(document)
         workspace = self._require_workspace()
         bridge = self._require_bridge()
         session, answer = build_session(bridge, document, self._scratch_dir(workspace, name))
@@ -170,20 +170,22 @@ class SiennaCase:
         self._names = names
         self._topology_json = topology
         self._report_json = report
-        self.notes = [str(note) for note in answer["notes"]]
+        # Julia is handed a switched shunt as the fixed one it is here, and has nothing to say of it.
+        fixed = [note for note in document.notes if note.startswith(SWITCHED_SHUNT_FIXED)]
+        self.notes = [*fixed, *(str(note) for note in answer["notes"])]
         self.dynamics_notes = [str(note) for note in answer["dynamics_notes"]]
-        # What is known without Julia, and what the build could not take beside that.
-        known = {(row["bus"], row["id"], row["model"]) for row in lacking}
-        idle = idle_devices(document)
-        self.left_out = lacking + [
-            {field: str(row.get(field)) for field in ("model", "bus", "id")}
+        # What is known without Julia, and what the build could not take beside that. A device on
+        # no bus has 0 for one in the answer of the build.
+        told = lacking.keys() | idle_devices(document)
+        self.left_out = [*lacking.values()] + [
+            {field: str(row.get(field) or "") for field in ("model", "bus", "id")}
             | {"why": f"{row['key']} ({row['model']}): {row['reason']}"}
             for row in answer.get("unsupported") or []
-            if row.get("key") not in idle
-            and (str(row.get("bus")), str(row.get("id")), str(row.get("model"))) not in known
+            if row.get("key") not in told
         ]
         self._forget_solution()
-        new = [note for note in report["notes"] if note["text"] not in self._said]
+        told_here = [{"level": "info", "text": note} for note in fixed]
+        new = [note for note in told_here + report["notes"] if note["text"] not in self._said]
         self._said.update(note["text"] for note in new)
         log_notes(new)
 

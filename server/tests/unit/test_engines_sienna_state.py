@@ -32,7 +32,7 @@ from tensa.engines.sienna.state import (
     SIENNA_EIG_NOTE,
     SiennaState,
 )
-from tests._sienna import StandInBridge, as_it_stands, sample
+from tests._sienna import StandInBridge, as_it_stands, document_of, sample
 
 # The four oscillatory modes the P5-A spike measured for Kundur with its .dyr
 # and impedance loads, (frequency Hz, damping ratio).
@@ -515,6 +515,62 @@ def test_the_models_of_the_case_the_system_lacks_are_listed(
     # The next case has nothing of it.
     _load(state, _kundur(workspace))
     assert (state.left_out, state.dynamics_notes) == ([], [])
+
+
+def test_a_device_on_no_unit_is_listed_once(state: SiennaState) -> None:
+    """The build tells of it as well, with 0 for the bus of one that is on none. A refusal named
+    each of them twice."""
+    from tensa.engines.case_doc import validate_case_document
+
+    document = document_of("ref pq", [(1, 2)], [(1, {"p_mw": 10.0})], [(2, {"p_mw": 10.0})])
+    document["devices"] = [
+        {"key": "motor:2-1", "kind": "Motor5", "refs": {"bus": "bus:2"}, "params": {}},
+        {"key": "other:1", "kind": "R", "refs": {}, "params": {}},
+    ]
+    state.load_document(validate_case_document(document))
+    assert [(row["model"], row["bus"], row["id"]) for row in state.left_out] == [
+        ("Motor5", "2", ""), ("R", "", ""),
+    ]
+
+
+def test_what_only_the_build_leaves_out_has_no_bus_where_it_is_on_none(
+    state: SiennaState, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tensa.engines.sienna import session_case
+
+    build = session_case.build_session
+
+    def built(*args: Any) -> Any:
+        session, answer = build(*args)
+        row = {"key": "other:1", "model": "R", "bus": 0, "id": None, "reason": "it is on nothing"}
+        return session, {**answer, "unsupported": [row]}
+
+    monkeypatch.setattr(session_case, "build_session", built)
+    _load(state, _kundur(workspace))
+    assert state.left_out == [
+        {"model": "R", "bus": "", "id": "", "why": "other:1 (R): it is on nothing"}
+    ]
+
+
+def test_a_switched_shunt_that_stands_fixed_is_said(
+    state: SiennaState, caplog: pytest.LogCaptureFixture
+) -> None:
+    from tensa.engines.case_doc import validate_case_document
+
+    document = document_of("ref pq", [(1, 2)], [(1, {"p_mw": 10.0})], [(2, {"p_mw": 10.0})])
+    with caplog.at_level(logging.INFO, logger="tensa.notice"):
+        state.load_document(validate_case_document(document))
+        assert not [note for note in state.notes if "switched" in note]
+        document["devices"] = [
+            {
+                "key": "shunt:2-1", "kind": "ShuntSw", "refs": {"bus": "bus:2"},
+                "params": {"g": 0.0, "b": 0.25, "gs": [0.0], "bs": [0.1], "ns": [2]},
+            }
+        ]
+        state.load_document(validate_case_document(document))
+    (said,) = [note for note in state.notes if "switched" in note]
+    assert "shunt:2-1" in said and "fixed" in said and "ANDES switches their blocks" in said
+    assert [record.getMessage() for record in caplog.records].count(said) == 1
 
 
 def _told(state: SiennaState, *disturbances: dict[str, Any]) -> list[dict[str, Any]]:

@@ -161,6 +161,30 @@ def test_a_case_from_nothing(case: OpenCase, engine: SiennaState) -> None:
     assert case.create_blank(replace=True).buses == []
 
 
+@pytest.mark.parametrize("kind", ["Shunt", "ShuntSw"])
+def test_a_shunt_added_without_a_rating_is_on_the_system_base_and_the_voltage_of_its_bus(
+    case: OpenCase, kind: str
+) -> None:
+    """With the usual 100 MVA and 110 kV of the catalogue, 0.04 pu at 33 kV on 50 MVA would be
+    0.36 MVAr."""
+    from tensa.engines.language.plain import plain_document
+
+    case.create_blank(base_mva=50.0)
+    case.add_element("Bus", {"Vn": 33.0})
+    case.add_element(kind, {"bus": 1, "b": 0.04})
+    case.add_element(kind, {"bus": 1, "b": 0.04, "Vn": 66.0})
+    own, rated = plain_document(case.held.document).shunts
+    assert own.b_mvar == pytest.approx(0.04 * 50.0)
+    assert rated.b_mvar == pytest.approx(0.04 * 50.0 / 4.0)
+
+
+def test_what_stands_on_a_bus_is_rated_for_its_voltage(case: OpenCase) -> None:
+    case.create_blank(base_mva=50.0)
+    case.add_element("Bus", {"Vn": 33.0})
+    for kind, params in (("Slack", {}), ("PV", {}), ("PQ", {"p0": 0.1, "q0": 0.0})):
+        assert case.add_element(kind, {"bus": 1, **params}).params["Vn"] == 33.0, kind
+
+
 def test_a_reload_goes_back_to_the_file_or_keeps_the_edits(loaded: OpenCase) -> None:
     before = loaded.topology_snapshot()
     loaded.edit_element("PQ", "PQ_1", {"p0": 5.0})

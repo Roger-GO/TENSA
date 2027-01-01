@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 
 from tensa.core.errors import (
-    CaseLoadError,
     CaseSaveError,
     ElementValidationError,
     SiennaError,
@@ -27,6 +26,7 @@ from tensa.core.errors import (
 from tensa.core.open_case import OpenCase
 from tensa.engines.case_doc import (
     CaseDocument,
+    CaseDocumentError,
     DeviceRecord,
     GeneratorRecord,
     validate_case_document,
@@ -34,7 +34,7 @@ from tensa.engines.case_doc import (
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
 from tensa.engines.language import kinds
-from tensa.engines.language.held import open_case
+from tensa.engines.language.held import open_case, split_key
 from tensa.engines.language.plain import SWITCHED_SHUNTS
 from tensa.engines.language.psse import write_records
 from tensa.engines.open_file import read_case_file
@@ -312,6 +312,8 @@ def test_every_key_is_the_document_s(name: str, document_of: Any, session: Any) 
         for field in ("buses", "lines", "transformers", "generators", "loads", "shunts", "devices")
         for record in getattr(document, field)
     }
+    # The shares of a load are a field of it, and an element of their own to a client.
+    own |= {split_key(load.key) for load in document.loads if load.zip is not None}
     assert {entry.key for entry in built.keys().entries()} <= own
     held = {entry.key for entry in built.keys().entries()}
     for field in ("buses", "lines", "transformers", "generators", "loads", "shunts"):
@@ -404,8 +406,9 @@ def test_what_was_edited_is_what_runs(document_of: Any, session: Any, tmp_path: 
     case.add_element("Shunt", {"bus": 50, "g": 0.0, "b": 0.04})
     case.delete_element(*idx["load:50-B"])
     held = as_it_stands(case, state).case_document()
-    assert next(load.p_mw for load in held.loads if load.key == "load:50-1") == 20.0
-    assert [shunt.b_mvar for shunt in held.shunts if shunt.bus == 50] == [4.0]
+    # Both are per unit of the 50 MVA of the case, and the shunt of the 33 kV of its bus.
+    assert next(load.p_mw for load in held.loads if load.key == "load:50-1") == pytest.approx(10.0)
+    assert [shunt.b_mvar for shunt in held.shunts if shunt.bus == 50] == [pytest.approx(2.0)]
     assert "load:50-B" not in {load.key for load in held.loads}
     # The document that was given is as it was.
     assert next(load.p_mw for load in document.loads if load.key == "load:50-1") == 12.0
@@ -434,6 +437,12 @@ def test_a_unit_holds_the_voltage_it_is_given(
     assert result.bus_voltages[20] == pytest.approx(1.02)
     held = document.model_copy(deep=True)
     next(unit for unit in held.generators if unit.key == "gen:50-9").v_set_pu = 1.005
+    # The type of the bus says whether a voltage is held there. With none held, a set point is not
+    # used, and that is said.
+    state.load_document(held)
+    assert state.run_pflow().bus_voltages[50] == pytest.approx(result.bus_voltages[50], abs=1e-9)
+    assert any("gen:50-9" in note and "set point is not used" in note for note in state.notes)
+    next(bus for bus in held.buses if bus.number == 50).type = "pv"
     state.load_document(held)
     assert state.run_pflow().bus_voltages[50] == pytest.approx(1.005)
     state.load_document(document)
@@ -468,7 +477,7 @@ def test_a_run_with_a_fault_and_a_trip_is_that_of_the_files(document_of: Any, se
         assert state.run_pflow(tolerance=1e-10).converged
         state.go_through(
             [
-                {"kind": "bus_fault", "bus": "bus:8", "t_on": 0.1, "t_off": 0.15, "r_pu": 0.0, "x_pu": 0.05},
+                {"kind": "bus_fault", "bus": "bus:8", "t_on": 0.1, "t_clear": 0.15, "r_pu": 0.0, "x_pu": 0.05},
                 {"kind": "branch_trip", "target": "branch:7-8-1", "t": 0.15},
             ]
         )
@@ -483,8 +492,12 @@ def test_models_sienna_has_not_are_left_out_and_named(document_of: Any, session:
     state = session()
     state.load_document(document_of("kundur"))
     assert {row["model"] for row in state.left_out} == {"EXDC2"} and len(state.left_out) == 4
-    keys = {entry.key for entry in state.keys().entries()}
-    assert "gen:1-1/machine" in keys and "gen:3-1/exciter" not in keys
+    there, gone = state.dynamic_records()
+    assert {"GENROU"} <= {row["model"] for row in there if row["bus"] == 3}
+    assert "EXDC2" not in {row["model"] for row in there}
+    assert sorted((row["model"], row["bus"]) for row in gone) == [("EXDC2", bus) for bus in (1, 2, 3, 4)]
+    # The case keeps them.
+    assert "gen:3-1/exciter" in {entry.key for entry in state.keys().entries()}
 
 
 def test_the_models_refused_before_julia_starts_are_those_the_builder_leaves_out(
@@ -512,7 +525,7 @@ def test_what_no_system_can_be_made_of_is_refused(document_of: Any, session: Any
     state = session()
     document = document_of("awkward")
     document.base_mva = None
-    with pytest.raises(SiennaError, match="base"):
+    with pytest.raises(CaseDocumentError, match="no system MVA base"):
         state.load_document(document)
     document = document_of("awkward")
     document.lines[0].x_pu = None
@@ -533,7 +546,8 @@ def test_the_awkward_case_has_a_dispatch(document_of: Any, session: Any) -> None
     state = session()
     state.load_document(document_of("awkward"))
     found = state.run_dispatch("copper_plate")
-    grid, plant = (found.generators[f"generator-{name}"].p_mw for name in ("10-G1", "20-1"))
+    by_key = {found.keys["generator"][str(idx)]: unit for idx, unit in found.generators.items()}
+    grid, plant = (by_key[key].p_mw for key in ("gen:10-G1", "gen:20-1"))
     assert grid + plant == pytest.approx(48.2, abs=1e-4)
     # The quadratic passes the slope of the first piece at 33.3 MW, which leaves 14.87 MW.
     assert grid == pytest.approx(100 / 3, abs=1e-2)
@@ -548,8 +562,10 @@ def test_the_handler_takes_the_document_as_data(document_of: Any, session: Any) 
     data = document_of("wscc9").model_dump(mode="json", by_alias=True)
     answer = _HANDLERS["load_document"](state, {"document": data})
     assert set(answer) == {"notes", "dynamics_notes", "left_out"}
-    assert state.case_document().model_dump(mode="json", by_alias=True) == data
-    with pytest.raises(CaseLoadError):
+    assert state.held.document.model_dump(mode="json", by_alias=True) == data
+    listed = [(row.key, row.model) for row in state.case_document().dynamics]
+    assert listed == [(device["key"], device["kind"]) for device in data["devices"] if "gen" in device["refs"]]
+    with pytest.raises(CaseDocumentError, match="buses"):
         _HANDLERS["load_document"](state, {"document": {**data, "buses": "none"}})
 
 
@@ -571,7 +587,7 @@ def test_a_load_says_what_differs_of_the_network_and_of_the_dynamics(
     answer = _handle_load_document(state, {"document": data})
     more = [note for note in answer["notes"] if note not in plain["notes"]]
     assert len(more) == 1
-    assert "shuntsw:1" in more[0] and "fixed" in more[0] and "voltages can differ" in more[0]
+    assert "shuntsw:1" in more[0] and "fixed" in more[0] and "ANDES switches their blocks" in more[0]
     dynamic = [note for note in answer["dynamics_notes"] if note not in plain["dynamics_notes"]]
     assert len(dynamic) == 1 and "ESST3A" in dynamic[0]
     # The next load says its own only.

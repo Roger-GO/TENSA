@@ -130,6 +130,27 @@ function _keep!(b::_Build, rest::_Rest, record, fields, text = nothing)
     return nothing
 end
 
+# What of each kind of record a component has a place for, or `rest` a word on. `_keep_others!`
+# keeps every other field, so a field a record gains is in the file from the day it is there.
+const _BUS_FIELDS = Set([
+    "key", "number", "name", "vn_kv", "type", "v_pu", "angle_deg", "v_max_pu", "v_min_pu", "area",
+    "zone", "in_service",
+])
+const _BRANCH_FIELDS = Set([
+    "key", "from", "to", "ckt", "name", "r_pu", "x_pu", "b_pu", "rate_a_mva", "rate_b_mva",
+    "rate_c_mva", "angle_min_deg", "angle_max_deg", "in_service",
+])
+const _TRANSFORMER_FIELDS = union(_BRANCH_FIELDS, ["rate_mva", "vn_from_kv", "vn_to_kv", "tap", "shift_deg"])
+const _GENERATOR_FIELDS = Set([
+    "key", "bus", "id", "name", "p_mw", "q_mvar", "v_set_pu", "regulated_bus", "q_min_mvar",
+    "q_max_mvar", "mbase_mva", "op", "in_service",
+])
+const _LOAD_FIELDS = Set(["key", "bus", "id", "name", "p_mw", "q_mvar", "zip", "in_service"])
+const _SHUNT_FIELDS = Set(["key", "bus", "id", "name", "g_mw", "b_mvar", "in_service"])
+
+_keep_others!(b::_Build, rest::_Rest, record, placed) =
+    _keep!(b, rest, record, [field for field in keys(record) if !(field in placed)])
+
 function _ext(rest::_Rest; own...)
     tensa = Record(String(name) => value for (name, value) in own if value !== nothing)
     isempty(rest.left) || (tensa["left"] = rest.left)
@@ -236,7 +257,7 @@ function _add_buses!(b::_Build, document, volts)
             PSY.add_component!(b.sys, made)
             return made
         end
-        _keep!(b, rest, bus, ("owner", "area_slack", "more"))
+        _keep_others!(b, rest, bus, _BUS_FIELDS)
         made = PSY.ACBus(;
             number = number,
             name = name,
@@ -323,7 +344,7 @@ function _add_lines!(b::_Build, document, buses, arcs)
         free = rad2deg(TS.FREE_ANGLE)
         low = _given!(b, rest, line, "angle_min_deg", -free, nothing)
         high = _given!(b, rest, line, "angle_max_deg", free, nothing)
-        _keep!(b, rest, line, ("more",))
+        _keep_others!(b, rest, line, _BRANCH_FIELDS)
         made = PSY.Line(;
             name = name,
             available = _available!(rest, line, from, to),
@@ -370,7 +391,7 @@ function _add_transformers!(b::_Build, document, buses, arcs)
         available = _available!(rest, item, from, to)
         _keep!(b, rest, item, ("angle_min_deg", "angle_max_deg"),
                "a transformer of PowerSystems has no limits for the angle across it")
-        _keep!(b, rest, item, ("more",))
+        _keep_others!(b, rest, item, _TRANSFORMER_FIELDS)
         own = (
             name = name,
             available = available,
@@ -437,7 +458,7 @@ function _add_loads!(b::_Build, document, buses)
                 "p" => p == 0.0 ? constant["p"] : [z, i, s], "q" => q == 0.0 ? constant["q"] : [zq, iq, sq],
             ))
         end
-        _keep!(b, rest, load, ("more",))
+        _keep_others!(b, rest, load, _LOAD_FIELDS)
         made = PSY.StandardLoad(;
             name = name,
             available = _available!(rest, load, bus),
@@ -472,7 +493,7 @@ function _add_shunts!(b::_Build, document, buses)
         name = _name!(b, :shunt, "$(shunt["bus"])-$(shunt["id"])")
         g = _given!(b, rest, shunt, "g_mw", 0.0, nothing)
         s = _given!(b, rest, shunt, "b_mvar", 0.0, nothing)
-        _keep!(b, rest, shunt, ("more",))
+        _keep_others!(b, rest, shunt, _SHUNT_FIELDS)
         PSY.add_component!(b.sys, PSY.FixedAdmittance(;
             name = name,
             available = _available!(rest, shunt, bus),
@@ -650,7 +671,7 @@ function _add_generators!(b::_Build, document, buses, volts, balance, unsimulate
             _say!(b.said, key, "the angle it is to hold differs from that of another unit of the " *
                   "reference bus, which is held at the first one given")
         end
-        _keep!(b, rest, unit, ("angle_set_deg", "more", "x_subtransient_pu", "r_source_pu", "x_source_pu", "rated_power_factor"))
+        _keep_others!(b, rest, unit, _GENERATOR_FIELDS)
         other = unit["regulated_bus"]
         if other !== nothing
             rest.left["regulated_bus"] = other

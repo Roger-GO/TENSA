@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from tensa.core.errors import TdsRequestError
+from tensa.core.errors import SiennaError, TdsRequestError
 from tensa.core.examples import _andes_cases_dir
 from tensa.core.open_case import OpenCase
 from tensa.engines.sienna.environment import sienna_unavailable_reason
@@ -161,14 +161,10 @@ def test_dynamic_line_adds_current_series(workspace: Path) -> None:
 
 
 def test_inverter_replaces_machine_runs_to_end(workspace: Path) -> None:
-    # PowerSystems' PSS/E reader replaces a generator with no .dyr record by
-    # a PSY.Source (a voltage source behind the record's ZSORCE), which PSID
-    # holds as a static infinite bus, so without the ext the run completes.
-    # PSID cannot put an inverter on a Source (its wrapper for one asks the
-    # dynamic device for X_th), so the run's copy of the System gives the
-    # inverter a ThermalStandard with the Source's dispatch in its place
-    # (_generator_for_inverter! in TensaSiennaDyn.jl).
-    assert _state(workspace, "kundur_no_gen2.dyr").run_tds(tf=1.0)["status"] == "completed"
+    # A unit the case itself gives no model is refused, and is not taken for a source or for a
+    # constant power: it is the request that gives it one.
+    with pytest.raises(SiennaError, match="in service without a dynamic model: bus 2 id 1"):
+        _state(workspace, "kundur_no_gen2.dyr").run_tds(tf=1.0)
     payload = _state(workspace, "kundur_no_gen2.dyr").run_tds(
         tf=1.0,
         ext_sienna=SiennaExtSpec(

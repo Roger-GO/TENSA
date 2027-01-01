@@ -10,11 +10,15 @@ from typing import Any
 
 import pytest
 
+from tensa.core.errors import CaseLoadError
+from tensa.core.examples import _andes_cases_dir
 from tensa.engines.case_doc import CaseDocument, validate_case_document
 from tensa.engines.case_facts import read_case_facts
 from tensa.engines.doc_matpower import write_matpower_document
 from tensa.engines.doc_raw import write_raw_document
+from tensa.engines.language.held import open_case
 from tensa.engines.language.psse import write_records
+from tensa.engines.language.saved import save_workbook
 from tensa.engines.left_out import dynamic_kinds
 from tensa.engines.open_file import read_case_file
 
@@ -296,6 +300,23 @@ def test_a_case_document_is_opened_from_its_file(tmp_path: Path) -> None:
     read = read_case_file(path).held
     assert read.document == document
     assert read.handles["bus:1"] == ("Bus", 1)
+
+
+@pytest.mark.parametrize("ending", ["workbook of TENSA", "xlsx", "json", "m"])
+def test_a_dynamic_data_file_goes_with_a_raw_file_only(ending: str, tmp_path: Path) -> None:
+    """The other formats have the models of the case in the one file. A second set of them beside
+    it was taken by some and left out without a word by others."""
+    andes = _andes_cases_dir()
+    dyr = andes / "kundur" / "kundur_full.dyr"
+    if ending == "workbook of TENSA":
+        case = tmp_path / "small.xlsx"
+        save_workbook(open_case(_case()), case)
+    else:
+        name = {"xlsx": "kundur/kundur_full.xlsx", "json": "kundur/kundur_full.json"}
+        case = andes / name.get(ending, "matpower/case14.m")
+    assert read_case_file(case).held.document.buses
+    with pytest.raises(CaseLoadError, match=r"a dynamic data file goes with a PSS/E \.raw file only"):
+        read_case_file(case, [dyr])
 
 
 def test_a_raw_file_has_the_reactance_of_a_unit_in_a_fault(tmp_path: Path) -> None:
