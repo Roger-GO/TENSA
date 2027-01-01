@@ -142,7 +142,7 @@ def _fit(network: _Network, rows: list[Measurement], options: Mapping[str, Any])
     finally:
         wrapper._se_measurements, wrapper._measured_at = held  # noqa: SLF001
         ss.SE.config.flat_start = flat
-    if not np.all(np.isfinite(found)):
+    if not all(np.isfinite(part).all() for part in found):
         raise NoEstimateError("ANDES's state estimation ended without a finite voltage")
     return network.estimate(*found, rows)
 
