@@ -607,7 +607,7 @@ class FakeApi:
         self.tds_steps.append(body.get("h"))
         tf = float(body["tf"])
         t = np.arange(0, tf + 1e-9, 1 / 30)
-        stepped = any(s.get("src") == "Req" for s in self.specs)
+        stepped = any(s.get("src") == "Ppf" for s in self.specs)
         f, z = self.MODE
         z += self.damping_shift.get(sid, 0.0)
         swing = _oscillation(t, f, z - self.grow / (2 * math.pi * f), 0.5, amplitude=1e-3)
