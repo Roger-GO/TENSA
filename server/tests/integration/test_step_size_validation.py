@@ -98,7 +98,7 @@ def _record_start_streaming_run(mgr: SessionManager) -> list[dict[str, Any]]:
     """Replace ``start_streaming_run`` with a recorder that ends the run at once."""
     calls: list[dict[str, Any]] = []
 
-    async def _stub(session_id: str, op: str, args: dict[str, Any]) -> str:
+    async def _stub(session_id: str, op: str, args: dict[str, Any], **_rest: Any) -> str:
         calls.append({"session_id": session_id, "op": op, "args": args})
         raise SessionExpiredError(f"session {session_id!r} is gone")
 

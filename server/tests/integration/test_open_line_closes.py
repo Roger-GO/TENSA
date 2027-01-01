@@ -50,20 +50,21 @@ def test_a_line_that_starts_open_carries_power_once_closed(
     path.write_bytes(Path(andes.get_case(case)).read_bytes())
     wrapper = Wrapper(workspace=tmp_path)
     wrapper.load_case(path)
-    system = wrapper._ss
-    for kind in ("Fault", "Toggle", "Alter"):
-        model = getattr(system, kind)
-        for i in range(model.n):
-            model.u.v[i] = 0
-    ends = list(zip(map(str, system.Line.bus1.v), map(str, system.Line.bus2.v), strict=True))
-    place = next(i for i, pair in enumerate(ends) if set(pair) == {one, other})
-    system.Line.u.v[place] = 0
-    wrapper.add_disturbance(ToggleSpec(model="Line", dev_idx=system.Line.idx.v[place], t=0.5))
+    wrapper.load_document(wrapper.held.document.model_copy(update={"events": []}), wrapper.held.handles)
+    document = wrapper.held.document
+    joined = next(
+        branch.key
+        for branch in (*document.lines, *document.transformers)
+        if {str(branch.from_bus), str(branch.to_bus)} == {one, other}
+    )
+    line = wrapper.held.handles[joined][1]
+    wrapper.edit_element("Line", line, {"u": 0})
+    wrapper.add_disturbance(ToggleSpec(model="Line", dev_idx=line, t=0.5))
     assert wrapper.run_pflow().converged
     wrapper.run_tds(tf=5.0, h=1 / 120)
 
     system = wrapper._ss
-    assert system.Line.u.v[place] == 1
+    assert system.Line.get("u", line) == 1
     buses = [str(idx) for idx in system.Bus.idx.v]
     voltage = dict(zip(buses, system.Bus.v.v * np.exp(1j * system.Bus.a.v), strict=True))
     rows = _entering(system, system.Line.u.v, voltage)

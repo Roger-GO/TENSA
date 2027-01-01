@@ -320,7 +320,9 @@ def _keys_of_listing(body: dict[str, object]) -> dict[tuple[str, str], tuple[str
 
 
 def _listed_keys(body: dict[str, object]) -> set[str]:
-    return {str(entry["key"]) for entry in body["keys"]}  # type: ignore[attr-defined]
+    """The keys of a ``GET /keys`` answer but those of the areas, which a topology does not list."""
+    keys = {str(entry["key"]) for entry in body["keys"]}  # type: ignore[attr-defined]
+    return {key for key in keys if not key.startswith("area:")}
 
 
 def _assert_same_keys(before: dict[tuple[str, str], object], after: dict[tuple[str, str], object], when: str) -> None:
@@ -396,6 +398,7 @@ async def test_from_a_file_to_results(client: httpx.AsyncClient) -> None:
 
         listing = await _key_list(client, sid)
         listed = _keys_of_listing(listing)
+        listed = {handle: told for handle, told in listed.items() if handle[0] != "Area"}
         by_handle = _keys_of_topology(topology)
         assert {key for key, _, _ in listed.values()} == set(keys), (
             "GET /keys must list exactly the keys of the topology: "
@@ -554,11 +557,11 @@ async def test_keys_do_not_change_during_a_session(client: httpx.AsyncClient) ->
 async def test_added_line_and_generator_take_free_keys(client: httpx.AsyncClient) -> None:
     """Load IEEE 14, add a line beside the file's branch 6 to 5 (written from 5
     to 6) and a second static generator on bus 2, then undo both and redo both:
-    the line is ``branch:6-5-2`` and the generator ``gen:2-2``, the same keys
+    the line is ``branch:5-6-2`` and the generator ``gen:2-2``, the same keys
     come back on redo, and every other key is unchanged throughout.
     Fails if an added line or generator takes its circuit or id by position (a
-    key another element holds, stored with a ``~N`` suffix), if an added
-    circuit of a corridor is written in the other orientation, or if undo and
+    key another element holds, stored with a ``~N`` suffix), if the circuits of
+    a corridor are not counted whichever way each is written, or if undo and
     redo do not take the keys away and bring the same ones back."""
     oracle = read_raw_keys(_bundled_cases_dir() / "ieee14" / "ieee14.raw")
     assert "branch:6-5-1" in oracle["branch"] and "branch:5-6-1" not in oracle["branch"], (
@@ -586,9 +589,9 @@ async def test_added_line_and_generator_take_free_keys(client: httpx.AsyncClient
         )
         added_topology = _keys_of_topology(await _topology(client, sid))
         added_listing = _keys_of_listing(await _key_list(client, sid))
-        new = {("Line", "L_new"): "branch:6-5-2", ("PV", "G_new"): "gen:2-2"}
+        new = {("Line", "L_new"): "branch:5-6-2", ("PV", "G_new"): "gen:2-2"}
         assert {h: added_topology.get(h) for h in new} == new, (
-            "the added line must be the second circuit of the corridor 6 to 5, branch:6-5-2, "
+            "the added line must be the second circuit between buses 5 and 6, branch:5-6-2, "
             "and the added generator the first free id on bus 2, gen:2-2: "
             f"{ {h: added_topology.get(h) for h in new} }"
         )

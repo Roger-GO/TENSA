@@ -267,13 +267,10 @@ async def test_profile_mode_2_rejected_with_actionable_hint(
             "mode": 2,
         },
     )
-    # Bypass the Pydantic gate by constructing manually? No — the
-    # field has le=2 so mode=2 is schema-valid; the wrapper-side gate
-    # in add_timeseries fires next. The wrapper raises
-    # ElementValidationError → 422 with the NotImplementedError hint.
+    # The field allows a mode of 2, which a case may say and no engine runs.
     assert add_resp.status_code == 422, add_resp.text
     detail = (add_resp.json().get("detail") or "").lower()
-    assert "mode=2" in detail or "interpolat" in detail or "notimplement" in detail
+    assert "no engine takes the values between them (mode 2)" in detail
 
 
 # ---- error: missing required fields rejected at Pydantic -----------------
@@ -352,7 +349,7 @@ async def test_profile_path_does_not_exist_returns_422(
     )
     assert add_resp.status_code == 422, add_resp.text
     detail = (add_resp.json().get("detail") or "").lower()
-    assert "does not exist" in detail or "outside the workspace" in detail
+    assert "must be a file of the workspace" in detail
 
 
 # ---- error: profile path outside workspace returns 422 -------------------

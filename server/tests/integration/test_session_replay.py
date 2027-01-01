@@ -167,7 +167,7 @@ async def test_an_undo_a_redo_and_a_cascade_replay_to_the_same_topology(
     idxes = {str(b["idx"]) for b in topology["buses"]}
     assert "100" in idxes and "3" not in idxes
     (bus_100,) = [b for b in topology["buses"] if str(b["idx"]) == "100"]
-    assert bus_100["params"]["Vn"] == 138.0 and bus_100["params"]["vmax"] != 1.2
+    assert bus_100["params"]["Vn"] == 138.0 and "vmax" not in bus_100["params"]
     assert "Line_1" in {str(line["idx"]) for line in topology["lines"]}
     assert topology["undo"]["op"] == "delete" and topology["redo"]["idx"] == "Line_1"
 

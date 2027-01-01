@@ -96,25 +96,18 @@ async def test_run_pflow_settings_cross_the_pipe_and_a_bad_one_is_refused_by_the
 
 
 @pytest.mark.integration
-async def test_post_setup_add_disturbance_returns_structured_error(
+async def test_a_disturbance_is_taken_after_a_run(
     manager: SessionManager,
 ) -> None:
-    """Edge case: post-setup add_disturbance surfaces as a WorkerError with
-    category ``disturbance-commit`` (the API layer maps this to HTTP 409)."""
+    """Every run has a System of its own, so one that is over closes nothing."""
     raw, _ = _ieee14_paths()
     session_id = await manager.create_session()
     await manager.invoke(session_id, "load_case", {"path": str(raw)})
-    await manager.invoke(session_id, "run_pflow", {})  # commits setup
-
-    # No ``as exc_info``: a test frame that holds its own exception is a reference
-    # cycle, and it would keep this session's worker handles until the cycle
-    # collector runs. The message starts with the category.
-    with pytest.raises(WorkerError, match=r"^disturbance-commit:"):
-        await manager.invoke(
-            session_id,
-            "add_disturbance",
-            {"spec": {"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}},
-        )
+    await manager.invoke(session_id, "run_pflow", {})
+    fault = {"kind": "fault", "bus_idx": 4, "tf": 1.0, "tc": 1.1}
+    await manager.invoke(session_id, "add_disturbance", {"spec": fault})
+    listed = await manager.invoke(session_id, "list_disturbances", {})
+    assert [spec["bus_idx"] for spec in listed["specs"]] == [4]
 
 
 @pytest.mark.integration

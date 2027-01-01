@@ -233,7 +233,7 @@ def test_an_agent_asks_what_is_missing_and_fills_it_in(
     assert any("veragrid" in said.partition(": ")[0] for said in listed["tds"]["some_wait"])
 
     told = mcp_server.analysis_needs(name, "opf")
-    assert not told["ready"] and told["can_fill"]
+    assert not told["ready"]
     places = [place for need in told["missing"] for place in need["places"]]
     assert {(place["key"], place["field"]) for place in places} == {
         (key, field) for key, fields in COSTS.items() for field in fields

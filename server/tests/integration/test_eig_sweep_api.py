@@ -21,6 +21,7 @@ import pytest
 from tensa.api.app import make_app
 from tensa.core.eig_reduction import use_exact_reduction
 from tensa.core.session import SessionManager
+from tensa.engines.andes.own_numbers import take_out
 
 
 def _ieee14_dir() -> Path:
@@ -85,7 +86,8 @@ async def _sweep(
 
 def _fresh_eigenvalues(edits: dict[tuple[str, str, str], float]) -> list[complex]:
     """``EIG.mu`` of IEEE 14 read afresh, each ``(model, idx, param)`` of
-    ``edits`` written before ``setup()``."""
+    ``edits`` written before ``setup()``, with the lines' impedances as the file has them:
+    ANDES adds 1e-8 pu to each, which TENSA takes out."""
     import andes
 
     case = _ieee14_dir()
@@ -100,6 +102,7 @@ def _fresh_eigenvalues(edits: dict[tuple[str, str, str], float]) -> list[complex
         position = list(ss.models[model].idx.v).index(idx)
         getattr(ss.models[model], param).v[position] = value
     assert ss.setup()
+    take_out(ss)
     ss.PFlow.run()
     assert ss.PFlow.converged
     use_exact_reduction(ss.EIG)
